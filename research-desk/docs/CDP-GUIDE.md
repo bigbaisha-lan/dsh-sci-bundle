@@ -29,8 +29,20 @@ Start-Process $edge -ArgumentList @(
 
 登录完成后告诉我：目标 URL、你要读的内容范围（例如"这一条 B 站视频的字幕列表"或"这个 X 搜索页的可见帖子"），以及是否允许读取该 host。之后：
 
-- 若本构建仍未接上 CDP：我会明确说 `login_required`，并改走"你复制粘贴正文 → `rd_source_add`/`rd_passage_add` 入账"或匿名层（公开 oEmbed/API）。
-- 后续开启时，插件只允许 `cdpAllowHosts` 中显式列出的 host；遇到验证码/付费墙/登录墙立即停下并如实报告。
+- 若 9222 仍未监听或页面不在允许的 host：我会明确说 `unsupported`/`blocked`/`login_required`，并改走“你复制粘贴正文 → `rd_source_add`/`rd_passage_add` 入账”或匿名层（公开 oEmbed/API）。
+- 本构建会读取当前已打开标签页的可见文本；只允许 `cdpAllowHosts` 中逐字列出的 host；遇到验证码/付费墙/登录墙立即停下并如实报告。
+- 若要真正启用：在 profile 的 `cordis.patch.yml` 里把 `research-desk` 行的 config 改为例如：
+  ```yaml
+  - id: research-desk
+    name: 'research-desk-bundle'
+    config:
+      kbDir: ''
+      registerSkills: true
+      cdpPort: 9222
+      cdpAllowHosts: ['www.youtube.com', 'x.com']
+      asr: off
+  ```
+  空数组 = 关闭 CDP。
 
 ## 4. 结束与清理
 
