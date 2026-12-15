@@ -1,0 +1,212 @@
+/**
+ * Research Desk · PRISMA review records
+ * ============================================================================
+ * The review flow stores everything under `.desk/reviews/<slug>/`:
+ *   review.json        - identity + stage metadata
+ *   search_log.json    - per-query audit lines (written by search-flow)
+ *   decisions.jsonl    - screening inclusions/exclusions with mandatory reasons
+ *   prisma.json        - derived snapshot (recomputed from logs + decisions)
+ *
+ * Counts are always recomputed from the logs/decisions; nothing is hand-typed.
+ *
+ * @module @research-desk/flows/review-flow
+ */
+
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { deskRootFor, readSearchLog } from './search-flow.js';
+
+export const SCREEN_REASONS = Object.freeze([
+  'not-topic', 'wrong-type', 'duplicate', 'not-accessible', 'no-fulltext', 'other',
+]);
+
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,62}$/u;
+
+function assertSlug(slug) {
+  if (typeof slug !== 'string' || !SLUG_RE.test(slug)) {
+    throw Object.assign(new Error(`review slug must be lowercase letters/digits/hyphen (2-63 chars), got: ${String(slug)}`), { code: 'bad-slug' });
+  }
+}
+
+function reviewDir(workdir, slug) {
+  return deskRootFor(workdir, slug);
+}
+
+async function readJson(file, fallback) {
+  try {
+    return JSON.parse(await fs.readFile(file, 'utf8'));
+  } catch (error) {
+    if (error?.code === 'ENOENT') return fallback;
+    throw error;
+  }
+}
+
+async function writeJson(file, value) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+  await fs.rename(tmp, file);
+}
+
+/** Create (or return) a review by slug. */
+export async function reviewInit(workdir, { slug, title, question }) {
+  assertSlug(slug);
+  const dir = reviewDir(workdir, slug);
+  const file = path.join(dir, 'review.json');
+  const existing = await readJson(file, null);
+  if (existing !== null) return { created: false, review: existing };
+  const review = {
+    slug,
+    title: typeof title === 'string' ? title : slug,
+    question: typeof question === 'string' ? question : '',
+    createdAt: new Date().toISOString(),
+    schemaVersion: 1,
+  };
+  await writeJson(file, review);
+  return { created: true, review };
+}
+
+/** Read a review's metadata or null. */
+export async function reviewGet(workdir, slug) {
+  assertSlug(slug);
+  return readJson(path.join(reviewDir(workdir, slug), 'review.json'), null);
+}
+
+/**
+ * Record one screening decision. Excluding REQUIRES a reason.
+ * Decision: { recordId, source, doi?, title?, decision:'include'|'exclude', reason?, stage:'title-abstract'|'fulltext', note? }
+ */
+export async function reviewScreen(workdir, slug, entry) {
+  assertSlug(slug);
+  const dir = reviewDir(workdir, slug);
+  const decision = entry?.decision;
+  if (!['include', 'exclude'].includes(decision)) {
+    throw Object.assign(new Error('decision must be include or exclude'), { code: 'bad-decision' });
+  }
+  if (decision === 'exclude' && !SCREEN_REASONS.includes(entry.reason)) {
+    throw Object.assign(
+      new Error(`exclusion requires a reason: one of ${SCREEN_REASONS.join('|')}`),
+      { code: 'missing-reason' },
+    );
+  }
+  if (typeof entry.recordId !== 'string' || entry.recordId.trim() === '') {
+    throw Object.assign(new Error('recordId is required'), { code: 'missing-record' });
+  }
+  const row = {
+    at: new Date().toISOString(),
+    recordId: entry.recordId.trim(),
+    source: typeof entry.source === 'string' ? entry.source : '',
+    doi: typeof entry.doi === 'string' ? entry.doi : undefined,
+    title: typeof entry.title === 'string' ? entry.title.slice(0, 300) : undefined,
+    stage: entry.stage === 'fulltext' ? 'fulltext' : 'title-abstract',
+    decision,
+    reason: decision === 'exclude' ? entry.reason : undefined,
+    note: typeof entry.note === 'string' ? entry.note.slice(0, 1000) : undefined,
+  };
+  await fs.mkdir(dir, { recursive: true });
+  await fs.appendFile(path.join(dir, 'decisions.jsonl'), `${JSON.stringify(row)}\n`, 'utf8');
+  return row;
+}
+
+/** Read all screening decisions. */
+export async function readDecisions(workdir, slug) {
+  assertSlug(slug);
+  try {
+    const raw = await fs.readFile(path.join(reviewDir(workdir, slug), 'decisions.jsonl'), 'utf8');
+    return raw.split('\n').filter((l) => l.trim() !== '').map((l) => JSON.parse(l));
+  } catch (error) {
+    if (error?.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+/**
+ * Recompute PRISMA counts from the search log + decisions. Lines with
+ * `partial: true` are excluded from counts and reported separately; the count
+ * is never silently typed by a caller.
+ */
+export async function computePrisma(workdir, slug) {
+  assertSlug(slug);
+  const log = await readSearchLog(workdir, slug);
+  const decisions = await readDecisions(workdir, slug);
+  const complete = log.filter((l) => l.partial !== true && l.status === 'ok');
+  const partialLines = log.length - complete.length;
+
+  // "identified": complete lines only; unique ids unavailable in logs, so
+  // log-line count and per-source count are both reported explicitly.
+  const bySource = {};
+  for (const line of complete) {
+    bySource[line.source] = (bySource[line.source] ?? 0) + (line.result_count ?? 0);
+  }
+  const screenedIds = new Set(decisions.map((d) => d.recordId));
+  const included = decisions.filter((d) => d.decision === 'include');
+  const excluded = decisions.filter((d) => d.decision === 'exclude');
+  const byReason = {};
+  for (const d of excluded) byReason[d.reason] = (byReason[d.reason] ?? 0) + 1;
+
+  const counts = {
+    searchLogLines: log.length,
+    completeLines: complete.length,
+    partialLinesExcluded: partialLines,
+    identifiedBySource: bySource,
+    identifiedTotalLogCount: Object.values(bySource).reduce((a, b) => a + b, 0),
+    decisionsRecorded: decisions.length,
+    uniqueRecordsScreened: screenedIds.size,
+    included: included.length,
+    excluded: excluded.length,
+    excludedByReason: byReason,
+  };
+  const snapshot = {
+    slug,
+    computedAt: new Date().toISOString(),
+    counts,
+    note: partialLines > 0
+      ? `${partialLines} 条检索日志为 partial/失败，未计入上述计数；它们原样保留在 search_log.json。`
+      : '所有检索日志均为完整状态（status=ok, partial=false）。',
+  };
+  await writeJson(path.join(reviewDir(workdir, slug), 'prisma.json'), snapshot);
+  return snapshot;
+}
+
+/** Read the last computed PRISMA snapshot or null. */
+export async function readPrisma(workdir, slug) {
+  assertSlug(slug);
+  return readJson(path.join(reviewDir(workdir, slug), 'prisma.json'), null);
+}
+
+/**
+ * Generate an SVG PRISMA-like flow diagram from counts. Pure string builder.
+ * Kept intentionally simple; boxes are labelled with computed numbers only.
+ */
+export function prismaSvg(snapshot) {
+  const c = snapshot.counts;
+  const esc = (s) => String(s).replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
+  const lines = [
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 340" width="640" height="340" font-family="sans-serif">',
+    '<rect width="640" height="340" fill="#ffffff"/>',
+    `<text x="20" y="28" font-size="16" font-weight="600" fill="#123a57">PRISMA flow · ${esc(snapshot.slug)}</text>`,
+    '<rect x="20" y="48" width="260" height="56" rx="6" fill="#eef4f9" stroke="#4a7fbf"/>',
+    `<text x="32" y="70" font-size="12" fill="#123a57">Identified (complete log lines: ${c.completeLines})</text>`,
+    `<text x="32" y="90" font-size="12" fill="#123a57">Total results: ${c.identifiedTotalLogCount} · partial excluded: ${c.partialLinesExcluded}</text>`,
+    '<path d="M150 104 L150 132" stroke="#4a7fbf" stroke-width="2" marker-end="url(#arrow)"/>',
+    '<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#4a7fbf"/></marker></defs>',
+    '<rect x="20" y="134" width="260" height="56" rx="6" fill="#eef4f9" stroke="#4a7fbf"/>',
+    `<text x="32" y="156" font-size="12" fill="#123a57">Screened records: ${c.uniqueRecordsScreened}</text>`,
+    `<text x="32" y="176" font-size="12" fill="#123a57">Decisions: ${c.decisionsRecorded} (include ${c.included} / exclude ${c.excluded})</text>`,
+    '<path d="M150 190 L150 218" stroke="#4a7fbf" stroke-width="2" marker-end="url(#arrow)"/>',
+    '<rect x="20" y="220" width="260" height="56" rx="6" fill="#eaf5ee" stroke="#3f9d5a"/>',
+    `<text x="32" y="242" font-size="12" fill="#123a57">Included: ${c.included}</text>`,
+    `<text x="32" y="262" font-size="12" fill="#123a57">Excluded: ${c.excluded}</text>`,
+    '<rect x="340" y="134" width="280" height="142" rx="6" fill="#f7f7f7" stroke="#8a8f98"/>',
+    '<text x="352" y="156" font-size="12" font-weight="600" fill="#123a57">Exclusion reasons</text>',
+  ];
+  let y = 178;
+  const entries = Object.entries(c.excludedByReason);
+  if (entries.length === 0) lines.push(`<text x="352" y="${y}" font-size="12" fill="#123a57">(none recorded)</text>`);
+  for (const [reason, n] of entries) {
+    lines.push(`<text x="352" y="${y}" font-size="12" fill="#123a57">${esc(reason)}: ${n}</text>`);
+    y += 20;
+  }
+  lines.push('</svg>');
+  return lines.join('\n');
+}

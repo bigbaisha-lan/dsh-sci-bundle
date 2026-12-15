@@ -1,0 +1,129 @@
+/**
+ * Research Desk · capability probes (no network, no mutation)
+ * ============================================================================
+ * Each probe answers "is this available on this machine right now" without
+ * calling the network or installing anything. Statuses use the unified
+ * retrieval vocabulary from contracts.
+ *
+ * @module @research-desk/adapters/capabilities
+ */
+
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { STATUS } from '../contracts/index.js';
+
+function tryBin(name, args = ['--version']) {
+  try {
+    const out = execFileSync(name, args, { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] });
+    return { ok: true, version: String(out).trim().split(/\r?\n/u)[0] ?? '' };
+  } catch (error) {
+    return { ok: false, error: String(error?.message ?? error) };
+  }
+}
+
+function pythonProbe() {
+  const candidates = ['python', 'python3', 'py'];
+  for (const bin of candidates) {
+    try {
+      const out = execFileSync(bin, ['-c', 'import sys; print(sys.version.split()[0])'], {
+        encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      const version = String(out).trim();
+      const modules = (() => {
+        try {
+          const check = execFileSync(bin, ['-c', 'import importlib.util as u; print(",".join(n for n in ["fitz","yt_dlp","numpy"] if u.find_spec(n)))'], {
+            encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'],
+          });
+          return String(check).trim().split(',').filter(Boolean);
+        } catch { return []; }
+      })();
+      return { ok: true, path: bin, version, modules };
+    } catch { /* try next */ }
+  }
+  return { ok: false };
+}
+
+function imageioFfmpeg() {
+  try {
+    // imageio_ffmpeg ships a bundled binary; the path is discoverable via python.
+    const py = pythonProbe();
+    if (!py.ok) return null;
+    const out = execFileSync(py.path, ['-c', 'import importlib.util as u; s=u.find_spec("imageio_ffmpeg"); print(s.origin if s else "")'], {
+      encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const origin = String(out).trim();
+    if (origin === '') return null;
+    return { found: true, note: 'imageio_ffmpeg available via python', origin };
+  } catch {
+    return null;
+  }
+}
+
+/** Probe host tools the free-search plugin may have registered. */
+function hostTools(ctx) {
+  const tools = ctx.get?.('tools');
+  const names = ['web_search', 'web_fetch', 'platform_search', 'domain_search', 'multi_search', 'advanced_search', 'paper_search', 'scholar_fulltext', 'scholar_citations', 'research', 'cache_search'];
+  const out = {};
+  for (const name of names) {
+    let present = false;
+    try {
+      present = tools !== undefined && typeof tools.get === 'function' && tools.get(name) !== undefined;
+    } catch { present = false; }
+    out[name] = present ? { status: STATUS.OK } : { status: STATUS.UNSUPPORTED, missing: ['host-tool'] };
+  }
+  return out;
+}
+
+/**
+ * Probe all capabilities. Async for a uniform call signature.
+ * @param {{ ctx?: any, cfg?: any }} options
+ */
+export async function probeCapabilities({ ctx, cfg } = {}) {
+  const caps = {};
+
+  const ffmpeg = tryBin('ffmpeg', ['-version']);
+  if (ffmpeg.ok) {
+    caps.ffmpeg = { status: STATUS.OK, path: 'ffmpeg', version: ffmpeg.version };
+  } else {
+    const bundled = imageioFfmpeg();
+    caps.ffmpeg = bundled !== null
+      ? { status: STATUS.OK, path: 'imageio_ffmpeg', hint: bundled.note }
+      : { status: STATUS.UNSUPPORTED, missing: ['ffmpeg'], hint: 'Install ffmpeg or imageio_ffmpeg; video frame extraction will be skipped.' };
+  }
+
+  const ytdlp = tryBin('yt-dlp', ['--version']);
+  caps.ytdlp = ytdlp.ok
+    ? { status: STATUS.OK, path: 'yt-dlp', version: ytdlp.version }
+    : { status: STATUS.UNSUPPORTED, missing: ['yt-dlp'], hint: 'Optional: metadata and subtitles for sites without public endpoints.' };
+
+  const py = pythonProbe();
+  if (py.ok) {
+    caps.python = { status: STATUS.OK, path: py.path, version: py.version };
+    caps.pymupdf = py.modules.includes('fitz')
+      ? { status: STATUS.OK, path: py.path }
+      : { status: STATUS.UNSUPPORTED, missing: ['fitz'], hint: 'Install PyMuPDF for PDF TOC extraction.' };
+  } else {
+    caps.python = { status: STATUS.UNSUPPORTED, missing: ['python'] };
+    caps.pymupdf = { status: STATUS.UNSUPPORTED, missing: ['python', 'fitz'] };
+  }
+
+  // OCR / VLM: not available locally unless the host exposes something we can see; never claim it.
+  caps.ocr = { status: STATUS.UNSUPPORTED, missing: ['ocr'], hint: 'No local OCR engine; image content is reported unsupported.' };
+  caps.vlm = { status: STATUS.UNSUPPORTED, missing: ['vlm'], hint: 'No local vision model verified.' };
+
+  // ASR: host speechToText is optional and off by default.
+  const speech = ctx?.get?.('speechToText');
+  const speechProviders = typeof speech?.listProviders === 'function' ? speech.listProviders() : [];
+  caps.asrHost = speechProviders.length > 0 && cfg?.asr !== 'off'
+    ? { status: STATUS.OK, providers: speechProviders.length }
+    : { status: STATUS.UNSUPPORTED, missing: cfg?.asr === 'off' ? ['asr-disabled'] : ['speech-provider'], hint: 'Set asr: host and configure a speech provider to enable transcription.' };
+
+  // CDP user session: check opt-in config only (no socket probing to avoid noise).
+  caps.cdp = (cfg?.cdpPort > 0 && Array.isArray(cfg?.cdpAllowHosts) && cfg.cdpAllowHosts.length > 0)
+    ? { status: STATUS.OK, port: cfg.cdpPort, hosts: cfg.cdpAllowHosts }
+    : { status: STATUS.UNSUPPORTED, missing: ['cdp-opt-in'], hint: 'Start Edge with --remote-debugging-port and list allowed hosts in cdpAllowHosts.' };
+
+  caps.hostTools = hostTools(ctx);
+  return caps;
+}

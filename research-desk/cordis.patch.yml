@@ -1,0 +1,16 @@
+# Research Desk bundle patch.
+# One insert row: register the plugin in the Loader roster.
+- insert:
+    - id: research-desk
+      name: 'research-desk-bundle'
+      config:
+        # Evidence ledger directory. Empty = <session working directory>/kb.
+        # Use an absolute path outside the plugin package to centralize.
+        kbDir: ''
+        registerSkills: true
+        # v2 retrieval: user-session CDP is opt-in per host.
+        cdpPort: 9222
+        cdpAllowHosts: []
+        # v3 transcription: "off" (default) | "host" | "endpoint".
+        asr: off
+

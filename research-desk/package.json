@@ -1,0 +1,72 @@
+{
+  "name": "research-desk-bundle",
+  "version": "2.0.0",
+  "description": "Research Desk: an evidence ledger for argument-driven writing. Every claim is pinned to a passage or timestamp, every gap is argued in three legs, and only a human may sign off. Ships a small fixed tool surface for ledgering, literature search, retrieval, video argument cards, and writing checks.",
+  "type": "module",
+  "license": "MIT",
+  "author": "Research Desk contributors",
+  "exports": {
+    ".": "./src/host/index.js",
+    "./client": "./src/client/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "skills",
+    "docs",
+    "locale",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "THIRD_PARTY_NOTICES.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": "^22.19.0 || >=24.0.0",
+    "dsh": "^0.3.0-rc.2"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": ">=3.18.0 <4"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    }
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-tool",
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dsh-bundle",
+    "research",
+    "academic-writing",
+    "evidence",
+    "provenance",
+    "citation",
+    "论证",
+    "文献综述"
+  ],
+  "scripts": {
+    "build:skills": "node scripts/build-skills.mjs",
+    "check:skills": "node scripts/check-skills.mjs",
+    "check:package": "node scripts/check-package.mjs",
+    "test": "node --test test/*.test.mjs",
+    "check": "npm run check:skills && npm run check:package && npm test"
+  }
+}
+

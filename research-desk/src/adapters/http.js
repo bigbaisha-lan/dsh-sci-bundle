@@ -1,0 +1,108 @@
+/**
+ * Shared HTTP helper for search and retrieval adapters.
+ * Zero dependencies; uses global fetch (Node 22+/24). Classifies failures into
+ * the unified status vocabulary and never includes credentials in messages.
+ *
+ * @module @research-desk/adapters/http
+ */
+
+import { STATUS } from '../contracts/index.js';
+
+const UA = 'ResearchDesk/2.0 (+academic evidence ledger; mailto:research-desk@example.invalid)';
+
+/** Map an HTTP status + Retry-After into a unified envelope status. */
+export function classifyHttp(status, bodyText = '', headers = {}) {
+  const retryAfter = headers?.get?.('retry-after') ?? headers?.['retry-after'] ?? null;
+  if (status === 429) {
+    const reason = /daily|budget/i.test(bodyText) ? 'daily_budget'
+      : /per second|rate limit/i.test(bodyText) ? 'requests_per_second'
+        : 'rate_limited';
+    return { status: STATUS.RATE_LIMITED, reason, retryAfterSec: parseRetry(retryAfter) };
+  }
+  if (status === 401 || status === 403) return { status: STATUS.AUTH_REQUIRED, reason: `http_${status}` };
+  if (status === 408 || status === 504) return { status: STATUS.TIMEOUT };
+  if (status === 404) return { status: STATUS.EMPTY, reason: 'not_found' };
+  if (status >= 500) return { status: STATUS.ERROR, reason: `http_${status}` };
+  if (status >= 400) return { status: STATUS.BLOCKED, reason: `http_${status}` };
+  return { status: STATUS.OK };
+}
+
+function parseRetry(value) {
+  if (value === null || value === undefined) return undefined;
+  const n = Number(value);
+  if (Number.isFinite(n) && n >= 0) return Math.floor(n);
+  const t = Date.parse(String(value));
+  if (Number.isFinite(t)) return Math.max(0, Math.floor((t - Date.now()) / 1000));
+  return undefined;
+}
+
+/**
+ * Fetch one URL as text with a timeout. Never throws for HTTP errors: returns
+ * an envelope `{status, httpStatus, text, headers, retryAfterSec, reason}`.
+ * Network exceptions map to timeout/error without exposing request headers.
+ */
+export async function fetchText(url, options = {}) {
+  const { headers = {}, timeoutMs = 15000, method = 'GET', body, signal } = options;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs);
+  const onAbort = () => controller.abort(signal?.reason);
+  if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    const response = await fetch(url, {
+      method,
+      headers: { 'user-agent': UA, ...headers },
+      body,
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    const text = await response.text();
+    const classified = classifyHttp(response.status, text.slice(0, 500), response.headers);
+    return {
+      ...classified,
+      httpStatus: response.status,
+      text,
+      headers: response.headers,
+      finalUrl: response.url || url,
+    };
+  } catch (error) {
+    const isTimeout = error?.name === 'AbortError' || /timeout|aborted/iu.test(String(error?.message ?? ''));
+    return {
+      status: isTimeout ? STATUS.TIMEOUT : STATUS.ERROR,
+      reason: isTimeout ? 'timeout' : 'network',
+      message: String(error?.message ?? error).slice(0, 240),
+      text: '',
+      httpStatus: 0,
+    };
+  } finally {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
+  }
+}
+
+/** Parse JSON text safely; returns null on failure. */
+export function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** Stable short hash for cache keys and strategy ids (FNV-1a). */
+export function shortHash(text) {
+  let h = 0x811c9dc5;
+  const s = String(text ?? '');
+  for (let i = 0; i < s.length; i += 1) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+/** Normalise a DOI to bare lower-case form. */
+export function normalizeDoi(value) {
+  const s = String(value ?? '').trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//iu, '');
+  return /^10\.\d{4,9}\/\S+$/u.test(s) ? s.toLowerCase() : '';
+}
+
+export { UA };

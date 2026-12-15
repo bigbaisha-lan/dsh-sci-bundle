@@ -1,0 +1,108 @@
+# Research Desk
+
+**An evidence ledger for argument-driven writing** for DeepSeek Harness.
+
+Every claim is pinned to a passage (page, timestamp, or character range); every
+gap is argued in three legs; and **only a human can sign a claim or rule on a
+gap**. The ledger is plain JSON under `kb/` in your session directory —
+readable, diffable, portable.
+
+## What it does
+
+- **Evidence ledger** — `rd_source_add`, `rd_passage_add`, `rd_claim_add`,
+  `rd_gap_add`, `rd_status`, `rd_library_find`.
+- **Literature search and review logging** — `rd_search` (OpenAlex, Crossref,
+  arXiv, Europe PMC) with dedupe, a visible filter and an audit log under
+  `.desk/`; `rd_snowball`; `rd_review` (PRISMA counts recomputed from logs).
+- **General-purpose retrieval** — `rd_retrieve` (public GitHub, YouTube
+  oEmbed/watch page, Bilibili view, X single-post oEmbed, generic web page);
+  reuses host discovery tools and never writes the ledger.
+- **Video argument cards** — `rd_video` (subtitles, coverage, frame gate,
+  `proves`). ASR is off by default.
+- **Writing checks** — `rd_writing` (dissect sample PDFs, prepare drafting,
+  review/check argument structure in Chinese or English).
+- **Capability report** — `rd_capability`.
+
+13 tools total. Zero runtime npm dependencies.
+
+## Install
+
+The package is a DSH bundle (`research-desk-bundle`, version 2.0.0).
+Install the directory with DSH's Plugin Manager (Plugins → Add plugin) or
+`plugin_manager install_bundle` pointing at this directory. `engines.dsh` is
+`^0.3.0-rc.2` (top-level). The bundle adds one row (`research-desk`) with
+configuration:
+
+| field | default | meaning |
+|---|---|---|
+| `kbDir` | `''` | ledger directory; empty = `<session working directory>/kb`. Refuses paths inside the plugin package. |
+| `registerSkills` | `true` | register the four bundled skills. |
+| `asr` | `off` | `off \| host \| endpoint`; ASR is off unless you explicitly enable it. |
+| `cdpPort` | `9222` | reserved for user-session CDP (not implemented in this build). |
+| `cdpAllowHosts` | `[]` | reserved; must be non-empty to enable user-session retrieval. |
+
+## Configuration and credentials
+
+- Keys are resolved from host credentials, then environment variables
+  (`OPENALEX_API_KEY`, `CROSSREF_API_KEY`, ...), then a local
+  `_keys.local.env` (names read only). Key values never enter logs or tool
+  output.
+- **OpenAlex** without a key uses a shared budget (~$0.10/day) and runs out
+  quickly; a free key gives $1/day. The tool says so when it happens.
+
+## Limits and honesty
+
+- **Does not bypass** paywalls, login walls or captchas; does not read cookies,
+  passwords or form values; does not forge fingerprints or mimic humans.
+- **Anonymous adapters only** for retrieval. X search/timelines, Douyin,
+  TikTok, YouTube subtitles and Bilibili login endpoints need a user session
+  or an authorized API and return `login_required` here.
+- **No OCR, no local VLM, no stacks of ASR models.** Image content is reported
+  `unsupported`; ASR is opt-in.
+- **Optional binaries** (`yt-dlp`, `ffmpeg`, Python + PyMuPDF) are not
+  bundled. `rd_capability` reports what is missing; tools degrade with a
+  status instead of crashing.
+- **Single writer only.** Concurrent multi-process writes to the ledger are
+  not supported.
+- **Network behavior:** search adapters use Node `fetch` (which does not read
+  the system proxy); `rd_retrieve`'s generic web mode prefers the host `web`
+  service when present.
+- **Data retention:** `.desk/` is a deletable cache/audit directory; the
+  ledger under `kb/` is yours. No background tasks.
+
+## Privacy
+
+The plugin stores only what you tell it in the ledger, plus search/review
+logs under `.desk/` in your working directory. It does not send telemetry.
+
+## Tools at a glance
+
+| tool | purpose |
+|---|---|
+| `rd_source_add` / `rd_passage_add` / `rd_claim_add` / `rd_gap_add` | write ledger records; authority is never accepted from the model |
+| `rd_status` | counts, attention, role/depth, tension, readiness, next action |
+| `rd_library_find` | BM25 + Chinese bigram search inside the ledger |
+| `rd_search` | search/import/journal/journal_derive/fulltext/verify |
+| `rd_snowball` | forward/backward citations |
+| `rd_review` | init/log/screen/extract/status/figure |
+| `rd_retrieve` | public URL / platform retrieval; `mode=search` discovers via host tools; `mode=discovery` reports host tools |
+| `rd_video` | probe/pack argument cards |
+| `rd_writing` | dissect/prepare/review/check |
+| `rd_capability` | capability probes |
+
+Human-only commands: `/sign <claimId> [verified|disputed|unsupported] [note]`
+and `/rule <gapId> accept|reject [note]`.
+
+## Develop
+
+```sh
+node scripts/build-skills.mjs   # regenerate src/host/skills.gen.js
+node scripts/check-skills.mjs   # fail if skills and generated file drift
+node scripts/check-package.mjs  # manifest / files / no secrets / no big dirs
+node --test test/*.test.mjs     # offline tests
+```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+

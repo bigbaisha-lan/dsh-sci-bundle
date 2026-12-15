@@ -1,0 +1,241 @@
+/**
+ * Research Desk · search flow: dedupe, visible filtering, audit log.
+ * ============================================================================
+ * Pure transformations over normalized SearchHit[] plus the append-only search
+ * log. Every filter decision is counted and attributable to a rule version.
+ *
+ * @module @research-desk/flows/search-flow
+ */
+
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { shortHash } from '../adapters/http.js';
+
+/** Version of the visibility filter rule set; recorded in every log line. */
+export const FILTER_RULE_VERSION = 'rd-filter-1';
+
+/** Excluded publication types (retraction notices are also excluded after double-check). */
+export const EXCLUDED_TYPES = Object.freeze([
+  'component', 'dataset', 'peer-review', 'journal-issue', 'retraction',
+]);
+
+const CJK = /[\u3400-\u9fff]/u;
+
+function titleKey(title) {
+  return String(title ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\u3400-\u9fff]+/gu, ' ')
+    .trim()
+    .replace(/\s+/gu, ' ');
+}
+
+function bigrams(text) {
+  const s = String(text ?? '').toLowerCase();
+  const out = new Set();
+  const words = s.match(/[a-z0-9]{3,}/gu) ?? [];
+  for (const w of words) out.add(w);
+  for (const run of s.match(/[\u3400-\u9fff]+/gu) ?? []) {
+    const chars = [...run];
+    for (let i = 0; i + 1 < chars.length; i += 1) out.add(chars[i] + chars[i + 1]);
+  }
+  return out;
+}
+
+/**
+ * Deduplicate hits across sources.
+ * 1. Strong identifiers: DOI, arXiv id, PMID, PMCID (when at least 2 sources agree on the same id, merge).
+ * 2. Title normalisation + year within ±1 + same first author → "suspected duplicate" kept separate.
+ * Merged records keep every contributing source in `mergedFrom`.
+ */
+export function dedupeHits(envelopes) {
+  const flat = [];
+  for (const env of envelopes) {
+    for (const hit of env.hits ?? []) {
+      const own = { source: hit.source, sourceId: hit.sourceId };
+      const existing = Array.isArray(hit.mergedFrom) ? hit.mergedFrom.filter((m) => m.source !== own.source || m.sourceId !== own.sourceId) : [];
+      flat.push({ ...hit, mergedFrom: [own, ...existing] });
+    }
+  }
+  const byId = new Map();
+  const kept = [];
+  for (const hit of flat) {
+    const keys = [];
+    if (hit.doi) keys.push(`doi:${hit.doi}`);
+    if (hit.arxivId) keys.push(`arxiv:${hit.arxivId}`);
+    if (hit.pmid) keys.push(`pmid:${hit.pmid}`);
+    if (hit.pmcid) keys.push(`pmcid:${hit.pmcid.toLowerCase()}`);
+    let merged = false;
+    for (const key of keys) {
+      if (byId.has(key)) {
+        const target = byId.get(key);
+        if (!target.mergedFrom.some((m) => m.source === hit.source && m.sourceId === hit.sourceId)) {
+          target.mergedFrom.push({ source: hit.source, sourceId: hit.sourceId });
+        }
+        if (target.abstract === undefined && hit.abstract !== undefined) target.abstract = hit.abstract;
+        if (target.isOa === undefined && hit.isOa !== undefined) target.isOa = hit.isOa;
+        if (target.oaUrl === undefined && hit.oaUrl !== undefined) target.oaUrl = hit.oaUrl;
+        if (target.isRetracted === undefined && hit.isRetracted !== undefined) target.isRetracted = hit.isRetracted;
+        merged = true;
+        break;
+      }
+    }
+    if (merged) continue;
+    kept.push(hit);
+    for (const key of keys) byId.set(key, hit);
+  }
+
+  // Suspected duplicates by title+year+first-author (kept, flagged).
+  const suspected = [];
+  for (let i = 0; i < kept.length; i += 1) {
+    for (let j = i + 1; j < kept.length; j += 1) {
+      const a = kept[i];
+      const b = kept[j];
+      if (titleKey(a.title) === '' || titleKey(a.title) !== titleKey(b.title)) continue;
+      const ya = a.year ?? 0;
+      const yb = b.year ?? 0;
+      if (Math.abs(ya - yb) > 1) continue;
+      const fa = (a.authors[0] ?? '').toLowerCase();
+      const fb = (b.authors[0] ?? '').toLowerCase();
+      if (fa === '' || fa !== fb) continue;
+      if (!suspected.some((pair) => pair.includes(a) && pair.includes(b))) suspected.push([a, b]);
+    }
+  }
+  for (const [a, b] of suspected) {
+    for (const hit of [a, b]) {
+      if (!hit.suspectedDuplicateWith) hit.suspectedDuplicateWith = [a === hit ? b : a].map((x) => ({ source: x.source, sourceId: x.sourceId }));
+    }
+  }
+  return { hits: kept, suspectedPairs: suspected.length };
+}
+
+/**
+ * Visible filtering. Returns kept hits plus per-reason counts and a small
+ * sample of removed items. Filters can be disabled (`enabled: false`).
+ */
+export function filterHits(hits, options = {}) {
+  const enabled = options.enabled !== false;
+  if (!enabled) {
+    return {
+      kept: hits,
+      removed: { total: 0, byReason: {} },
+      filter: { ruleVersion: FILTER_RULE_VERSION, enabled: false, samples: [] },
+    };
+  }
+  const kept = [];
+  const byReason = {};
+  const samples = [];
+  const topicTokens = options.topic ? bigrams(options.topic) : null;
+  const removed = [];
+
+  for (const hit of hits) {
+    const type = String(hit.type ?? '').toLowerCase();
+    if (EXCLUDED_TYPES.some((t) => type === t || type.includes(t))) {
+      byReason[type === 'retraction' ? 'retraction' : 'excluded-type'] = (byReason[type === 'retraction' ? 'retraction' : 'excluded-type'] ?? 0) + 1;
+      removed.push({ hit, reason: `excluded-type:${type}` });
+      continue;
+    }
+    if (hit.isRetracted === true) {
+      byReason.retraction = (byReason.retraction ?? 0) + 1;
+      removed.push({ hit, reason: 'retracted' });
+      continue;
+    }
+    if (topicTokens !== null && topicTokens.size > 0) {
+      const hay = bigrams(`${hit.title} ${hit.abstract ?? ''}`);
+      let overlap = 0;
+      for (const t of topicTokens) if (hay.has(t)) overlap += 1;
+      if (overlap === 0) {
+        byReason.topic = (byReason.topic ?? 0) + 1;
+        removed.push({ hit, reason: 'topic-mismatch' });
+        continue;
+      }
+      hit.topicMatches = overlap;
+      hit.topicFields = [hit.title && bigrams(hit.title), hit.abstract && bigrams(hit.abstract)]
+        .map((set, i) => (set && [...topicTokens].some((t) => set.has(t)) ? (i === 0 ? 'title' : 'abstract') : null))
+        .filter(Boolean);
+    }
+    kept.push(hit);
+  }
+  for (const r of removed.slice(0, 3)) {
+    samples.push({ title: r.hit.title, source: r.hit.source, reason: r.reason });
+  }
+  return {
+    kept,
+    removed: { total: removed.length, byReason },
+    filter: { ruleVersion: FILTER_RULE_VERSION, enabled: true, samples },
+  };
+}
+
+/* ==========================================================================
+ * Audit log
+ * ========================================================================== */
+
+/** Default log location relative to the working directory (`.desk/`). */
+export const DESK_DIRNAME = '.desk';
+
+export function deskRootFor(workdir, reviewSlug) {
+  const root = path.join(workdir, DESK_DIRNAME);
+  return reviewSlug ? path.join(root, 'reviews', reviewSlug) : root;
+}
+
+/**
+ * Build one search-log entry per query/source. Fields follow the blueprint:
+ * id, ts, source, endpoint, query_raw, strategy_hash, filters, page/cursor,
+ * status, partial, cost, budget_remaining, result_count, retrieved_ids.
+ */
+export function logEntriesFor({ envelopes, query, options = {}, retrievedAt, queryId }) {
+  const ts = retrievedAt ?? new Date().toISOString();
+  const strategyHash = shortHash(JSON.stringify({
+    query,
+    sources: options.sources ?? envelopes.map((e) => e.source),
+    yearFrom: options.yearFrom ?? null,
+    filters: options.filter ?? null,
+    ruleVersion: FILTER_RULE_VERSION,
+  }));
+  return envelopes.map((env, i) => ({
+    id: `${queryId ?? shortHash(query + ts)}-${i}`,
+    ts,
+    source: env.source,
+    endpoint: env.endpoint,
+    query_raw: query,
+    strategy_hash: strategyHash,
+    filters: options.filter ?? null,
+    page: 1,
+    cursor: null,
+    status: env.status,
+    reason: env.reason ?? null,
+    partial: env.partial === true || env.status !== 'ok',
+    cost: env.cost ?? null,
+    budget_remaining: env.budgetRemaining ?? null,
+    http_status: env.httpStatus ?? null,
+    rate_limit: env.rateLimit ?? null,
+    result_count: env.hits.length,
+  }));
+}
+
+/** Append log entries to the review log (or the default `.desk/search_log.json`). */
+export async function appendSearchLog(workdir, reviewSlug, entries) {
+  const dir = deskRootFor(workdir, reviewSlug);
+  await fs.mkdir(dir, { recursive: true });
+  const file = path.join(dir, 'search_log.json');
+  let existing = [];
+  try {
+    existing = JSON.parse(await fs.readFile(file, 'utf8'));
+    if (!Array.isArray(existing)) existing = [];
+  } catch { existing = []; }
+  existing.push(...entries);
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmp, `${JSON.stringify(existing, null, 2)}\n`, 'utf8');
+  await fs.rename(tmp, file);
+  return { file, entries: entries.length, total: existing.length };
+}
+
+/** Read search logs for a workdir (optionally one review). */
+export async function readSearchLog(workdir, reviewSlug) {
+  const file = path.join(deskRootFor(workdir, reviewSlug), 'search_log.json');
+  try {
+    const data = JSON.parse(await fs.readFile(file, 'utf8'));
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
