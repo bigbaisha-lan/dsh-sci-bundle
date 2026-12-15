@@ -1,0 +1,865 @@
+0.9s Hello, I am Diego. In this video, I am
+2.6s going to explain how to use as review to
+5.1s for the systematic reviews for the
+6.8s scaling part of the systematic reviews.
+9.6s E review is a tool is an open-source
+11.8s software that applies machine learning
+14.1s and active learning to make systematic
+15.8s reviews more efficient because instead
+18.2s of manually screening thousands of
+19.8s articles, this tool helps you prioritize
+22.0s the most relevant study first and then
+25.0s the less relevant studies. And the other
+27.5s thing that I am also going to talk about
+30.1s in this video is the safe procedure
+31.7s because well you you can use say a
+35.2s review but this safe procedures help you
+38.0s because by following this procedure you
+40.7s can improve the quality of your
+42.0s screening and also add credibility to
+45.0s your review because this procedure is
+47.5s has some evidence and it also provides
+50.4s transparent a transparent framework. And
+52.6s finally I'm going to in the at the end
+55.0s of the video I also briefly explain how
+57.6s you could report this kind of thing
+59.3s because probably you know that you can
+61.7s that you for reviews you follow the this
+64.5s matter differently but when you use
+67.5s these tools there are also some other
+69.3s recommendations to to report
+72.5s and well let's start with the safe
+75.0s procedure safe stands for
+78.1s S is screen random set A is for active
+81.1s learning Then in the third phase you do
+83.7s you find more you find more size using
+87.1s deep learning and finally you evaluate
+89.0s the quality. So the most important part
+91.8s the most difficult part is the second
+93.9s second phase because here you apply the
+95.8s active learning here you find most of
+98.9s the studies but you start with the
+100.9s screen random set with this is like in
+103.6s this part you train the model. So you
+105.9s first from a random set of studies you
+110.2s select at least one and then in the
+113.9s study the the tool learns what studies
+116.6s what studies you are interested in and
+119.3s then you move to the second phase. In
+121.3s the second phase, as I as I talked, you
+124.2s use a simple model, a simple model in AI
+127.4s or a simple modeling machine learning
+129.4s with deep learning to to do the
+133.1s screening and as review helps you to
+136.0s select first the the most important
+138.0s studies as I am explaining and then when
+141.0s you at some point as review begins to
+144.2s show you some studies that are not
+145.8s relevant. So at some point you pass to
+149.4s the interface that is to use a a deep
+152.0s learning because here you use a a simple
+154.2s model but in the interface you use a a
+158.2s deep learning model like to find the
+161.4s studies that maybe in this phase wasn't
+164.6s recognized
+166.2s and then finally you evalate the quality
+169.2s the other reviewer could evaluate if you
+172.2s have done in a correct way. So here is
+176.7s like a more detailed explanation and in
+180.3s the first phase you the data set is
+183.1s random. So it's like when you do a
+185.3s normal a normal screening without using
+188.3s any any tool and then when you find at
+192.6s least one relevant record
+195.3s the the start automatically pass to the
+198.3s to the second phase. So well there is
+201.8s here are like the stopping rules or the
+204.3s rules to end the phase. So when one
+208.8s relevant record is when one record is
+211.4s labeled as relevant or as eligible study
+215.5s you automatically pass to the second
+216.8s phase because here this of a minimum of
+221.1s well it's usually 1% of the total number
+223.8s of papers.
+226.2s When you find one of the course probably
+228.2s you you also screen this new menu. So
+232.1s you pass to the school phase. The school
+233.6s phase is the active learning. Here is
+235.1s the majority of the of your time will be
+238.4s spent here and you continue to do the
+241.4s screening. But now the data set is not
+244.0s random in this part. um
+247.6s as review will help you a lot because
+249.7s they begin to to show you first the most
+251.8s relevant studies and then at some point
+254.8s you stop when these four criteria are
+257.7s met. So first all key papers have been
+260.9s marked as relevant. Yes, this because
+264.3s probably when you do a systematic review
+266.1s maybe you know that there are some
+269.5s trials or studies that are are probably
+273.4s been need to be included in in the study
+276.9s probably prior to the to the search.
+279.6s Another criterion is that at least twice
+282.7s of the estimate of the number of
+284.1s relevant records have been screened and
+286.4s this is
+288.6s and you need to calculate this. It's
+290.6s like well when you in the first in the
+293.7s first phase when you find at least one
+295.8s relevant record you get like the
+299.0s fraction of relevant records this
+301.4s because let's say that you find
+304.8s your first relevant record at position
+307.3s number 100 then that mean that that
+310.3s means that from 100 sts
+314.6s you you have you have found one study.
+319.2s the fraction of relevant records is
+321.4s around 1% in this example. So that means
+325.0s that if I have let's say um 1,000
+329.1s studies then 10 studies
+333.1s are it's an approximation of how much
+336.2s studies are included or will be
+338.0s included. So maybe 10 studies need to be
+341.9s included in this study with this rough
+343.8s estimation. So this number is basically
+347.1s that. So it's that 1% but multiply by
+350.4s two like twice of this result. So it's
+352.8s not it's not 1% is 2%. So in the example
+355.8s is not 10 is 20.
+359.6s Yes. It's 20. And then the other
+362.8s criterion that you must met because you
+365.8s have to met all of these criteria. Next
+369.2s one is that a minimum of percent um well
+372.4s this percentage is
+375.1s need is to be defined before the study
+377.8s and that is not like um a specific
+380.6s number but
+383.5s it's something that that that
+386.0s is usually 10% in this case because I
+388.5s have mentioned that here is 1% and here
+391.2s you can use uh 10% at least 10% of the
+395.9s total data set has been screened.
+398.7s So well in probably you will notice that
+401.5s here you have at least twice the
+403.7s estimate. So in this case is 2% but here
+407.7s is 10%. But yes that's because there are
+410.3s other cases when you don't have like 1%
+413.4s let's say that you have I don't know 10%
+416.6s of the studies have this 10% is the
+420.2s fraction of 11 scores. So maybe this
+423.6s number now is 20% and then you have to
+426.5s met this 30% and not only this 10%. And
+430.6s this criterion is the most important.
+433.0s This is the most important rule because
+437.4s and this rule you have to include you
+440.1s have to set in the in a review and it
+444.6s says that no extra records have been
+448.6s identified in the last for example 50
+452.2s records and this number is depends on
+456.1s your on the total of your of your
+458.4s studies also depends on on the topic
+460.6s also depends on the search strategy But
+463.0s let's say that is 50%. No, sorry, not
+465.9s 50%. Let's say that is 50 records in
+468.3s this case. And these 50 records will be
+471.2s the same for the third phase. Probably
+473.0s will be the same in this case. So the
+476.1s first three rules
+478.3s are usually met when you met this this
+484.1s rule because when you
+487.5s exclude 50 records in a row you probably
+491.7s have already met the previous rule rules
+495.1s and that's the reason why this is the
+497.8s most the most important rule. Then you
+500.6s pass to the next phase. The next phase
+502.6s is like just instead of using a simple
+505.4s model, you change the settings of review
+507.9s and you use a deep learning model and
+511.4s then you do uh you apply this last rule
+514.2s again probably 50 50 records again. Mhm.
+517.8s And then you have finished to do the
+519.3s screening because in the last part it's
+522.9s just like another review. Evaluate if
+525.3s you if you have done a good a good
+528.2s screening because they
+531.4s receive all the records that all the
+533.8s records that were labeled as irrelevant
+536.2s like all the records that you labeled as
+540.4s excluded styles. And then he he he tells
+543.2s you if if they are really irrelevant
+545.9s styles. And here the stopping rule is
+548.1s the same same stopping rule probably 16.
+550.9s The thing that is different is this the
+552.7s pre knowledge because the pre knowledge
+555.4s is automatically it's automatic when you
+558.5s use as review is automatic but in this
+561.7s part you have to manually manually set
+565.1s up and well there is also something
+568.2s important that is
+570.6s you have to because after after after
+575.3s performing all of these screening you
+577.7s have to report what things you have
+580.9s And so you have to to report which kind
+584.4s of models which kind of models were were
+589.0s performed.
+591.3s The simple model is uses this classifier
+595.0s and this feature extractor. And the deep
+597.4s learning model you have to choose
+601.5s specifically these things because this
+603.5s is like the default but for the deep
+605.4s learning model you even have to install
+608.4s an extension of AS3. If you if you check
+611.8s in the documentation of of of the
+614.6s software
+616.2s you can find that the default model have
+618.6s these features. And then if you want to
+621.9s when you pass to the interface you apply
+624.4s a deep learning model that have this
+626.2s feature.
+627.8s Now that I have explained the safe
+629.9s procedure now I'm going to apply the
+633.0s procedure to to the tool to the
+635.2s software. So first let's install as
+639.2s review you can find in the website and
+644.5s my case I am using a windows a Windows
+647.2s laptop.
+649.9s And well, you need to install Python in
+654.9s if it's just the first time that you use
+657.3s Python. There are some some things that
+659.7s you need to consider. Okay. So, we have
+662.7s the the file and then we we just install
+667.6s install the the program install Python.
+671.7s Well, now Python has been installed. Uh
+675.2s we can close this and then if you follow
+678.4s the you follow the the guidelines of the
+682.6s of the website
+684.8s you you can read that you need to copy
+687.0s and paste this code but not in Python
+690.0s even you not in Python you have to
+692.2s install in the command prompt
+698.0s if you have this problem this error okay
+700.0s this error is common so you you can
+702.9s solve by this environment name deploying
+706.4s the system
+709.7s of variables but edit and here you have
+713.5s to edit this
+715.9s this location and you have to replace
+718.8s with the location of tyon
+723.7s sorry
+727.6s location this is the real location so
+730.6s again open file
+735.0s And here it is. Here is it in Python.xm
+739.3s but you need to because the pip file so
+745.9s you click on it scripts and here is the
+748.8s real location of pip. So you copy the
+752.0s the address the location of of this
+756.0s of this
+758.0s and then you could paste in the in here.
+764.2s And now click on okay.
+767.8s Okay. Okay.
+770.3s Then close the command prompt and open
+773.0s again.
+775.4s And then I do this problem solved. Copy
+778.6s and paste this.
+782.4s And yes, now the program is installing.
+785.4s ASU is is now being installed.
+789.9s The software has been has been
+791.4s installed. So now we can run this
+794.7s command this command to to open the
+799.1s front burn. But before that I also want
+801.8s to install an extension because I have
+803.9s mentioned that for the third part of the
+806.7s third phase of the procedure of the the
+809.1s part of the the part that you use the
+811.1s deep learning model you have to install
+813.2s an extension the link extension you can
+815.4s find it in the documentation part then
+818.2s is the
+819.6s [Music]
+822.6s yes you just copy and paste this
+825.0s installation in a similar way and paste
+829.0s this
+831.4s and just wait.
+836.2s So now that we have installed the
+839.7s program as well as the extension, now we
+842.7s run the program with the following code
+845.0s with this code is review
+852.8s and the program will be opened.
+856.3s We just have to wait.
+862.4s [Music]
+863.8s We just have to wait some minutes.
+869.7s Yes. So now the problem the the program
+873.8s the program is running.
+876.1s It takes some minutes but finally you
+878.2s you have the program here and well you
+882.4s first drop a data set you can select
+886.6s where it's located but also you can try
+891.7s this then the data set the data set
+896.2s needs to be because when you do not
+898.5s review you remove the duplicates. So
+900.7s after that after that you can remove
+902.6s duplicates with the with a software the
+906.4s software that you prefer. After that uh
+910.0s you have a database like this uh that I
+914.5s guess or any other format can be
+916.9s admitted in my case. This is my example
+919.9s [Music]
+921.4s and
+925.0s yes then we begin to screen.
+929.3s So
+931.4s in the program you have this these
+933.4s options. You first have the dashboard.
+937.2s You have the reviewer that is the place
+938.8s where where you include or exclude the
+941.6s studies. You have the collection and
+944.5s custom my section that is when you in
+947.0s this section you can change the the the
+950.5s model because this is like the default
+952.6s model. is a simple model as as I I
+955.4s showed in the in the slides
+958.3s but you can also change because we have
+960.9s we have installed the the extension and
+963.0s with extension we can also select this
+966.2s option and we can even customize with
+969.8s with more options. So well the default
+973.1s is the the default is LS4 that uses um
+978.4s uh SDM as classifier and TF IDF as a
+981.8s feature extractor
+984.0s [Music]
+990.3s but okay so before starting the review I
+994.4s I recommend to first set the threshold
+999.0s the threshold as I mentioned
+1001.7s The threshold is the the 50 studies that
+1004.4s I previously mentioned. The 50 study
+1008.0s that I select as an example but that
+1010.6s number could change and depending of on
+1013.6s the quantity of the total the total
+1015.6s number of studies or your search
+1017.8s strategy that if it was like more
+1020.1s specific or more broad but in my example
+1023.4s in is Houston. So let's set the
+1026.0s threshold of 15 in this case. I I also
+1028.7s like to include some some tags. So in
+1032.6s customize you can add a new tax. Well
+1034.9s here I prefer to wait.
+1038.0s But here in the tax I like to include
+1041.8s one that is for reviews
+1044.9s in a way that when you export the file
+1048.6s you could recognize that the review is
+1051.7s like from the T and not from the review.
+1055.8s I don't know how to say this thing but
+1057.5s for example I'm going to
+1060.8s write review as this and then systematic
+1064.7s review in this way
+1067.7s in a similar way you know you know for
+1071.0s example this review
+1074.8s this represents this review and then
+1077.0s another label for
+1079.9s for the highest are like the highest
+1083.2s ranked papers
+1086.0s and the lowest higher the lowest ranked
+1091.1s paper.
+1093.0s So yes, create a group with these
+1096.2s features and then we can begin to to do
+1099.3s the screening. So
+1103.9s you can see that this record is
+1106.6s presented in a random manner. That's
+1108.9s because we are currently in the phase
+1111.3s number one.
+1113.0s So let's suppose that this study is not
+1115.7s interesting for us. So it's not
+1117.2s relevant. This study is not relevant.
+1120.6s This study is also not relevant. when
+1122.5s when you do the the first part in
+1125.0s probably you you don't find relevant
+1127.0s studies for a long time like maybe 50 st
+1132.2s and the study number 50 is
+1136.4s probably in the beginning you are
+1138.6s speaking a lot of times
+1141.8s as a recommendation I recommend to just
+1143.8s read the title because um read the title
+1147.5s and if you have any any doubt read the
+1149.6s the abstract Um and here you can also
+1153.3s click the the do if you if you want to
+1156.0s read the entire the entire article.
+1159.8s So and why are why why we have this tax
+1163.5s that's because um the fourth well this
+1167.6s of highest and lowest are because in the
+1170.0s four phase in the pre knowledge of the
+1174.1s of the model is the top 10 highest rank
+1178.8s papers and the 10 lowest rank studies
+1184.1s and that's because like um and for after
+1188.9s for For easy easy recognition of this of
+1192.2s these studies, we could just for
+1194.6s example, let's say that for example,
+1196.6s imagine that this study is like talking
+1198.7s about a very different thing, a very
+1201.4s different topic. So we could
+1204.2s as lowest and not failing
+1207.0s and then we could continue. And let's
+1208.6s say that for example this study is like
+1211.3s a key style, a very important sty.
+1214.3s we can mark as highest and then in
+1216.6s relevant
+1218.2s and these other ts of reviews and
+1220.1s systematic reviews. These tags are are
+1222.6s because when you do not review, you
+1225.3s probably already know that
+1228.1s that besides doing the screening this
+1232.3s this kind of screening to to include
+1235.8s relevant articles, you also sometimes
+1238.8s you also include the studies that are
+1243.5s included in a systematic review that is
+1247.0s very similar to our systematic review.
+1249.5s So if we found a systematic review,
+1253.0s let's say that imagine that this is a
+1255.1s systematic review of a topic that is
+1257.8s very similar. So we include this as a
+1261.0s relevant study but not as a normal we
+1264.0s include as as a as for example as a
+1266.3s review as a systematic review and we
+1268.6s include as and if for example is a
+1271.0s randomized control trial that is that
+1273.7s needs to be included in our study we
+1276.5s just click on relevant without including
+1279.4s any tag but if remember that if it is a
+1283.7s very important study you will be and I
+1286.9s think that's probably
+1289.0s the majority of systematic review
+1292.3s doesn't have doesn't include a lot of
+1294.0s styles. So maybe every time that you
+1296.5s include a sty that is not a review
+1299.2s probably you will also
+1301.8s pack as as a highest. Yes. So well
+1306.2s probably you have noticed that probably
+1308.0s you notice that I don't have this this
+1311.0s message of the this study is is shown in
+1315.1s a random in a random way but now we
+1318.3s don't have this message and that's
+1319.6s because
+1321.1s the program automatically recognize the
+1324.6s study that we are interested in and then
+1326.8s we automatically
+1329.0s move to the second phase. So that's the
+1331.6s reason why now we are in the second
+1333.4s phase because you know that the stopping
+1336.6s stopping rule of the first phase is to
+1338.9s find at least one included study. So
+1342.7s that's the reason why now are
+1344.2s automatically in the second phase. So
+1346.1s now these studies are related to the
+1349.6s studies that that we have select. Yes.
+1354.2s And then at some point
+1359.0s remember that that our threshold is 50.
+1361.6s So let's suppose that we are doing the
+1363.8s screen. So not relevant not relevant.
+1365.7s Let's imagine that this stud is relevant
+1368.1s relevant. Oh this is a review that is
+1369.8s relevant. Yes. And at some point uh we
+1374.7s have selected the majority of relevant
+1377.8s studies and now the program is showing
+1381.7s us some studies that are are are not
+1385.5s relevant. So we are hitting not relevant
+1387.3s not relevant. So maybe there are no more
+1390.0s relevant stats. So if we click not like
+1395.4s 50 times in a row because that is our
+1398.3s threshold because for example now we are
+1400.6s seven and if we click
+1403.5s with again on on zero and that's because
+1407.2s if you remember the stopping rules of
+1409.8s the second phase the stopping rules are
+1413.3s all key papers included also twice the
+1417.1s estimate of the number of records also a
+1419.9s minimum of let's say 10% but also that
+1423.6s no extra relevant records have been
+1426.6s identified in the last
+1430.6s for example 50 because that is our
+1434.0s threshold 5050. So that's the the most
+1437.0s important rule. So let's say that that
+1439.6s we have completed this 50 50 studies
+1444.2s that are not relevant.
+1447.3s Okay. So now let's suppose that this
+1450.5s study is not relevant, not relevant and
+1454.5s we have reached the threshold that is 50
+1457.3s studies uh 50 studies in a row that are
+1460.4s not that are not relevant. So how do you
+1463.5s want to proceed? Uh so now we have to
+1466.4s proceed to the third phase to the phase
+1468.6s number three that is using a deep
+1471.6s learning model not a single model now a
+1473.9s deep learning model. So click here
+1476.9s continue with different model and then
+1479.0s this is the customiz section. Remember
+1481.7s that we could change the AI.
+1485.0s Uh we are going to customize
+1488.5s the maximum is good. The feature
+1491.1s structure now we are going to include in
+1494.3s this
+1497.0s and classifier and neal
+1499.7s fully connected metal network. This is
+1502.8s fine for this this configuration is fine
+1505.4s for a for a deep learning model and the
+1507.8s balancer is balanced. Okay. So we we
+1511.1s could continue with the review.
+1513.8s Yes. The super is not relevant, not
+1517.0s relevant. Reent not. But in the phase
+1521.0s number three, uh probably maybe we just
+1523.8s find
+1525.5s one or maybe five
+1528.5s new articles because the majority of
+1531.3s articles
+1532.8s uh are found uh yes the main majority of
+1537.5s articles are found on the phase number
+1539.4s two. So in this case we probably
+1542.7s maybe we we don't find anything in this
+1545.4s case and other important thing is that
+1548.3s let's suppose that we have an error
+1550.6s let's say that we mark this as relevant
+1553.0s but oh no that study was not relevant if
+1555.5s that's the case you could you will be
+1557.3s going you can click on connection
+1560.6s full history and first study is the last
+1563.1s study that we have selected. So this
+1566.5s time we could change like change not
+1569.8s relevant and this we don't we could
+1572.0s modify if we have some error
+1575.4s and then when you again set the
+1579.0s threshold because well now we are in the
+1581.1s phase three and we could like again
+1583.8s establish a new threshold in the
+1586.1s previous example was 50. So now I think
+1588.6s that again 50 will be our threshold.
+1592.1s So
+1593.8s yes, let's continue and then we
+1598.4s let's continue. So now if if I click on
+1601.0s not relevant, we again we have reach our
+1605.8s stopping threshold. And how do we want
+1608.1s to proceed in this case? Now we are
+1610.8s going to move to phase number four. But
+1614.7s fin number four needs to be done by the
+1617.4s other person because we have finished
+1619.0s the screening and now the phase four is
+1621.4s just to evalate the quality. So the
+1624.1s project is basically finished. So finish
+1626.9s project export results and
+1630.3s click here on report on export and we
+1633.1s want to export
+1635.2s we want to export all the all the data.
+1638.5s So relevant relevant as well as lock in.
+1648.6s And we also
+1651.3s we it's it's good to also export uh
+1655.7s export
+1657.3s um a CSV file that doesn't include the
+1662.3s unlabeled studies. So not seen not
+1665.4s included. And now we just export a file
+1667.6s with relevant and not relevant space.
+1670.6s Export.
+1673.0s And now we have we we have these two CV
+1676.2s files. So let's open them.
+1684.3s Now we have these two these two CSV
+1686.7s files. But the most important is this
+1690.2s one relevant plus irrelevant because the
+1692.9s not seen well we have to include this
+1697.2s this this file when we report is for
+1701.0s transparency to allow repability but
+1704.6s it's not important right now this
+1709.2s just click here on the first option plus
+1714.3s this is important because
+1717.1s now we we are going to design the data
+1720.1s set for the for phase number four for
+1722.7s the evaluate the quality phase and that
+1726.1s that phase is very very fast but uh you
+1730.4s have to prepare the data first I'm going
+1732.5s to to
+1734.8s the included studies so here here you
+1737.6s have the included studies
+1741.7s because in this column you can see the
+1744.8s included studies they are They will ask
+1747.9s one
+1750.1s not
+1754.3s so well but
+1757.7s in some cases you have like a lot of
+1760.6s improvement studies. So let's suppose
+1761.8s that we have like 20 or maybe more
+1764.8s improvement studies
+1767.1s and remember that we have also I have
+1769.9s modified this this this example. Let's
+1773.0s suppose that there are some strings that
+1774.8s are marked as text. Remember that here
+1778.4s we have the tax. The tax can be
+1781.9s sometimes
+1783.8s these tags are the do you remember this
+1786.4s tag like preview. Yes, I I I write in I
+1790.6s I wrote in this way because I want to
+1792.4s differentiate from this review. So yes,
+1795.3s we have one column tab. This is the tag
+1799.4s of system view. This is t of highest.
+1801.7s you know of lowest. So first
+1805.6s let's find the ideal studies the stud
+1808.7s that are most important that have this.
+1811.8s So I'm going to move those studies to
+1815.9s the first position. So here
+1819.2s is also important
+1822.6s well it's better to use this kind of
+1825.3s filters you know.
+1828.8s Yes.
+1830.6s [Music]
+1834.1s Yes. We have like like
+1835.9s [Music]
+1838.7s movie face
+1840.9s file. So this is all if you close and
+1844.2s open a game you discover that
+1848.6s yes it's saved in this way like first
+1851.4s are the like highly st
+1855.2s should be zero. Okay. Um
+1861.0s we have
+1863.0s we we don't have 10 stud because why we
+1865.7s need 10 studies that's because for the
+1867.6s phase four of the safe procedure
+1870.8s we the data set is not all the data set
+1873.1s the data set is only the records that
+1876.2s were labeled as not relevant. So we
+1880.5s should so one person could think like
+1883.0s maybe we should delete this included STS
+1886.1s the included st need to be deleted so
+1888.2s all number one will be deleted but this
+1890.0s is not the case because
+1892.4s it's not totally true because
+1895.3s in this phase and for the pre knowledge
+1899.0s includes the 10 highest and the 10
+1902.6s lowest rank papers. So the 10 high yield
+1906.6s studies need to also be included. So we
+1910.6s need to like find the 10 multiple
+1913.6s studies. We have six. So we could have
+1916.6s this four for example. And then the
+1919.8s other studies need to be deleted because
+1922.7s we only want this is this stud for the
+1929.4s for the for the previous knowledge for
+1932.1s training the model. So I I'm going to to
+1935.4s filter this and I want to know if we
+1940.2s really have
+1942.2s all these states
+1945.3s that need to be in. So sorry this is
+1948.8s this exists possibilities.
+1953.3s Okay. So now we have like
+1956.2s 10 studies and we also need to find the
+1960.3s low yield status like here and
+1965.6s for some reason I don't have that but
+1969.0s let's imagine that
+1971.1s here we have some studies that were bad
+1975.0s some that have this type of low or super
+1979.9s irrelevant studies. So we can study
+1982.9s them. So these are some of the studies
+1985.3s that needs to be used in the pre
+1988.6s knowledge as the lowest ranked papers.
+1993.1s So here we have six and let's just add
+1997.9s four styles. And don't forget to label
+2001.5s with this number one because
+2004.0s TSV file doesn't recognize colors. They
+2007.2s only
+2008.8s use values. So for that reason it's
+2012.0s important to uh
+2016.5s okay now we have first 10 studies more
+2019.9s important studies
+2024.6s super no
+2026.9s so save this file
+2029.9s okay sorry it's important to to have
+2034.1s this this so highest with number one and
+2037.8s lowest with number one and Now save the
+2040.6s file. It has filed. So if you open
+2043.7s again, you can see that the colors were
+2046.4s removed. But these numbers are resolved.
+2049.5s I forgot to mention some important
+2051.2s thing. One important thing is that let's
+2054.2s say that we only have five relevant
+2058.5s styles. So what if I only do five, but I
+2062.1s need 10 for the same procedure. So you
+2065.6s just need to like include or yes include
+2070.3s this type of highest to some studies
+2073.4s that are not relevant but are almost
+2076.3s relevant. So you you need 10 studies and
+2080.6s if you don't have 10 relevant studies
+2082.6s you you you have to search for a single
+2086.2s study that that maybe could be
+2088.4s considered as relevant study but only
+2091.5s for the purposes for this. So this
+2095.1s theory file need to be checked by the
+2097.6s other reviewer. So this file you need to
+2100.5s send to the other review to because the
+2102.7s other review have to evaluate the
+2104.0s quality of your screening. So now let's
+2107.9s imagine that I am the other reviewer.
+2111.3s Let's imagine that I am sorry I I'm
+2113.8s going to delete this. Okay. Let's
+2116.8s imagine that um I am the other reviewer.
+2120.2s I am the other person and I am going to
+2122.2s check the CV file of the other reviewer.
+2125.1s This file need to be upload here
+2129.2s and I'm going to drag
+2132.1s the screen. But here we don't want to do
+2135.8s a phase one and a phase two in the part
+2138.6s of the study. We just have to do the
+2141.4s evaluate quality with the previous
+2143.9s knowledge. If you remember in the phase
+2145.6s four the knowledge is the tensile yield
+2149.0s plus templ.
+2151.3s So click on customize and here real
+2153.5s knowledge
+2155.6s because this only search st and which st
+2163.0s that we have that we have in upload. So
+2167.7s I'm going to open this and
+2171.5s I also I'm also want to
+2175.4s mark
+2177.1s the this studies with the number one
+2179.4s like the high yield studies. Oh sorry
+2182.5s the high yellow studies
+2185.6s I'm going to color and the low st I'm
+2188.3s going to color.
+2191.4s Yes.
+2193.8s Okay. So now these studies that are like
+2198.1s the idle studies you copy and paste the
+2201.0s author's name here
+2203.5s and that's because that studies we need
+2205.4s to label as so we have to do this
+2208.6s manually because for some reason
+2213.9s the form doesn't recognize I think but
+2217.0s there are only 20 so it's relatively
+2219.8s easy so click on relevant there are two
+2222.3s options you can like click on title and
+2225.3s check if it's the same for example I
+2228.1s assume it is the same and then you after
+2232.0s you complete for the high studies you
+2235.5s pass to the low studies for example this
+2237.9s is that is from other things so we have
+2241.4s been mark as not relevant and usually
+2243.3s it's the same of this you know not
+2245.6s relevant and after you have um
+2250.4s for you have labeled all of these Po
+2253.8s because this 20 IFR for PO knowledge
+2256.2s after that really you have a message as
+2259.0s I said you added 20 relevant and 20 not
+2263.3s relevant reports you added
+2266.9s 20 no 10 and 10 so in total 20 records
+2269.7s that are from the pre of knowledge and
+2272.2s you can also see that of knowledge here
+2274.7s in the dashboard you can see that
+2276.5s included we have two and included we
+2279.1s have one of non relevant so you have to
+2281.9s have like then here and then here. It's
+2284.7s important to include all of these
+2287.6s studies as prior because in this part
+2292.9s you are evaluating if the other reviewer
+2296.6s um if the other reviewer exclude the
+2300.2s article that really need to be excluded
+2302.3s because if there is some relevant study
+2305.6s in in the in the data set then we can
+2308.9s conclude that maybe the screening was
+2312.0s not perfect and if If if we find I don't
+2315.4s know maybe two three or one study that
+2318.6s that is considered relevant but was not
+2321.4s relevant for the other researcher then
+2323.8s we can conclude that the the screening
+2326.3s was okay. But if for example we find 10
+2329.5s studies maybe the screening is not
+2331.3s correct but that number also depend of
+2333.2s on the how much studies are are included
+2335.7s and different different other variables.
+2340.1s So after that don't forget to also
+2342.7s include a threshold in the phase for
+2345.0s phase four also has a threshold probably
+2347.0s maybe is the same like 50 bit example
+2350.3s and that's it that's it after some times
+2354.4s you will reach the threshold and you
+2357.0s receive the same message and you you can
+2359.8s export and when you export you don't
+2362.9s need to to export as as as a relevant
+2365.8s file sorry you need to to export
+2369.6s Well, in this part you are just
+2371.8s evaluating the quality. So it's not too
+2373.8s important to export the results but for
+2376.8s completeness is is if you want you can
+2379.0s export all the things that that you
+2381.6s have. So that that's how how you do the
+2386.2s review lab and I there is also some very
+2390.1s important thing about this when you do
+2393.1s when you report the system review you
+2396.3s probably also um report the complete
+2399.8s data set. So this data set is not
+2403.9s important for evaluating for the phase
+2406.2s work but is important for
+2410.9s for transparency for like when you
+2416.5s when you do the when you write the
+2419.5s script you can include this as a
+2421.9s supering material or maybe submit a blog
+2425.8s to like to what to GitHub or to
+2430.5s Besides the CSV file, it's very
+2433.0s important to also
+2436.6s here uh export the project because this
+2441.4s as review this is the as review file.
+2444.7s This file contains the technical
+2447.7s information of the of the model. So it's
+2450.9s also important uh for the reporting
+2453.2s especially for for reporting your
+2454.6s results. Okay. So finally how to report
+2457.8s all of these things. from probably you
+2461.0s know the 2020 but for these kind of
+2464.5s tools that uses machine learning and
+2466.6s active learning you have to follow the
+2469.0s early AL checklist and that's because
+2473.0s the Prisma 2020
+2476.6s recommends to report these things but
+2481.0s they they only
+2483.2s recommend to provide like the version of
+2485.4s the software and maybe some rules but
+2488.6s The air a checklist was developed
+2492.2s because for reproducibility it's better
+2495.0s to provide more more information more
+2497.5s more details. So they create 15 items.
+2502.8s The first the item number one to number
+2505.3s seven are report can be reported in in
+2508.1s the text like in the protocol or in the
+2510.7s manuscript. But these seven are
+2513.8s important because they recommend to to
+2518.2s record the ether one to seven before
+2520.6s like in advance before the the
+2523.3s systematic before starting the searching
+2527.0s the search procedure. But and these
+2530.6s other things number A to number 15 are
+2535.2s are basically the CSV file and the the
+2538.3s technical data file that in this case is
+2541.8s point or that as
+2545.8s you notice um the CSV file is this file
+2549.6s but it's not the relevant plus
+2552.8s nonrelevant. This file includes all the
+2555.3s data like because you have to include
+2557.2s the input and the output data and so for
+2559.6s that reason you also include the the
+2562.0s notice. the full data is the CI that you
+2565.3s have to provide and these other
+2567.8s technical data file and it's a file that
+2572.3s you can only see with some codes like
+2575.4s this but I think that you you only have
+2578.6s to because in in a review you can export
+2581.7s the project and when you export the
+2583.4s project you export as point AX review
+2586.9s and then you only in the in the
+2589.2s manuscript in the article just state
+2591.4s that you have provided the CSV file and
+2594.2s the AS and if some people want to to
+2597.0s check this specific details
+2600.6s that person just need to to to do some
+2604.2s coding maybe use Python and check
+2606.8s specifically these kind of things.
+2610.4s So to report in your study and this is
+2614.2s like a very detailed text but I think
+2618.6s that maybe you can consider the only
+2621.7s state that you will follow the stage
+2623.1s procedure or maybe and the harder
+2625.8s checklist and well I think that all of
+2629.8s these things can also be applied for the
+2632.0s proto except with the exception of this
+2634.6s this text with gray because
+2638.6s all the rest you can include in protocol
+2640.5s because it's basically the ether number
+2642.4s one to ether number seven.

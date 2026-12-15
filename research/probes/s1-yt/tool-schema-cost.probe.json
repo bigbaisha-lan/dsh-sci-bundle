@@ -1,0 +1,52 @@
+{
+  "totalTools": 105,
+  "groups": {
+    "academic": {
+      "n": 16,
+      "jsonChars": 14033,
+      "avg": 877,
+      "max": 2064
+    },
+    "core": {
+      "n": 42,
+      "jsonChars": 40637,
+      "avg": 968,
+      "max": 3495
+    },
+    "rd_": {
+      "n": 35,
+      "jsonChars": 29249,
+      "avg": 836,
+      "max": 1797
+    },
+    "search": {
+      "n": 12,
+      "jsonChars": 8973,
+      "avg": 748,
+      "max": 2157
+    }
+  },
+  "totalChars": 92892,
+  "rdLargest": [
+    [
+      "rd_source_add",
+      1797
+    ],
+    [
+      "rd_passage_add",
+      1402
+    ],
+    [
+      "rd_journal_search",
+      1400
+    ],
+    [
+      "rd_gap_add",
+      1269
+    ],
+    [
+      "rd_browser_read",
+      1267
+    ]
+  ]
+}

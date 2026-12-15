@@ -1,0 +1,54 @@
+{
+  "id": "iieUVcoPjlI",
+  "title": "如何开发一个DeepSeek Harness插件？",
+  "uploader": "01Coder",
+  "uploader_id": "@01coder30",
+  "upload_date": "20260815",
+  "duration": 429,
+  "view_count": 3848,
+  "subtitle_langs": [
+    "zh"
+  ],
+  "auto_caption_langs": [
+    "zh",
+    "ab",
+    "aa",
+    "af",
+    "ak",
+    "sq",
+    "am",
+    "ar"
+  ],
+  "chapters": [
+    {
+      "start": 0,
+      "title": "开场：从本地运行继续往下"
+    },
+    {
+      "start": 17,
+      "title": "DeepSeek Harness 插件是什么"
+    },
+    {
+      "start": 125,
+      "title": "用真实项目拆解插件结构"
+    },
+    {
+      "start": 239,
+      "title": "为什么选择 MCP Apps"
+    },
+    {
+      "start": 302,
+      "title": "MCP Apps 插件架构"
+    },
+    {
+      "start": 334,
+      "title": "安装配置与 2048 演示"
+    },
+    {
+      "start": 387,
+      "title": "总结"
+    }
+  ],
+  "webpage_url": "https://www.youtube.com/watch?v=iieUVcoPjlI",
+  "description_head": "如果您想支持我的视频创作，可以考虑加入“SmallWoods”油管会员，会员福利如下：\n\n- 忠实粉丝徽章\n- 表情符号\n- 会员贴和状态更新\n- 抢先观看新视频\n- 评论优先获得回复\n\n点击订阅按钮旁的加入按钮会弹出详情，或点击以下链接：\nhttps://www.youtube.com/channel/UCAVDRj14A9W2Zix1Y5EUm7Q/join\n\n- 加入我的知识星球：https://t.zsxq.com/W5Oj7\n- 关注我的 Twitter：https://twitter.com/verysmallwoods\n- 关注我的 Bilibili：https://space.bilibili.com/615957867/\n- 如果您有任何问题或者建议，欢迎通过邮件联系我：0001coder@gmail.com\n\n上一期我们把 DeepSeek Harness 在本地运行了起来。这一期继续往下，介绍 Harness 里最有意思的概念之一：插件。\n\n视频先从 Hello World 开始，拆解一个插件最少需要提供什么：模块入口、`apply` 函数、Context 注册，以及可选的 Config Schema。接着进入真实项目 `@sugarforever/dsh-mcp-apps`，看看 Host 和 Client 两个入口分别负责什么，以及怎么把 MCP Apps 接入 Harness。\n\n演示部分使用 VibeFun MCP Server：Host 连接远端 MCP 工具，Web Client 在对话中加载可交互的 2048。最后完整展示插件安装、Cordis 配置和 Harness Web 验证流程。\n\n相关链接：\n\n- 插件源码：https://github.com/sugarforever/dsh-mcp-apps\n- DeepSeek Harness：https://github.com/deepseek-ai/deepseek-harness\n- MCP Apps 官方文档：https://modelcontextprotocol.io/extensions/apps/overview\n- MCP Apps SDK：https://github.com/modelcontextprotocol/ext-apps\n- VibeFun：https://vibefun.app/\n- 上一期视频：https://youtu.be/Ykn3aQi7x7o\n\n【DeepSeek】播放列表\nhttps://www.youtube.com/playlist?list=PL2fGiugrNoohQmC_fmur42GWQSP1PaANE\n\n⏱ 章节\n0:00 开场：从本地运行继续往下\n0:17 DeepSeek Harness 插件是什么\n2:0"
+}

@@ -1,0 +1,90 @@
+0.3s Finding relevant papers and then knowing
+2.4s which ones to read are two of the main
+4.9s challenges faced by researchers. I'll
+7.8s walk you through building a map like
+9.6s this one so that you can actually
+11.4s explore the field or topic that you're
+13.8s working on.
+17.3s Research Rabbit recommends papers based
+19.5s on the real citation network around the
+22.0s papers you already trust, as well as new
+24.7s finds that you make as you go down
+26.4s rabbit holes and follow connections.
+29.0s First, let's start with a new search and
+31.2s add your seeds. So you might have some
+33.6s papers that you already know or a
+35.6s collection that you already have in your
+37.6s Research Rabbit library.
+39.8s There are lots of ways to bring in your
+41.4s starting papers, which Research Rabbit
+43.6s will use to recommend relevant research
+46.2s and map the citation network on your
+48.2s topic. I'll start by searching a topic
+50.7s and choose some papers, and I'll also
+53.2s add some relevant papers I've already
+55.1s imported from my reference manager.
+66.8s Once you've chosen your seeds, click
+68.4s grow and the map starts to populate new
+70.9s papers.
+72.2s Each dot in the map is a paper and the
+74.9s lines show how those papers relate to
+77.1s one another based on their citations.
+80.6s Now look for more relevant papers to add
+82.9s as seeds. The more seeds you add, the
+85.4s better your recommendations become.
+88.5s As you explore in the literature, you
+90.2s can click on the paper either in the
+92.1s list or in the map and check the title,
+94.6s the publication date, or the citation
+96.9s count.
+98.1s If you're unsure, you can also skim the
+100.0s abstract or open the source.
+103.2s As the map grows, foundational papers
+105.5s appear in the top left, influential more
+108.2s recent work in the top right, and then
+110.6s emerging research appears in the bottom
+113.3s right. You start to see how the research
+116.0s fits together and where [music] the gaps
+117.8s might be.
+119.1s When a paper looks
+120.5s you can explore its authors, citations,
+122.9s and references. [music]
+124.3s Now, this will take you down a new
+125.9s rabbit hole.
+127.1s And when you find something useful here,
+129.1s you can continue digging or you can
+131.2s merge it back into your map as a seed.
+137.8s A couple of tips for searching in
+139.5s Research Rabbit. Firstly, name your
+142.3s search journey so it's easier to come
+144.2s back to later.
+145.7s Secondly, as you explore, save papers to
+148.3s your library by organizing those into
+150.2s collections. For example, by topic. It's
+153.3s also worth adding a quick note on why
+155.5s you saved it so you remember what caught
+157.9s your eye when you come back to it.
+161.1s Now let's head to your library, which is
+162.7s where you'll find your collections of
+164.3s saved papers. Opening a collection shows
+167.0s you all of the papers on the map as well
+169.5s as those important connections between
+171.6s [music] them.
+172.8s From here, you can search for more
+174.3s papers based on the whole collection,
+176.8s share the map with a collaborator, or
+178.8s export your papers when you're ready to
+181.0s write.
+182.3s You can also add papers to your reading
+183.9s list so you can keep track of what
+185.9s you've read and what's still to come.
+189.9s Your search history lives on the home
+191.6s page [music] so you can hop back into
+193.5s any search journey and pick up right
+195.9s where you left off.
+197.5s By the end, you'll have an organized
+199.2s library of papers and notes [music]
+201.3s ready to build your literature review
+203.1s on. That's one workflow for tracing the
+205.4s citation network starting from relevant
+208.1s papers in Research Rabbit.

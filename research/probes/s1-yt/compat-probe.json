@@ -1,0 +1,88 @@
+{
+  "date": "2026-12-15",
+  "runtimeVersion": "0.3.0-rc.2",
+  "method": "cordis_inspect Runtime.getVersion; app.asar dsh-app-boot/lib/index.js evaluatePluginCompatibility; package.json reads",
+  "kernelFinding": "unmetRequirements reads only top-level engines.dsh; if absent, checks peerDependencies matching @deepseek-ai/dsh and @deepseek-ai/dsh-*. A nested dsh.engines is read by no kernel package found (grep over 1480 js files = 0 hits).",
+  "plugins": [
+    {
+      "label": "@research-desk/bundle",
+      "version": "0.1.0",
+      "topEnginesDsh": null,
+      "nestedDshEngines": ">=0.2.1-rc.2 <0.3.0-0",
+      "dshPeerRanges": {},
+      "runtimeDeps": [],
+      "devDepCount": 1,
+      "hasDshClient": true,
+      "hasDshBundlePatch": true
+    },
+    {
+      "label": "@copylee/dsh-academic",
+      "version": "0.5.4",
+      "topEnginesDsh": null,
+      "nestedDshEngines": ">=0.2.0-rc.2",
+      "dshPeerRanges": {},
+      "runtimeDeps": [],
+      "devDepCount": 15,
+      "hasDshClient": true,
+      "hasDshBundlePatch": true
+    },
+    {
+      "label": "dsh-free-search",
+      "version": "1.2.2",
+      "topEnginesDsh": ">=0.2.1-rc.2 <0.4.0-0",
+      "nestedDshEngines": ">=0.2.1-rc.2 <0.4.0-0",
+      "dshPeerRanges": {
+        "@deepseek-ai/dsh-client-ui-commands": "^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.3.0-0",
+        "@deepseek-ai/dsh-client-ui-plugin-manager": "^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.3.0-0",
+        "@deepseek-ai/dsh-client-ui-renderer": "^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.3.0-0",
+        "@deepseek-ai/dsh-settings": "^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.3.0-0",
+        "@deepseek-ai/dsh-tools": "^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.3.0-0",
+        "@deepseek-ai/dsh-client-ui-sidebar-right": "^0.1.7-rc.1 || ^0.2.0-rc.1 || ^0.3.0-0"
+      },
+      "runtimeDeps": [],
+      "devDepCount": 5,
+      "hasDshClient": true,
+      "hasDshBundlePatch": true
+    },
+    {
+      "label": "dshmarket",
+      "version": "1.88.2",
+      "topEnginesDsh": null,
+      "nestedDshEngines": null,
+      "dshPeerRanges": {
+        "@deepseek-ai/dsh-settings": "^0.1.0-rc.7 || ^0.1.1-rc.2 || ^0.1.2-alpha.2 || ^0.2.0-rc.1 || ^0.2.1-alpha.3 || ^0.2.1-rc.1 || ^0.2.2-rc.1 || ^0.2.3-alpha.1 || ^0.3.0-alpha.1"
+      },
+      "runtimeDeps": [
+        "js-yaml",
+        "undici"
+      ],
+      "devDepCount": 21,
+      "hasDshClient": true,
+      "hasDshBundlePatch": true
+    },
+    {
+      "label": "dsh-connect-workbuddy",
+      "version": "5.40.0",
+      "topEnginesDsh": ">=0.1.7-rc.1 <0.4.0-0",
+      "nestedDshEngines": null,
+      "dshPeerRanges": {
+        "@deepseek-ai/dsh-atomic-write": ">=0.1.7-rc.1 <0.4.0-0",
+        "@deepseek-ai/dsh-attachment": ">=0.1.7-rc.1 <0.4.0-0",
+        "@deepseek-ai/dsh-client-ui-primitives": ">=0.1.7-rc.1 <0.4.0-0",
+        "@deepseek-ai/dsh-client-ui-renderer": ">=0.1.7-rc.1 <0.4.0-0",
+        "@deepseek-ai/dsh-client-ui-settings": ">=0.1.7-rc.1 <0.4.0-0",
+        "@deepseek-ai/dsh-home-paths": ">=0.1.7-rc.1 <0.4.0-0",
+        "@deepseek-ai/dsh-host-webserver": ">=0.1.7-rc.1 <0.4.0-0",
+        "@deepseek-ai/dsh-llm": ">=0.1.7-rc.1 <0.4.0-0",
+        "@deepseek-ai/dsh-llm-pi-ai": ">=0.1.7-rc.1 <0.4.0-0",
+        "@deepseek-ai/dsh-settings": ">=0.1.7-rc.1 <0.4.0-0"
+      },
+      "runtimeDeps": [
+        "@deepseek-ai/schemastery"
+      ],
+      "devDepCount": 24,
+      "hasDshClient": true,
+      "hasDshBundlePatch": true
+    }
+  ]
+}

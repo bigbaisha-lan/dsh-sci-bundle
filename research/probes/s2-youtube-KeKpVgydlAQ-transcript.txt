@@ -1,0 +1,215 @@
+0.3s Are you planning to conduct a systematic
+2.6s literature review and you want to follow
+4.7s the Prisma protocol for this? Well, it's
+7.8s easier than you think. In this video,
+10.2s I'll explain what Prisma is and show you
+12.7s exactly how you can apply it in your own
+15.3s lit review. And now, without further
+18.2s ado, welcome to Shribe.
+21.5s Prisma stands for preferred reporting
+23.7s items for systematic reviews and meta
+26.4s analysis. It's a guideline developed to
+29.1s improve the process and reporting of
+31.7s systematic reviews and meta analysis.
+34.3s These literature-based studies are
+36.3s particularly valuable because they
+38.2s summarize the findings of many
+40.2s individual studies, providing a more
+42.5s comprehensive picture of a certain
+44.3s topic. The Prisma guidelines offer a
+47.1s standardized framework that ensures all
+49.6s important aspects of a systematic review
+51.9s are reported transparently and
+54.1s completely. This includes describing the
+56.7s search strategy, the criteria for
+59.4s selecting studies, the method for data
+62.1s extraction, and the assessment of study
+64.6s quality. One important point is that
+67.5s Prisma does not provide specific
+69.8s instructions on how to conduct the
+72.1s systematic review itself. It does not
+74.6s include detailed steps for what
+76.3s databases to select or how to analyze
+79.3s the data. These tasks fall under the
+82.4s methodology of the systematic review and
+85.3s are a bit dependent on your field.
+87.7s Therefore, you need to come up with your
+89.6s own analysis method and just combine it
+92.2s with Prisma. However, Prisma guides you
+95.4s through the systematic search process
+97.4s step by step and ensures you document
+100.0s all of it thoroughly. The main goals of
+102.8s Prisma are transparency, ensuring that
+105.8s your search is clearly and rigorously
+108.2s described so that other researchers can
+110.6s replicate and verify your study,
+113.4s completeness. All relevant information
+115.9s must be reported to give readers a full
+118.6s picture of your literature search and
+121.1s comparability. By standardizing the
+123.7s reporting, it becomes easier to compare
+126.3s and evaluate different systematic
+128.5s reviews. The Prisma project also has its
+131.4s own homepage where you find all sorts of
+133.4s resources. You find the link in the
+135.5s video description. When following the
+137.8s Prisma guidelines, always make sure to
+140.2s site the original source that contains
+142.3s the most recent version of the guide.
+145.0s The current version is called Prisma
+147.0s 2020. The complete reference is shown on
+149.8s the screen right now.
+152.1s The Prisma flowchart, also sometimes
+154.7s called the Prisma diagram, is a chart
+157.4s that shows how studies are selected for
+159.7s a systematic review. It consists of four
+162.6s main phases. First, identification. You
+166.5s search databases and other sources for
+168.6s studies and record the total number of
+171.0s studies found. Two, screening. You
+174.6s review the titles and abstracts of the
+177.4s studies and filter out those that are
+179.6s not relevant. Three, eligibility. You
+183.5s now read the full text of the remaining
+185.9s studies and exclude those that do not
+188.6s fit your criteria.
+190.6s And four, inclusion, the final group of
+193.6s studies that will be included in your
+195.5s literature review or meta analysis
+197.7s remains. The Prisma diagram helps you
+201.0s document the selection process clearly
+203.0s and ensures that nothing important is
+205.5s overlooked. In the methods section of
+208.1s your study, you should mention that your
+210.1s review followed the Prisma guide and
+212.7s then you provide your own flowchart with
+215.4s your own numbers. I'll show you how this
+217.8s looks like in a minute. By explicitly
+220.5s mentioning Prisma in the methods
+222.6s section, you ensure that readers
+224.8s recognize and hopefully appreciate the
+227.5s structured approach of your systematic
+229.5s review. Here are a few simple steps to
+232.7s implement the Prisma literature search
+235.1s in your own work. So first start with
+238.6s research. Search multiple databases such
+241.2s as POPMAD or Scopus for relevant studies
+244.2s depending on what discipline you're in.
+246.7s Make a note of how and where you
+248.9s searched. Study selection. Review the
+251.8s studies and remove those that don't fit
+253.8s your criteria. Use the Prisma diagram to
+257.0s document this process, but be aware that
+259.8s you need to develop your own selection
+262.1s criteria. Data extraction. Gather key
+265.7s information from the selected studies
+268.0s such as sample size, methods, and
+270.2s results. What exactly you extract
+272.7s depends on what you're investigating, so
+275.1s the research question of your review.
+278.2s Then study quality assessment. assess
+281.4s the quality of the studies to ensure
+283.7s they are reliable and make a decision if
+287.0s they still should be included. Now,
+289.3s before we get to a concrete example,
+291.6s please consider giving this video a like
+293.8s if you are enjoying this content. It
+296.3s will really help me out a lot. Now, to
+299.3s show you how Prisma works in practice,
+301.7s let's take a look at a paper that
+303.7s followed the Prisma guide. The
+305.4s systematic review by Helen Grmpton and
+308.1s Diane Burke. Artificial intelligence in
+310.9s higher education, the state-of-the-
+318.2s process of the review transparent and
+320.3s complete. Identification. The
+322.6s researchers conducted a literature
+324.3s search across several databases
+326.6s identifying 341 relevant studies.
+330.0s Additionally, they conducted a manual
+332.0s search finding 34 more studies. A manual
+335.8s search means that the researchers
+337.4s independently searched specific
+339.1s journals, reference lists, search
+341.4s engines, and websites in addition to the
+344.1s automated database search to ensure that
+346.6s no relevant studies were overlooked.
+349.2s Four duplicate studies were removed in
+351.4s this phase. Screening. After removing
+354.6s duplicates, 371 articles remained. After
+359.2s reviewing the titles and abstracts, no
+361.8s articles were excluded. So all 371
+365.9s proceeded to the full text screening.
+369.0s Eligibility. The remaining articles were
+371.9s read in full and then assessed. Some
+374.9s studies were excluded for the following
+377.0s reasons. No original research. 68
+381.0s articles were not original studies but
+383.4s rather reviews themselves or
+385.1s commentaries.
+386.6s Not in the field of higher education. 55
+390.2s studies were not related to the field
+392.2s the authors were interested in. No
+395.0s artificial intelligence. 92 studies did
+398.6s not deal with AI.
+400.9s No use of AI for educational purposes.
+404.2s In 18 studies, AI was not used for
+407.5s educational purposes. Inclusion.
+410.2s Finally, 138 articles were included in
+413.7s the systematic review. These articles
+416.2s were analyzed in detail and
+418.2s qualitatively coded to answer the
+420.6s study's research question.
+423.4s You just need to fill out the Prisma
+425.3s flowchart with the results of your
+427.2s literature search and screening and you
+429.8s can include it in the method section of
+431.8s your paper as a figure. Super easy,
+434.6s right? In addition, Prisma offers
+437.9s further resources such as a checklist
+440.7s which you can find on the Prisma
+442.6s website. It consists of 27 items that
+445.6s are divided into different sections.
+448.1s This checklist is relevant for you if
+450.2s you are preparing a full systematic
+452.3s review as part of your thesis or uh
+455.4s research paper. Here's a brief summary
+458.1s for you. Title and abstract. Clearly
+461.2s state that this is a systematic review
+463.5s and provide a brief overview of the
+465.8s work. Introduction. Describe the
+468.3s background and reasons for the review.
+470.8s Clearly state the review's objectives
+473.0s and questions. Methods. Set the
+476.2s inclusion and exclusion criteria for
+478.4s studies. Detail the information sources
+481.4s and search strategies. Explain the
+483.8s selection and data extraction process.
+486.5s Specify methods for assessing risk of
+488.7s bias and measures of effect. Describe
+491.8s how data from different studies were
+493.5s combined and analyzed. Results. Document
+497.1s the results of the search and selection
+499.4s process. Ideally with a flow diagram.
+502.2s Present the characteristics and findings
+504.6s of the included studies. Assess the risk
+507.4s of bias and certainty of the results.
+510.1s Discussion. Interpret the findings in
+512.6s the context of other evidence. Discuss
+515.1s the limitations of the evidence and
+517.2s methods. Consider the implications for
+519.8s practice and future research. And
+522.4s additional information. Provide
+524.3s information on the registration and
+526.4s protocol of the review. List sources of
+529.0s financial and non-financial support,
+531.2s disclose any potential conflicts of
+533.1s interest among the authors, and indicate
+535.5s the availability of data and materials.
+539.0s Other Prisma resources are only relevant
+541.9s if you plan to publish your research at
+544.2s a very high level or conduct complex
+546.9s meta analysis. If you are a student, the
+550.2s diagram and the checklist are most
+552.5s relevant. And now, if you have any
+554.6s questions, feel free to leave a comment.
