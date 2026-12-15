@@ -19,7 +19,7 @@ import { registerTool, renderText, jsonSchema } from './tool-kit.js';
 import { retrieveByUrl } from '../adapters/retrieve.js';
 import {
   computeCoverage, parseSubtitles, buildArgumentCards, candidateTimes,
-  findBinaries, ytdlpProbe, frameStatsAt, frameGate,
+  findBinaries, ytdlpProbe, frameStatsAt, frameGate, ytdlpResolveStream,
 } from '../adapters/media.js';
 import { extractPdfStructure, buildSpec } from '../adapters/pdf.js';
 import { diagnoseDocument, analyseParagraph, analyseGap, splitSections } from '../core/lint.js';
@@ -117,13 +117,24 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
           : candidateTimes({ segments, durationSec, maxCandidates: 8 });
         const frames = [];
         let gateImplemented = false;
+        let frameNote = null;
         if (bins.ffmpeg !== null && times.length > 0) {
-          for (const t of times) {
-            const st = await frameStatsAt(bins.ffmpeg, url, t, { timeoutMs: 12000 });
-            if (!st.ok) continue;
-            gateImplemented = true;
-            const gate = frameGate({ t, std: st.std, centerStd: st.centerStd });
-            frames.push({ t, std: st.std, centerStd: st.centerStd, accepted: gate.accepted, skipReason: gate.skipReason });
+          // ffmpeg cannot open a watch page directly; resolve a direct stream
+          // URL first (lowest quality is enough for frame statistics).
+          let source = url;
+          if (/youtube\.com|youtu\.be/iu.test(url)) {
+            const stream = await ytdlpResolveStream(url, { ytdlpPath: bins.ytdlp });
+            if (stream.status === STATUS.OK) source = stream.url;
+            else frameNote = `${stream.status}:${stream.reason ?? 'no-stream'}`;
+          }
+          if (frameNote === null) {
+            for (const t of times) {
+              const st = await frameStatsAt(bins.ffmpeg, source, t, { timeoutMs: 15000 });
+              if (!st.ok) continue;
+              gateImplemented = true;
+              const gate = frameGate({ t, std: st.std, centerStd: st.centerStd });
+              frames.push({ t, std: st.std, centerStd: st.centerStd, accepted: gate.accepted, skipReason: gate.skipReason });
+            }
           }
         }
         const card = buildArgumentCards({
@@ -136,9 +147,11 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
           provesBy: Array.isArray(args.proves) ? args.proves : [],
           claim: args.claim,
         });
-        // When frames could not be extracted, say so explicitly.
+        // When frames could not be extracted, say so explicitly (and why).
         if (!gateImplemented) {
           card.flags.push('no-frames-extracted');
+          if (frameNote !== null) card.flags.push(`frame-note:${frameNote}`);
+          if (bins.ffmpeg === null) card.flags.push('ffmpeg-unavailable');
           card.frames = frames.map((f) => ({ t: f.t, skipped: true, skipReason: 'ffmpeg-unavailable-or-remote-fetch-failed' }));
           card.counts.framesCandidate = frames.length;
         }

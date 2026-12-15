@@ -49,7 +49,10 @@ print(json.dumps({"status":"ok","pages":len(doc),"toc":toc,"headings":headings,"
 
 function runPython(py, args, timeoutMs = 30000) {
   return new Promise((resolve) => {
-    execFile(py, args, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', windowsHide: true }, (error, stdout, stderr) => {
+    // Windows Python's stdout is often GBK even when Node asks for UTF-8; force
+    // UTF-8 so non-ASCII headings/titles survive JSON round-trips.
+    const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' };
+    execFile(py, args, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', windowsHide: true, env }, (error, stdout, stderr) => {
       if (error) resolve({ ok: false, error: String(stderr || error.message || error).slice(0, 400) });
       else resolve({ ok: true, stdout, stderr });
     });

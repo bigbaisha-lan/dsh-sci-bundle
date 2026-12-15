@@ -180,8 +180,46 @@ function which(bin) {
 
 export async function findBinaries() {
   const ytdlp = await which('yt-dlp');
-  const ffmpeg = await which('ffmpeg');
+  let ffmpeg = await which('ffmpeg');
+  if (ffmpeg === null) {
+    // Fall back to imageio-ffmpeg's bundled binary when Python has it. This is
+    // the same binary the capability probe reports as "ok".
+    for (const py of ['python', 'python3', 'py']) {
+      const r = await run(py, ['-c', 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())'], { timeoutMs: 8000 });
+      if (r.code === 0) {
+        const candidate = r.stdout.trim().split(/\r?\n/u).pop() ?? '';
+        if (candidate !== '' && fs.existsSync(candidate)) { ffmpeg = candidate; break; }
+      }
+    }
+  }
   return { ytdlp, ffmpeg };
+}
+
+/** Resolve a direct media URL for a page URL (yt-dlp -g) before probing frames. */
+export async function ytdlpResolveStream(url, { ytdlpPath, timeoutMs = 40000 } = {}) {
+  if (!ytdlpPath) return { status: STATUS.UNSUPPORTED, missing: ['yt-dlp'] };
+  // Pick a low-resolution video-bearing format first; on this YouTube
+  // deployment only explicit video-only formats resolve without a JS runtime,
+  // so fall back through a short list and accept the first direct URL.
+  const selectors = ['160', '133', '18', 'worst[height<=240][vcodec!=none]', 'best[height<=240]', 'best'];
+  let lastDetail = '';
+  for (const selector of selectors) {
+    const r = await run(ytdlpPath, ['--no-playlist', '--no-warnings', '-f', selector, '-g', url], { timeoutMs });
+    if (r.code === 0) {
+      const streamUrl = r.stdout.split(/\r?\n/u).map((x) => x.trim()).find((x) => /^https?:\/\//iu.test(x)) ?? '';
+      if (streamUrl !== '') return { status: STATUS.OK, url: streamUrl };
+    }
+    lastDetail = r.stderr.slice(0, 200);
+  }
+  const blocked = /sign in|login|cookies|bot|challenge/i.test(lastDetail);
+  return { status: blocked ? STATUS.BLOCKED : STATUS.ERROR, reason: blocked ? 'bot-or-login' : 'stream-resolve-failed', detail: lastDetail };
+  if (r.code !== 0) {
+    const blocked = /sign in|login|cookies|bot|challenge/i.test(r.stderr);
+    return { status: blocked ? STATUS.BLOCKED : STATUS.ERROR, reason: blocked ? 'bot-or-login' : 'stream-resolve-failed', detail: r.stderr.slice(0, 300) };
+  }
+  const streamUrl = r.stdout.split(/\r?\n/u).map((x) => x.trim()).find((x) => /^https?:\/\//iu.test(x)) ?? '';
+  if (streamUrl === '') return { status: STATUS.ERROR, reason: 'no-stream-url' };
+  return { status: STATUS.OK, url: streamUrl };
 }
 
 /** Optional yt-dlp metadata+auto subtitles probe. Returns envelope-like result. */
