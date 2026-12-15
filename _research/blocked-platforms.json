@@ -1,0 +1,102 @@
+{
+  "platforms": {
+    "x": {
+      "ok": false,
+      "tweets": [],
+      "reason": "syndication 端点未返回推文文本",
+      "attempts": [
+        {
+          "endpoint": "syndication-timeline",
+          "url": "https://syndication.twitter.com/srv/timeline-profile/screen-name/arxiv?showReplies=false",
+          "ok": false,
+          "status": null,
+          "bytes": null,
+          "error": "HTTPError: HTTP Error 429: Too Many Requests"
+        },
+        {
+          "endpoint": "search-page",
+          "url": "https://x.com/search?q=AI%20agent%20paper%20search&src=typed_query&f=top",
+          "ok": true,
+          "status": 200,
+          "bytes": 29047,
+          "error": null,
+          "hasStatusLinks": false,
+          "loginWall": false
+        }
+      ]
+    },
+    "tiktok": {
+      "ok": false,
+      "videos": [],
+      "reason": "搜索页为 JS 壳，未含可解析的视频列表",
+      "attempts": [
+        {
+          "endpoint": "oembed",
+          "url": "https://www.tiktok.com/oembed?url=https://www.tiktok.com/@tiktok/video/7106594312292453675",
+          "ok": true,
+          "status": 200,
+          "error": null
+        },
+        {
+          "endpoint": "search-desktop",
+          "url": "https://www.tiktok.com/search?q=AI%20agent%20literature%20review",
+          "ok": true,
+          "status": 200,
+          "bytes": 85962,
+          "error": null,
+          "hasVideoLinks": false,
+          "hasItemStruct": false
+        },
+        {
+          "endpoint": "search-mobile",
+          "url": "https://www.tiktok.com/search?q=AI%20agent%20literature%20review",
+          "ok": true,
+          "status": 200,
+          "bytes": 85967,
+          "error": null,
+          "hasVideoLinks": false,
+          "hasItemStruct": false
+        }
+      ]
+    },
+    "douyin": {
+      "ok": false,
+      "reason": "抖音网页搜索为 JS 渲染且需登录态；无浏览器环境取不到结果列表",
+      "attempts": [
+        {
+          "endpoint": "search-desktop",
+          "url": "https://www.douyin.com/search/AI%E8%AE%BA%E6%96%87%E6%A3%80%E7%B4%A2",
+          "ok": true,
+          "status": 200,
+          "bytes": 72914,
+          "error": null,
+          "hasRenderData": false,
+          "hasVideoLinks": false,
+          "bodyEmpty": false,
+          "head": "<html><head><meta charset=\"UTF-8\" /></head><body></body> <script> var glb;(glb=\"undefined\"==typeof window?global:window)._$jsvmprt=function(b,e,f){function a(){if(\"undefined\"==typeof Reflect||!Reflect"
+        },
+        {
+          "endpoint": "search-mobile",
+          "url": "https://www.douyin.com/search/AI%E8%AE%BA%E6%96%87%E6%A3%80%E7%B4%A2",
+          "ok": true,
+          "status": 200,
+          "bytes": 72914,
+          "error": null,
+          "hasRenderData": false,
+          "hasVideoLinks": false,
+          "bodyEmpty": false,
+          "head": "<html><head><meta charset=\"UTF-8\" /></head><body></body> <script> var glb;(glb=\"undefined\"==typeof window?global:window)._$jsvmprt=function(b,e,f){function a(){if(\"undefined\"==typeof Reflect||!Reflect"
+        },
+        {
+          "endpoint": "hot-search-api",
+          "url": "https://www.douyin.com/aweme/v1/web/hot/search/list/",
+          "ok": true,
+          "status": 200,
+          "bytes": 0,
+          "error": null,
+          "head": ""
+        }
+      ]
+    }
+  }
+}

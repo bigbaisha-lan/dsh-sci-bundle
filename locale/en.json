@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Research Desk",
+    "description": "An evidence ledger for argument-driven writing. Every claim is pinned to a passage or a timestamp, every gap must be argued in three legs, and only a human may sign off. Ships 7 tools (record a source, a passage, a claim, or a gap; read ledger status; check a paragraph; check a manuscript) and 3 skills (ledger discipline, dissecting model papers, turning a video into argument cards). The ledger is plain JSON under kb/ in the session directory: readable, diffable, portable. It does not search, download, or call the network; it consumes material other plugins found and turns it into a defensible argument."
+  }
+}

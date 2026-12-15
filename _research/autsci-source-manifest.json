@@ -1,0 +1,171 @@
+{
+  "at": "2026-11-18T15:36:50+0800",
+  "files": [
+    {
+      "path": "skills/sci-download/arxiv_download.py",
+      "bytes": 6936,
+      "expected": 6936,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-download/cnki_download.py",
+      "bytes": 22372,
+      "expected": 22372,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-download/config.py",
+      "bytes": 6337,
+      "expected": 6337,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-download/elsevier_download.py",
+      "bytes": 6474,
+      "expected": 6474,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-download/ieee_download.py",
+      "bytes": 8625,
+      "expected": 8625,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-download/pubmed_download.py",
+      "bytes": 9717,
+      "expected": 9717,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-download/sci_download.py",
+      "bytes": 9182,
+      "expected": 9182,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-download/semantic_scholar_download.py",
+      "bytes": 7503,
+      "expected": 7503,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-download/springer_download.py",
+      "bytes": 7068,
+      "expected": 7068,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-download/unpaywall_download.py",
+      "bytes": 5560,
+      "expected": 5560,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-download/webvpn_crypto.py",
+      "bytes": 1574,
+      "expected": 1574,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-search/sci_search.py",
+      "bytes": 46070,
+      "expected": 46070,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-search/SKILL.md",
+      "bytes": 6889,
+      "expected": 6889,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-extract/extract_core_insights.py",
+      "bytes": 37230,
+      "expected": 37230,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-extract/harvest_paper.py",
+      "bytes": 14071,
+      "expected": 14071,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-extract/harvester/__init__.py",
+      "bytes": 477,
+      "expected": 477,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-extract/harvester/env.py",
+      "bytes": 3124,
+      "expected": 3124,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-extract/harvester/figures.py",
+      "bytes": 9466,
+      "expected": 9466,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-extract/harvester/fulltext.py",
+      "bytes": 8287,
+      "expected": 8287,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-extract/harvester/http.py",
+      "bytes": 5464,
+      "expected": 5464,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-extract/harvester/identify.py",
+      "bytes": 4436,
+      "expected": 4436,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-extract/harvester/jats.py",
+      "bytes": 19397,
+      "expected": 19397,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-extract/harvester/metadata.py",
+      "bytes": 41649,
+      "expected": 41649,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-extract/harvester/oa_package.py",
+      "bytes": 6431,
+      "expected": 6431,
+      "verified": true
+    },
+    {
+      "path": "skills/sci-extract/harvester/render.py",
+      "bytes": 31648,
+      "expected": 31648,
+      "verified": true
+    },
+    {
+      "path": "scripts/extract_core_insights.py",
+      "bytes": 319,
+      "expected": 319,
+      "verified": true
+    },
+    {
+      "path": "scripts/zotero.py",
+      "bytes": 302,
+      "expected": 302,
+      "verified": true
+    }
+  ],
+  "failures": [],
+  "totalBytes": 326608,
+  "verifiedCount": 27,
+  "failedCount": 0
+}

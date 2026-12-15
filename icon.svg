@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Research Desk">
+  <!-- 研究台图标：一个账本，每条记录都挂到一个锚点上。
+       图形语言：左侧三条记录线，右侧一条竖线把它们串起来，
+       底部一个实心锚点表示"这条已签字"。 -->
+  <g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round">
+    <!-- 账本外框 -->
+    <path d="M22 20 H86 a10 10 0 0 1 10 10 V98 a10 10 0 0 1 -10 10 H22 a10 10 0 0 1 -10 -10 V30 a10 10 0 0 1 10 -10 Z" opacity="0.35"/>
+    <!-- 三条记录：从上到下表示 未绑证据 / 已绑证据 / 已签字 -->
+    <path d="M32 44 H72" opacity="0.45"/>
+    <path d="M32 64 H72" opacity="0.7"/>
+    <path d="M32 84 H60"/>
+  </g>
+  <!-- 证据锚点：竖线把记录串到右侧 -->
+  <g fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round">
+    <path d="M88 36 V92" opacity="0.85"/>
+  </g>
+  <!-- 三个连接点：空心=未绑，半实=已绑，实心=已签 -->
+  <circle cx="88" cy="44" r="5.5" fill="none" stroke="currentColor" stroke-width="5"/>
+  <circle cx="88" cy="64" r="5.5" fill="currentColor" opacity="0.55"/>
+  <circle cx="88" cy="84" r="6.5" fill="currentColor"/>
+</svg>

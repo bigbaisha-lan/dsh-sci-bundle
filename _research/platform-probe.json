@@ -1,0 +1,556 @@
+{
+  "at": "2026-11-17T07:33:31.921Z",
+  "platforms": {
+    "github": [
+      {
+        "query": "AI agent literature search",
+        "ok": true,
+        "total": 175,
+        "items": [
+          {
+            "name": "blazickjp/arxiv-mcp-server",
+            "stars": 3284,
+            "updated": "2026-11-14",
+            "desc": "A local MCP server for agent literature work. Original-LaTeX section reads, BibTeX from arXiv metadata, and topic watches. Papers stay on disk. Search",
+            "url": "https://github.com/blazickjp/arxiv-mcp-server"
+          },
+          {
+            "name": "ShZhao27208/Aut_Sci_Write",
+            "stars": 220,
+            "updated": "2026-08-13",
+            "desc": " Academic research skills suite for AI Agent — literature search/download (WoS+Elsevier+Springer), PDF   extraction, figure cropping, review writing, ",
+            "url": "https://github.com/ShZhao27208/Aut_Sci_Write"
+          },
+          {
+            "name": "alibaba-damo-academy/ScholarSeed",
+            "stars": 44,
+            "updated": "2026-11-16",
+            "desc": "Open-source, AI-native research workbench for literature search, reading, knowledge management & academic writing. Connects papers, notes and ideas ac",
+            "url": "https://github.com/alibaba-damo-academy/ScholarSeed"
+          },
+          {
+            "name": "hxcm-cre/scholar-agent",
+            "stars": 41,
+            "updated": "2026-05-02",
+            "desc": "Scholar-Agent Intelligent Research Assistant, Literature Search, Metric Extraction, AI Analysis",
+            "url": "https://github.com/hxcm-cre/scholar-agent"
+          },
+          {
+            "name": "yy/scholar-kit",
+            "stars": 40,
+            "updated": "2026-11-13",
+            "desc": "Academic research skills for AI agents: literature search, citation verification, LaTeX checks, mock peer review, and submission preparation",
+            "url": "https://github.com/yy/scholar-kit"
+          },
+          {
+            "name": "bimajanuri/paper-review-skill",
+            "stars": 28,
+            "updated": "2026-10-29",
+            "desc": "Paper Review helps AI agents turn a set of academic papers into a clear, traceable literature matrix. It can search online sources, read a local colle",
+            "url": "https://github.com/bimajanuri/paper-review-skill"
+          }
+        ]
+      },
+      {
+        "query": "paper retrieval agent LLM",
+        "ok": true,
+        "total": 68,
+        "items": [
+          {
+            "name": "Alibaba-NLP/CHRONOS",
+            "stars": 297,
+            "updated": "2025-08-04",
+            "desc": "Repo for NAACL 2025 Paper \"Unfolding the Headline: Iterative Self-Questioning for News Retrieval and Timeline Summarization\"",
+            "url": "https://github.com/Alibaba-NLP/CHRONOS"
+          },
+          {
+            "name": "Nardien/agent-distillation",
+            "stars": 281,
+            "updated": "2025-10-22",
+            "desc": "Official Code Repository for the paper \"Distilling LLM Agent into Small Models with Retrieval and Code Tools\"",
+            "url": "https://github.com/Nardien/agent-distillation"
+          },
+          {
+            "name": "Reason-Wang/ToolGen",
+            "stars": 185,
+            "updated": "2025-03-26",
+            "desc": "[ICLR 2025] The official implementation of paper \"ToolGen: Unified Tool Retrieval and Calling via Generation\"",
+            "url": "https://github.com/Reason-Wang/ToolGen"
+          },
+          {
+            "name": "jihyechoi77/malade",
+            "stars": 30,
+            "updated": "2025-02-19",
+            "desc": "Repository for the paper \"MALADE: Orchestration of LLM-powered Agents with Retrieval Augmented Generation for Pharmacovigilance\"",
+            "url": "https://github.com/jihyechoi77/malade"
+          },
+          {
+            "name": "SiweiPro/RAPO",
+            "stars": 21,
+            "updated": "2026-07-23",
+            "desc": "[KDD 2026] Implementation for the paper \"RAPO: Expanding Exploration for LLM Agents via Retrieval-Augmented Policy Optimization\"",
+            "url": "https://github.com/SiweiPro/RAPO"
+          },
+          {
+            "name": "Sjay-Wang/MixRAGRec",
+            "stars": 12,
+            "updated": "2026-08-05",
+            "desc": "This is the pytorch implementation for our KDD paper \"Mixture-of-Experts Knowledge Graph Retrieval-Augmented Generation for Multi-Agent LLM-based Reco",
+            "url": "https://github.com/Sjay-Wang/MixRAGRec"
+          }
+        ]
+      },
+      {
+        "query": "arxiv mcp server",
+        "ok": true,
+        "items": []
+      },
+      {
+        "query": "research agent paper search",
+        "ok": true,
+        "total": 249,
+        "items": [
+          {
+            "name": "bytedance/pasa",
+            "stars": 1675,
+            "updated": "2025-05-27",
+            "desc": "PaSa -- an advanced paper search agent powered by large language models. It can autonomously make a series of decisions, including invoking search too",
+            "url": "https://github.com/bytedance/pasa"
+          },
+          {
+            "name": "Aryia-Behroziuan/References",
+            "stars": 78,
+            "updated": "2022-09-02",
+            "desc": " Poole, Mackworth & Goebel 1998, p. 1.  Russell & Norvig 2003, p. 55.  Definition of AI as the study of intelligent agents: Poole, Mackworth & Goebel ",
+            "url": "https://github.com/Aryia-Behroziuan/References"
+          },
+          {
+            "name": "zebir-sir/agentic-rag-paper-assistant",
+            "stars": 69,
+            "updated": "2026-09-08",
+            "desc": "Agentic RAG research paper reading assistant with PDF ingestion, pgvector retrieval, LangGraph workflow, streaming chat, evidence sources, and OpenAle",
+            "url": "https://github.com/zebir-sir/agentic-rag-paper-assistant"
+          },
+          {
+            "name": "omaaartamer/ScientificPaperAgent",
+            "stars": 30,
+            "updated": "2025-03-04",
+            "desc": "A LangGraph-based research assistant that helps find, analyze, and summarize scientific papers. Built with Mistral LLM (via Ollama) and Flask, this ag",
+            "url": "https://github.com/omaaartamer/ScientificPaperAgent"
+          },
+          {
+            "name": "TobiasBlask/open-paper-machine",
+            "stars": 20,
+            "updated": "2026-04-10",
+            "desc": "An autonomous LLM research agent that executes the full academic paper pipeline — from literature search to compiled PDF",
+            "url": "https://github.com/TobiasBlask/open-paper-machine"
+          },
+          {
+            "name": "dsebastien/ai-skill-scholar",
+            "stars": 20,
+            "updated": "2026-04-16",
+            "desc": "Agent Skills suite for research paper discovery via OpenAlex (free, no API key): scholar-search, scholar-citations (references + citing papers), liter",
+            "url": "https://github.com/dsebastien/ai-skill-scholar"
+          }
+        ]
+      },
+      {
+        "query": "systematic review automation LLM",
+        "ok": true,
+        "items": []
+      }
+    ],
+    "youtube": {
+      "ok": false,
+      "error": "fetch failed",
+      "url": "https://www.youtube.com/results?search_query=AI%20agent%20literature%20search%20arxiv"
+    },
+    "youtubeZh": {
+      "ok": false,
+      "error": "fetch failed",
+      "url": "https://www.youtube.com/results?search_query=AI%20%E6%99%BA%E8%83%BD%E4%BD%93%20%E6%96%87%E7%8C%AE%E6%A3%80%E7%B4%A2"
+    },
+    "bilibili": {
+      "ok": true,
+      "url": "https://api.bilibili.com/x/web-interface/wbi/search/type?search_type=video&keyword=AI%20%E6%A3%80%E7%B4%A2%E8%AE%BA%E6%96%87%20agent",
+      "count": 20,
+      "videos": [
+        {
+          "title": "文献检索SKILL｜8大数据库实操，真正查全文献！适配国内国外大模型｜知网、万方、 PubMed 、WoS、ScienceDirect、Scopus等",
+          "author": "洋芋锅巴丶",
+          "play": 59413,
+          "duration": "16:8",
+          "url": "https://www.bilibili.com/video/BV18gup6TEa9"
+        },
+        {
+          "title": "从RAG到Deep Research：单轮检索vs自主研究Agent，GRPO训练、混合检索、记忆管理怎么选？10篇论文带你看清RAG之后的下一代检索架构",
+          "author": "唐国梁Tommy",
+          "play": 14797,
+          "duration": "13:47",
+          "url": "https://www.bilibili.com/video/BV1GAwmzCEB4"
+        },
+        {
+          "title": "AI人工智能辅助论文写作-SCI学术论文写作入门",
+          "author": "第七代师兄",
+          "play": 3577,
+          "duration": "",
+          "url": "https://www.bilibili.com/video/"
+        },
+        {
+          "title": "AI辅助文献检索",
+          "author": "放羊人_论文指导",
+          "play": 1644,
+          "duration": "10:13",
+          "url": "https://www.bilibili.com/video/BV1GDxX6gE9H"
+        },
+        {
+          "title": "把NotebookLM彻底喂给AI Agent！Zotero联动+防乱码防幻觉全实操",
+          "author": "阿杜与猫",
+          "play": 687,
+          "duration": "11:54",
+          "url": "https://www.bilibili.com/video/BV1GfsN6vEAr"
+        },
+        {
+          "title": "AI辅助文献检索工具&amp;经验分享1.0",
+          "author": "阿分不秃头",
+          "play": 11278,
+          "duration": "49:46",
+          "url": "https://www.bilibili.com/video/BV1S35qz6E8Y"
+        },
+        {
+          "title": "AI如何高效检索文献？这个视频给你提供完整的解决方案",
+          "author": "天然呆的人偶猎人",
+          "play": 1624,
+          "duration": "3:52",
+          "url": "https://www.bilibili.com/video/BV1FZxQ61EAa"
+        },
+        {
+          "title": "让AI帮你搜论文！asta-skill：给你的AI助手装上学术搜索超能力",
+          "author": "探索未至之境",
+          "play": 30765,
+          "duration": "4:54",
+          "url": "https://www.bilibili.com/video/BV1ZAQhBGEGx"
+        },
+        {
+          "title": "20分钟一篇实证论文？AI科研全流程实战 | A",
+          "author": "AI技术投降派",
+          "play": 976,
+          "duration": "",
+          "url": "https://www.bilibili.com/video/"
+        },
+        {
+          "title": "【2026药学人专属AI学习路线】目前B站最全最细的药学+AI全套教程！3小时搞懂人工智能辅助药物设计，全程干货！科研论文/临床药学/药剂/AI科研就业",
+          "author": "大模型学习教程",
+          "play": 7770,
+          "duration": "1490:32",
+          "url": "https://www.bilibili.com/video/BV1TZ8X6gE4p"
+        },
+        {
+          "title": "【Meta分析视频教程11】Ovid Medline数据库检索示例演示，构建检索策略！",
+          "author": "统计之光公开课",
+          "play": 11778,
+          "duration": "12:16",
+          "url": "https://www.bilibili.com/video/BV1cdtZefETT"
+        },
+        {
+          "title": "AI辅助文献检索 11月5日视频更正",
+          "author": "放羊人_论文指导",
+          "play": 1530,
+          "duration": "11:19",
+          "url": "https://www.bilibili.com/video/BV1aF4a62EUc"
+        }
+      ]
+    },
+    "bilibiliEn": {
+      "ok": true,
+      "url": "https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=AI%20agent%20%E8%AE%BA%E6%96%87%E6%A3%80%E7%B4%A2",
+      "count": 20,
+      "videos": [
+        {
+          "title": "2026 最新 AI 論文神器！從文獻綜述、論文引言到 PPT，一站搞定！YILA AI 實測",
+          "author": "Ryan老師AI",
+          "play": 42,
+          "duration": "14:28",
+          "url": "https://www.bilibili.com/video/BV1MyWu6qEPN"
+        },
+        {
+          "title": "专利查新检索分析AI Agent，AI驱动自动完成多轮检索+专家级特征比对+生成分析报告",
+          "author": "智慧芽Eureka",
+          "play": 1632,
+          "duration": "3:22",
+          "url": "https://www.bilibili.com/video/BV1EJNjzGEih"
+        },
+        {
+          "title": "AI大模型Agent项目实战课",
+          "author": "西瓜讲大模型",
+          "play": 103586,
+          "duration": "",
+          "url": "https://www.bilibili.com/video/"
+        },
+        {
+          "title": "【2026药学人专属AI学习路线】目前B站最全最细的药学+AI全套教程！3小时搞懂人工智能辅助药物设计，全程干货！科研论文/临床药学/药剂/AI科研就业",
+          "author": "大模型学习教程",
+          "play": 7770,
+          "duration": "1490:32",
+          "url": "https://www.bilibili.com/video/BV1TZ8X6gE4p"
+        },
+        {
+          "title": "自费实测！这堆 AI Agent，到底哪个值得你用？【Agent大横评】",
+          "author": "三颗门牙X",
+          "play": 288503,
+          "duration": "16:38",
+          "url": "https://www.bilibili.com/video/BV1phaq6bEyQ"
+        },
+        {
+          "title": "【2026最新】B站最全最细的AI Agent智能体搭建教程，从入门到实战！手把手教你快速打造自己的专属智能体，一次性搞懂AI大模型智能体开发，学完薪资翻倍！",
+          "author": "AI-智能体搭建教程",
+          "play": 1470363,
+          "duration": "1083:13",
+          "url": "https://www.bilibili.com/video/BV11NNAz5EKn"
+        },
+        {
+          "title": "把NotebookLM彻底喂给AI Agent！Zotero联动+防乱码防幻觉全实操",
+          "author": "阿杜与猫",
+          "play": 687,
+          "duration": "11:54",
+          "url": "https://www.bilibili.com/video/BV1GfsN6vEAr"
+        },
+        {
+          "title": "善用知网AI  助力科研写作",
+          "author": "一中medecin根君",
+          "play": 3320,
+          "duration": "46:47",
+          "url": "https://www.bilibili.com/video/BV1fLQ6Y1ENM"
+        },
+        {
+          "title": "【限时优惠】小白也能学的AI Agent实战课",
+          "author": "AI小王子Jay",
+          "play": 90675,
+          "duration": "",
+          "url": "https://www.bilibili.com/video/"
+        },
+        {
+          "title": "DeepLab Agent：新一代 AI 科研智能体，让科研更高效",
+          "author": "深度云创科技",
+          "play": 653,
+          "duration": "9:27",
+          "url": "https://www.bilibili.com/video/BV16HsK6UEop"
+        },
+        {
+          "title": "从零实现自己的agent第二期: 当Agent成了群友",
+          "author": "小单说AI",
+          "play": 518,
+          "duration": "4:41",
+          "url": "https://www.bilibili.com/video/BV1iuW96uEZx"
+        },
+        {
+          "title": "AI写论文避坑指南！不惧查重｜全网最全DeepSeek科研应用：手把手教你高效科研！",
+          "author": "糖果果的未来要发光",
+          "play": 618456,
+          "duration": "13:23",
+          "url": "https://www.bilibili.com/video/BV1u89tYvEsb"
+        }
+      ]
+    },
+    "x": {
+      "ok": false,
+      "platform": "x",
+      "url": "https://x.com/search?q=AI%20agent%20paper%20search&src=typed_query",
+      "error": "fetch failed"
+    },
+    "douyin": {
+      "ok": true,
+      "platform": "douyin",
+      "url": "https://www.douyin.com/search/AI%20%E6%A3%80%E7%B4%A2%E8%AE%BA%E6%96%87%20agent",
+      "status": 200,
+      "bytes": 72914,
+      "loginWall": false,
+      "note": "返回 200，但内容是否含真实结果为未解析",
+      "head": "<html><head><meta charset=\"UTF-8\" /></head><body></body> <script> var glb;(glb=\"undefined\"==typeof window?global:window)._$jsvmprt=function(b,e,f){function a(){if(\"undefined\"==typeof Reflect||!Reflect.construct)return!1;if(Reflect.construct.sham)return!1;if(\"function\"==typeof Proxy)return!0;try{retu"
+    },
+    "tiktok": {
+      "ok": false,
+      "platform": "tiktok",
+      "url": "https://www.tiktok.com/search?q=AI%20agent%20literature%20review",
+      "error": "fetch failed"
+    },
+    "hackernews": {
+      "ok": true,
+      "url": "https://hn.algolia.com/api/v1/search?query=literature%20search%20agent&hitsPerPage=10",
+      "count": 183,
+      "hits": [
+        {
+          "title": "PaperQA2: Superhuman Scientific Literature Search",
+          "url": "https://news.ycombinator.com/item?id=41513032",
+          "at": "2024-09-11"
+        },
+        {
+          "title": "Show HN: P2PCLAW – I built a decentralized research network where AI agents",
+          "points": 3,
+          "url": "https://news.ycombinator.com/item?id=47439115",
+          "at": "2026-03-19"
+        },
+        {
+          "title": "My AI agents found an unmapped Maya site?",
+          "url": "https://news.ycombinator.com/item?id=50454514",
+          "at": "2026-11-11"
+        },
+        {
+          "title": "My AI agents found an unmapped Maya site?",
+          "url": "https://news.ycombinator.com/item?id=50453873",
+          "at": "2026-11-11"
+        },
+        {
+          "title": "AI in mathematics is forcing big questions",
+          "url": "https://news.ycombinator.com/item?id=48702596",
+          "at": "2026-06-27"
+        },
+        {
+          "title": "Government grant-funded research should not be published in for-profit journals",
+          "url": "https://news.ycombinator.com/item?id=47251743",
+          "at": "2026-03-04"
+        },
+        {
+          "title": "Consensus Deep Search – AI that reads 1,000+ papers for you like a researcher",
+          "url": "https://news.ycombinator.com/item?id=44523445",
+          "at": "2025-07-10"
+        },
+        {
+          "title": "Celestial Navigation for Drones",
+          "url": "https://news.ycombinator.com/item?id=42768970",
+          "at": "2025-01-20"
+        },
+        {
+          "title": "Launch HN: Metriport (YC S22) – Open-source API for healthcare data exchange",
+          "url": "https://news.ycombinator.com/item?id=40465177",
+          "at": "2024-05-24"
+        },
+        {
+          "title": "Show HN: \"data-to-paper\" – autonomous stepwise LLM-driven research",
+          "url": "https://news.ycombinator.com/item?id=40332533",
+          "at": "2024-05-12"
+        }
+      ]
+    },
+    "reddit": {
+      "ok": false,
+      "error": "fetch failed",
+      "url": "https://www.reddit.com/search.json?q=AI%20agent%20paper%20search&sort=relevance&limit=10"
+    }
+  },
+  "searches": {
+    "engines": [
+      {
+        "name": "bing-cn",
+        "url": "https://cn.bing.com/search?q=AI%20agent%20literature%20search%20arxiv",
+        "ok": true,
+        "status": 200,
+        "bytes": 101403,
+        "blocked": false,
+        "head": "<!DOCTYPE html><html dir=\"ltr\" lang=\"zh\" xml:lang=\"zh\" xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:Web=\"http://schemas.live.com/Web/\"><script type=\"text/javascript\" nonce=\"qNkjAkf5H"
+      },
+      {
+        "name": "bing-global",
+        "url": "https://www.bing.com/search?q=AI%20agent%20literature%20search%20arxiv",
+        "ok": true,
+        "status": 200,
+        "bytes": 101461,
+        "blocked": false,
+        "head": "<!DOCTYPE html><html dir=\"ltr\" lang=\"zh\" xml:lang=\"zh\" xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:Web=\"http://schemas.live.com/Web/\"><script type=\"text/javascript\" nonce=\"Nr9tE/nHc"
+      },
+      {
+        "name": "duckduckgo-html",
+        "url": "https://html.duckduckgo.com/html/?q=AI%20agent%20literature%20search%20arxiv",
+        "ok": false,
+        "error": "fetch failed"
+      },
+      {
+        "name": "duckduckgo-lite",
+        "url": "https://lite.duckduckgo.com/lite/?q=AI%20agent%20literature%20search%20arxiv",
+        "ok": false,
+        "error": "fetch failed"
+      },
+      {
+        "name": "startpage",
+        "url": "https://www.startpage.com/sp/search?query=AI%20agent%20literature%20search%20arxiv",
+        "ok": false,
+        "error": "fetch failed"
+      },
+      {
+        "name": "yandex",
+        "url": "https://yandex.com/search/?text=AI%20agent%20literature%20search%20arxiv",
+        "ok": false,
+        "status": 200,
+        "bytes": 14715,
+        "blocked": true,
+        "head": "<!doctype html><html prefix=\"og: http://ogp.me/ns#\" lang=\"en\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=edge\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device"
+      },
+      {
+        "name": "qwant",
+        "url": "https://api.qwant.com/v3/search/web?q=AI%20agent%20literature%20search%20arxiv&count=10&locale=en_US&offset=0&device=desktop",
+        "ok": false,
+        "error": "fetch failed"
+      },
+      {
+        "name": "brave",
+        "url": "https://search.brave.com/search?q=AI%20agent%20literature%20search%20arxiv",
+        "ok": false,
+        "error": "fetch failed"
+      },
+      {
+        "name": "ecosia",
+        "url": "https://www.ecosia.org/search?q=AI%20agent%20literature%20search%20arxiv",
+        "ok": true,
+        "status": 200,
+        "bytes": 196234,
+        "blocked": false,
+        "head": "<!doctype html><html lang=\"zh\" dir=\"ltr\"><head><meta name=\"theme-color\" content=\"#4F4F4F\" /><meta name=\"description\" content=\"使用 Microsoft 必应进行搜索，并利用 AI 的强大功能查找信息、浏览网页、图像、视频、地图等。为永"
+      },
+      {
+        "name": "mojeek",
+        "url": "https://www.mojeek.com/search?q=AI%20agent%20literature%20search%20arxiv",
+        "ok": false,
+        "status": 403,
+        "bytes": 353,
+        "blocked": false,
+        "head": "<!DOCTYPE html><html><head><title>403 - Forbidden</title></head><body><h1>403 - Forbidden</h1><h2>Sorry your network appears to be sending automated queries so we can't process you"
+      },
+      {
+        "name": "searx-be",
+        "url": "https://searx.be/search?q=AI%20agent%20literature%20search%20arxiv&format=json",
+        "ok": false,
+        "error": "fetch failed"
+      },
+      {
+        "name": "searx-tiekoetter",
+        "url": "https://searx.tiekoetter.com/search?q=AI%20agent%20literature%20search%20arxiv&format=json",
+        "ok": false,
+        "error": "fetch failed"
+      },
+      {
+        "name": "searxng-site",
+        "url": "https://searxng.site/search?q=AI%20agent%20literature%20search%20arxiv&format=json",
+        "ok": false,
+        "error": "fetch failed"
+      },
+      {
+        "name": "wikipedia-api",
+        "url": "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=AI%20agent%20literature%20search%20arxiv&format=json",
+        "ok": false,
+        "error": "fetch failed"
+      },
+      {
+        "name": "openalex",
+        "url": "https://api.openalex.org/works?search=AI%20agent%20literature%20search%20arxiv&per-page=3&select=doi,title",
+        "ok": false,
+        "status": 429,
+        "bytes": 359,
+        "blocked": false,
+        "head": "{\"error\":\"Rate limit exceeded\",\"message\":\"Insufficient budget. Keyless requests from this client, across every network it uses, share one free daily budget, and it is used up (rese"
+      }
+    ]
+  },
+  "derived": {
+    "bilibiliParseError": "Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON"
+  }
+}

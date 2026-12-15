@@ -1,0 +1,393 @@
+{
+  "at": "2026-11-17T15:40:15+0800",
+  "platforms": {
+    "youtube_en": {
+      "ok": true,
+      "url": "https://www.youtube.com/results?search_query=AI%20agent%20literature%20search%20arxiv",
+      "count": 20,
+      "videos": [
+        {
+          "id": "lmPqGkYCxHE",
+          "title": "[AIPOCH] Medical Research Skill for AI Agents - Arxiv Preflight",
+          "channel": "AIPOCH",
+          "views": "21次观看",
+          "published": "5个月前",
+          "url": "https://www.youtube.com/watch?v=lmPqGkYCxHE"
+        },
+        {
+          "id": "x4xoYg6jKoY",
+          "title": "How to Do a Literature Review with AI Agents — Question to PRISMA",
+          "channel": "SciSpace",
+          "views": "1,370次观看",
+          "published": "11个月前",
+          "url": "https://www.youtube.com/watch?v=x4xoYg6jKoY"
+        },
+        {
+          "id": "LmxqIpv8SLE",
+          "title": "AI Frontiers: cs.AI Highlights from arXiv (October 17, 2025)",
+          "channel": "AI Frontiers",
+          "views": "22次观看",
+          "published": "1年前",
+          "url": "https://www.youtube.com/watch?v=LmxqIpv8SLE"
+        },
+        {
+          "id": "0regyOrgdD0",
+          "title": "How to Find and Evaluate Research Papers with AI | Paperpal Research Agent",
+          "channel": "Paperpal Official",
+          "views": "628次观看",
+          "published": "4天前",
+          "url": "https://www.youtube.com/watch?v=0regyOrgdD0"
+        },
+        {
+          "id": "G_H1usp6Qy8",
+          "title": "Research Paper API + AI Research Agent API | SciSpace API Preview",
+          "channel": "SciSpace",
+          "views": "501次观看",
+          "published": "11天前",
+          "url": "https://www.youtube.com/watch?v=G_H1usp6Qy8"
+        },
+        {
+          "id": "u-oQ7rRWSy4",
+          "title": "Thesis Writing using SciSpace Agent",
+          "channel": "SciSpace",
+          "views": "792,290次观看",
+          "published": "1年前",
+          "url": "https://www.youtube.com/watch?v=u-oQ7rRWSy4"
+        },
+        {
+          "id": "M8B-d9eDNls",
+          "title": "AI Agent System | Analyze arXiv AI Research Papers | StackAI",
+          "channel": "Sabrina Ramonov 🍄",
+          "views": "663次观看",
+          "published": "2年前",
+          "url": "https://www.youtube.com/watch?v=M8B-d9eDNls"
+        },
+        {
+          "id": "UYMwzKhXrc8",
+          "title": "How to Do a Systematic Literature Review with AI (Complete Paperguide Tutorial)",
+          "channel": "Muhammad Irfan",
+          "views": "6,585次观看",
+          "published": "13天前",
+          "url": "https://www.youtube.com/watch?v=UYMwzKhXrc8"
+        },
+        {
+          "id": "tGndecFEqiU",
+          "title": "Paperguide Literature Review Agent Demo: Generate Structured Literature Reviews with Citations",
+          "channel": "Paperguide",
+          "views": "188次观看",
+          "published": "6个月前",
+          "url": "https://www.youtube.com/watch?v=tGndecFEqiU"
+        },
+        {
+          "id": "wS-IavystsI",
+          "title": "Simple Research Agent",
+          "channel": "AI Solutions",
+          "views": "21次观看",
+          "published": "1年前",
+          "url": "https://www.youtube.com/watch?v=wS-IavystsI"
+        },
+        {
+          "id": "4PGFzqQXYe4",
+          "title": "End to End Research Paper Summarizer Agent Using Arxiv Tool using Langchain | Beginners Learning",
+          "channel": "gened",
+          "views": "161次观看",
+          "published": "1年前",
+          "url": "https://www.youtube.com/watch?v=4PGFzqQXYe4"
+        },
+        {
+          "id": "frVl_CZUwbM",
+          "title": "AI Agents Can Now Search Papers, Verify Claims, and Cite Evidence",
+          "channel": "Neural Trend Hub",
+          "views": "9次观看",
+          "published": "3个月前",
+          "url": "https://www.youtube.com/watch?v=frVl_CZUwbM"
+        },
+        {
+          "id": "VDMk_DF-hgw",
+          "title": "5 AI agents write a research paper: PaperOrchestra explained",
+          "channel": "paper2video",
+          "views": "66次观看",
+          "published": "1天前",
+          "url": "https://www.youtube.com/watch?v=VDMk_DF-hgw"
+        },
+        {
+          "id": "krU3myyYgTU",
+          "title": "Top 10 AI Agent Research Papers of January 2025",
+          "channel": "The AI Opus",
+          "views": "117次观看",
+          "published": "1年前",
+          "url": "https://www.youtube.com/watch?v=krU3myyYgTU"
+        }
+      ]
+    },
+    "youtube_zh": {
+      "ok": true,
+      "url": "https://www.youtube.com/results?search_query=AI%20%E6%99%BA%E8%83%BD%E4%BD%93%20%E6%96%87%E7%8C%AE%E6%A3%80%E7%B4%A2%20%E8%AE%BA%E6%96%87",
+      "count": 18,
+      "videos": [
+        {
+          "id": "cUw4B8kKVEc",
+          "title": "AI科研全流程：从选题到投稿，我把这条链路用 Agent 跑通了",
+          "channel": "KunKun的折腾手记",
+          "views": "2,905次观看",
+          "published": "7个月前",
+          "url": "https://www.youtube.com/watch?v=cUw4B8kKVEc"
+        },
+        {
+          "id": "-Zg2RyySgMo",
+          "title": "可以用 AI 寫論文嗎？SciSpace Agent 從文獻回顧寫到 Results 與 Discussion",
+          "channel": "SciSpace",
+          "views": "1,020次观看",
+          "published": "1个月前",
+          "url": "https://www.youtube.com/watch?v=-Zg2RyySgMo"
+        },
+        {
+          "id": "FXEQnPGQ4cs",
+          "title": "論文專用AI AGENT~ Scispace AI AGENT 完整教學轉播!!",
+          "channel": "RYAN老師AI研究室",
+          "views": "4,153次观看",
+          "published": "1年前",
+          "url": "https://www.youtube.com/watch?v=FXEQnPGQ4cs"
+        },
+        {
+          "id": "1_svVXY-hv8",
+          "title": "AI写论文实用工具最全盘点，找文献/降重/改写/画图全搞定！",
+          "channel": "Xuan酱",
+          "views": "31,866次观看",
+          "published": "1年前",
+          "url": "https://www.youtube.com/watch?v=1_svVXY-hv8"
+        },
+        {
+          "id": "wg9cOX_iT_Q",
+          "title": "比 NotebookLM 更懂論文！SciSpace AI Agent 實測：內建學術格式，精準定位引用來源!",
+          "channel": "RYAN老師AI研究室",
+          "views": "6,107次观看",
+          "published": "9个月前",
+          "url": "https://www.youtube.com/watch?v=wg9cOX_iT_Q"
+        },
+        {
+          "id": "LUtdmtV5WCk",
+          "title": "手把手教你搭建科研陪跑 Agent（一）文献综述：检索 · 自我审查 · 论文就绪交付",
+          "channel": "MorphMind",
+          "views": "192次观看",
+          "published": "4个月前",
+          "url": "https://www.youtube.com/watch?v=LUtdmtV5WCk"
+        },
+        {
+          "id": "M66bMg7FGC0",
+          "title": "不用再熬夜！Web of Science AI智慧文獻檢索、文獻回顧、投稿期刊一次搞定！",
+          "channel": "RYAN老師AI研究室",
+          "views": "3,780次观看",
+          "published": "1年前",
+          "url": "https://www.youtube.com/watch?v=M66bMg7FGC0"
+        },
+        {
+          "id": "Khk5EqvmSlY",
+          "title": "大模型Agent实战：让AI自动读文献、找创新点、写代码、生成论文（完整项目构建教程）",
+          "channel": "唐宇迪",
+          "views": "568次观看",
+          "published": "11个月前",
+          "url": "https://www.youtube.com/watch?v=Khk5EqvmSlY"
+        },
+        {
+          "id": "PXyN0rGAW_Y",
+          "title": "3步驟用 SciSpace AI 生成文獻回顧，秒讀破千篇論文！(直播轉錄)",
+          "channel": "RYAN老師AI研究室",
+          "views": "3,613次观看",
+          "published": "5个月前",
+          "url": "https://www.youtube.com/watch?v=PXyN0rGAW_Y"
+        },
+        {
+          "id": "0iFfqc0Y8qA",
+          "title": "Google PaperOrchestra：五個AI Agent幫你寫論文，40分鐘搞定 | Jim AI Notebook",
+          "channel": "Jim AI Notebook",
+          "views": "186次观看",
+          "published": "7个月前",
+          "url": "https://www.youtube.com/watch?v=0iFfqc0Y8qA"
+        },
+        {
+          "id": "dJVgJWRqkB0",
+          "title": "ChatGPT做不到！研究生的論文救星，3種 AI 學術搜尋引擎推薦｜Elicit、R-discovery、Consensus｜泛科學院",
+          "channel": "泛科學院",
+          "views": "69,150次观看",
+          "published": "3年前",
+          "url": "https://www.youtube.com/watch?v=dJVgJWRqkB0"
+        },
+        {
+          "id": "INMI9Z93-pQ",
+          "title": "🚀AI 寫論文最怕假文獻？SciSpace 2026 重大更新：用自己的 PDF 生成「零幻覺」內容，比 NotebookLM 更強！",
+          "channel": "RYAN老師AI研究室",
+          "views": "6,312次观看",
+          "published": "9个月前",
+          "url": "https://www.youtube.com/watch?v=INMI9Z93-pQ"
+        },
+        {
+          "id": "sZdmz59hoXQ",
+          "title": "写论文必备！如何用AI快速搞定文献综述？比谷歌学术更好用的科研神器。黑五限时优惠不可错过！",
+          "channel": "鑫源AI",
+          "views": "1,055次观看",
+          "published": "11个月前",
+          "url": "https://www.youtube.com/watch?v=sZdmz59hoXQ"
+        },
+        {
+          "id": "u1BAG9bGp74",
+          "title": "AI的最终形态——Agent，15分钟带你从搭建到应用落地#agent #人工智能 #ai学習 #llm #智能体 #ai",
+          "channel": "AI大模型产品经理老蓝",
+          "views": "290,582次观看",
+          "published": "1年前",
+          "url": "https://www.youtube.com/watch?v=u1BAG9bGp74"
+        }
+      ]
+    },
+    "x": {
+      "ok": false,
+      "url": "https://x.com/search?q=AI%20agent%20paper%20search&src=typed_query&f=top",
+      "status": 200,
+      "bytes": 29047,
+      "loginWall": false,
+      "hasTweets": false,
+      "note": "页面未判定",
+      "head": "<!DOCTYPE html><html lang=\"zh-cn\" dir=\"ltr\" data-app-env=\"prod\" data-app-version=\"f746131afc900b3634554ad46b1590fec87aa8d8\"><head><meta charSet=\"utf-8\"/><meta name=\"viewport\" content=\"width=device-width,initial-scale=1,maximum-scale=1,user-scalable=0,viewport-"
+    },
+    "tiktok": {
+      "ok": false,
+      "url": "https://www.tiktok.com/search?q=AI%20agent%20literature%20review",
+      "status": 200,
+      "bytes": 85962,
+      "hasVideoLinks": false,
+      "note": "页面壳，无结果（需 JS / 登录）",
+      "head": "<!DOCTYPE html><html lang=\"zh-Hant\" dir=\"ltr\" data-mobile=\"false\"><head><meta charSet=\"UTF-8\"/><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"/><link rel=\"preload\" as=\"image\" href=\"https://sf16-website.neutral.ttwstatic.com/obj/tiktok_web"
+    },
+    "douyin": {
+      "ok": false,
+      "reason": "抖音搜索结果为 JS 渲染 + 需要登录态，无法在无浏览器环境取到列表",
+      "attempts": [
+        {
+          "kind": "web-search-page",
+          "url": "https://www.douyin.com/search/AI%20%E8%AE%BA%E6%96%87%E6%A3%80%E7%B4%A2",
+          "ok": true,
+          "status": 200,
+          "bytes": 72914,
+          "error": null,
+          "hasSSRData": false,
+          "jsOnlyShell": false
+        }
+      ]
+    }
+  },
+  "searches": {
+    "engines": [
+      {
+        "name": "bing-cn",
+        "url": "https://cn.bing.com/search?q=AI%20agent%20paper%20search%20arxiv",
+        "ok": true,
+        "status": 200,
+        "bytes": 101841,
+        "blocked": false,
+        "outboundLinks": 24,
+        "ms": 381
+      },
+      {
+        "name": "bing-global",
+        "url": "https://www.bing.com/search?q=AI%20agent%20paper%20search%20arxiv&setlang=en",
+        "ok": true,
+        "status": 200,
+        "bytes": 102872,
+        "blocked": false,
+        "outboundLinks": 24,
+        "ms": 660
+      },
+      {
+        "name": "duckduckgo-html",
+        "url": "https://html.duckduckgo.com/html/?q=AI%20agent%20paper%20search%20arxiv",
+        "ok": true,
+        "status": 202,
+        "bytes": 14282,
+        "blocked": false,
+        "outboundLinks": 1,
+        "ms": 1673
+      },
+      {
+        "name": "duckduckgo-lite",
+        "url": "https://lite.duckduckgo.com/lite/?q=AI%20agent%20paper%20search%20arxiv",
+        "ok": true,
+        "status": 202,
+        "bytes": 14264,
+        "blocked": false,
+        "outboundLinks": 1,
+        "ms": 1336
+      },
+      {
+        "name": "brave",
+        "url": "https://search.brave.com/search?q=AI%20agent%20paper%20search%20arxiv",
+        "ok": false,
+        "error": "HTTPError: HTTP Error 429: Too Many Requests",
+        "ms": 1210
+      },
+      {
+        "name": "startpage",
+        "url": "https://www.startpage.com/sp/search?query=AI%20agent%20paper%20search%20arxiv",
+        "ok": true,
+        "status": 200,
+        "bytes": 22106,
+        "blocked": false,
+        "outboundLinks": 1,
+        "ms": 2217
+      },
+      {
+        "name": "ecosia",
+        "url": "https://www.ecosia.org/search?q=AI%20agent%20paper%20search%20arxiv",
+        "ok": false,
+        "error": "HTTPError: HTTP Error 403: Forbidden",
+        "ms": 1065
+      },
+      {
+        "name": "mojeek",
+        "url": "https://www.mojeek.com/search?q=AI%20agent%20paper%20search%20arxiv",
+        "ok": false,
+        "status": 200,
+        "bytes": 5393,
+        "blocked": true,
+        "outboundLinks": 5,
+        "ms": 1623
+      },
+      {
+        "name": "yandex",
+        "url": "https://yandex.com/search/?text=AI%20agent%20paper%20search%20arxiv",
+        "ok": false,
+        "status": 200,
+        "bytes": 14569,
+        "blocked": true,
+        "outboundLinks": 5,
+        "ms": 3833
+      },
+      {
+        "name": "searx-be",
+        "url": "https://searx.be/search?q=AI%20agent%20paper%20search%20arxiv",
+        "ok": false,
+        "status": 200,
+        "bytes": 11354,
+        "blocked": true,
+        "outboundLinks": 0,
+        "ms": 4046
+      },
+      {
+        "name": "searx-tiekoetter",
+        "url": "https://searx.tiekoetter.com/search?q=AI%20agent%20paper%20search%20arxiv",
+        "ok": false,
+        "error": "HTTPError: HTTP Error 429: Too Many Requests",
+        "ms": 2986
+      },
+      {
+        "name": "wikipedia-api",
+        "url": "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=AI%20agent%20paper%20search%20arxiv&format=json",
+        "ok": true,
+        "status": 200,
+        "bytes": 4149,
+        "blocked": false,
+        "outboundLinks": 0,
+        "ms": 3062
+      }
+    ]
+  }
+}

@@ -1,0 +1,31 @@
+# 依赖
+node_modules/
+
+# 浏览器调试 profile（含登录态，绝不进版本库）
+_edge_profile/
+
+# 第三方调研源码拷贝（参考资料，不随包发布）
+_research/sources/
+
+# 测试与开发的临时产物
+_holdout/
+_preview*
+_dbg*
+
+# 工作区数据：台账属于用户，不属于仓库
+kb/
+.desk/
+papers/
+
+# 编辑器
+.vscode/
+.idea/
+*.log
+
+# 本机密钥（用户自己保存，绝不进版本库）
+_keys.local.env
+*.local.env
+
+# 系统
+Thumbs.db
+Desktop.ini

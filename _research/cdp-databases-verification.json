@@ -1,0 +1,88 @@
+[
+  {
+    "name": "IEEE Xplore",
+    "requestedUrl": "https://ieeexplore.ieee.org/",
+    "finalUrl": "about:blank",
+    "title": "(无标题)",
+    "authHints": [],
+    "status": "EMPTY"
+  },
+  {
+    "name": "Web of Science",
+    "requestedUrl": "https://www.webofscience.com/wos/woscc/basic-search",
+    "finalUrl": "https://www.webofscience.com/wos/woscc/basic-search",
+    "title": "Web of Science",
+    "authHints": [],
+    "status": "LOADED"
+  },
+  {
+    "name": "ScienceDirect",
+    "requestedUrl": "https://www.sciencedirect.com/",
+    "finalUrl": "https://www.sciencedirect.com/",
+    "title": "ScienceDirect.com | Science, health and medical journals, full text articles and books.",
+    "authHints": [
+      "xihua"
+    ],
+    "status": "LOADED"
+  },
+  {
+    "name": "SpringerLink",
+    "requestedUrl": "https://link.springer.com/",
+    "finalUrl": "https://link.springer.com/",
+    "title": "Home | Springer Nature Link",
+    "authHints": [],
+    "status": "LOADED"
+  },
+  {
+    "name": "CNKI",
+    "requestedUrl": "https://www.cnki.net/",
+    "finalUrl": "https://www.cnki.net/",
+    "title": "中国知网",
+    "authHints": [],
+    "status": "LOADED"
+  },
+  {
+    "name": "万方",
+    "requestedUrl": "https://www.wanfangdata.com.cn/",
+    "finalUrl": "https://www.wanfangdata.com.cn/",
+    "title": "万方数据知识服务平台-科研学习全流程支持服务平台",
+    "authHints": [
+      "西华大学"
+    ],
+    "status": "LOADED"
+  },
+  {
+    "name": "维普",
+    "requestedUrl": "http://www.cqvip.com/",
+    "finalUrl": "https://www.cqvip.com/",
+    "title": "维普网",
+    "authHints": [
+      "登录"
+    ],
+    "status": "LOADED"
+  },
+  {
+    "name": "Engineering Village",
+    "requestedUrl": "https://www.engineeringvillage.com/",
+    "finalUrl": "https://www.engineeringvillage.com/app/search/quick/",
+    "title": "Engineering Village - Quick Search",
+    "authHints": [],
+    "status": "LOADED"
+  },
+  {
+    "name": "ESI",
+    "requestedUrl": "https://esi.clarivate.com/",
+    "finalUrl": "https://access.clarivate.com/login?app=esi&detectSession=true",
+    "title": "Clarivate",
+    "authHints": [],
+    "status": "LOADED"
+  },
+  {
+    "name": "InCites",
+    "requestedUrl": "https://incites.clarivate.com/",
+    "finalUrl": "https://incites.clarivate.com/",
+    "title": "InCites - Clarivate",
+    "authHints": [],
+    "status": "LOADED"
+  }
+]

@@ -1,0 +1,383 @@
+{
+  "at": "2026-11-18T18:53:28+0800",
+  "results": [
+    {
+      "category": "code",
+      "name": "GitHub API",
+      "url": "https://api.github.com/search/repositories?q=AI+agent&per_page=1",
+      "ok": true,
+      "status": 200,
+      "bytes": 6167,
+      "blocked": false,
+      "head": "{ \"total_count\": 788436, \"incomplete_results\": false, \"items\": [ { \"id\": 644461337,",
+      "info_kind": "仓库/代码/issue"
+    },
+    {
+      "category": "social",
+      "name": "X/Twitter",
+      "url": "https://x.com/search?q=AI%20agent",
+      "ok": false,
+      "error": "URLError: <urlopen error timed out>",
+      "info_kind": "研究者推文/论文速递"
+    },
+    {
+      "category": "video",
+      "name": "YouTube",
+      "url": "https://www.youtube.com/results?search_query=AI+agent",
+      "ok": false,
+      "error": "URLError: <urlopen error timed out>",
+      "info_kind": "视频/字幕"
+    },
+    {
+      "category": "video",
+      "name": "Bilibili API",
+      "url": "https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=AI%20agent",
+      "ok": true,
+      "status": 200,
+      "bytes": 36915,
+      "blocked": false,
+      "head": "{\"code\":0,\"message\":\"OK\",\"ttl\":1,\"data\":{\"seid\":\"9693404658062292614\",\"page\":1,\"pagesize\":20,\"numRes",
+      "info_kind": "视频/字幕"
+    },
+    {
+      "category": "video",
+      "name": "Douyin",
+      "url": "https://www.douyin.com/search/AIagent",
+      "ok": true,
+      "status": 200,
+      "bytes": 72914,
+      "blocked": false,
+      "head": "<html><head><meta charset=\"UTF-8\" /></head><body></body> <script> var glb;(glb=\"undefined\"==typeof w",
+      "info_kind": "视频"
+    },
+    {
+      "category": "chat",
+      "name": "Discord",
+      "url": "https://discord.com/",
+      "ok": false,
+      "error": "URLError: <urlopen error timed out>",
+      "info_kind": "社区讨论"
+    },
+    {
+      "category": "scholarly",
+      "name": "OpenAlex",
+      "url": "https://api.openalex.org/works?search=AI%20agent&per-page=1",
+      "ok": true,
+      "status": 200,
+      "bytes": 32354,
+      "blocked": false,
+      "head": "{\"meta\": {\"notice\": \"No API key, so this request shares one free daily budget ($0.10) with everyone",
+      "info_kind": "论文元数据/引用图"
+    },
+    {
+      "category": "scholarly",
+      "name": "Semantic Scholar",
+      "url": "https://api.semanticscholar.org/graph/v1/paper/search?query=AI%20agent&limit=1",
+      "ok": false,
+      "error": "HTTPError: HTTP Error 429: ",
+      "info_kind": "论文/引用图"
+    },
+    {
+      "category": "scholarly",
+      "name": "arXiv",
+      "url": "https://export.arxiv.org/api/query?search_query=all:agent&max_results=1",
+      "ok": true,
+      "status": 200,
+      "bytes": 2957,
+      "blocked": false,
+      "head": "<?xml version='1.0' encoding='UTF-8'?> <feed xmlns:opensearch=\"http://a9.com/-/spec/opensearch/1.1/\"",
+      "info_kind": "预印本"
+    },
+    {
+      "category": "scholarly",
+      "name": "Crossref",
+      "url": "https://api.crossref.org/works?query=AI+agent&rows=1",
+      "ok": true,
+      "status": 200,
+      "bytes": 1083,
+      "blocked": false,
+      "head": "{\"status\":\"ok\",\"message-type\":\"work-list\",\"message-version\":\"1.0.0\",\"message\":{\"facets\":{},\"total-re",
+      "info_kind": "DOI 元数据"
+    },
+    {
+      "category": "scholarly",
+      "name": "Europe PMC",
+      "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=AI%20agent&format=json&pageSize=1",
+      "ok": true,
+      "status": 200,
+      "bytes": 974,
+      "blocked": false,
+      "head": "{\"version\":\"6.9\",\"hitCount\":129218,\"nextCursorMark\":\"AoIIQaDJcCg1NjUxODkwMQ==\",\"nextPageUrl\":\"https:",
+      "info_kind": "生物医学/全文XML"
+    },
+    {
+      "category": "scholarly",
+      "name": "PubMed",
+      "url": "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi?db=pubmed&term=AI+agent&retmode=json",
+      "ok": true,
+      "status": 200,
+      "bytes": 885,
+      "blocked": false,
+      "head": "{\"header\":{\"type\":\"esearch\",\"version\":\"0.3\"},\"esearchresult\":{\"count\":\"300579\",\"retmax\":\"20\",\"retsta",
+      "info_kind": "医学文献"
+    },
+    {
+      "category": "scholarly",
+      "name": "OpenReview",
+      "url": "https://api2.openreview.net/notes?content.title=agent&limit=1",
+      "ok": false,
+      "error": "HTTPError: HTTP Error 403: Forbidden",
+      "info_kind": "ICLR/NeurIPS 评审论文"
+    },
+    {
+      "category": "scholarly",
+      "name": "Papers with Code",
+      "url": "https://paperswithcode.com/api/v1/papers/?q=agent",
+      "ok": false,
+      "error": "URLError: <urlopen error timed out>",
+      "info_kind": "论文+代码+榜单"
+    },
+    {
+      "category": "scholarly",
+      "name": "DBLP",
+      "url": "https://dblp.org/search/publ/api?q=agent&format=json&h=1",
+      "ok": true,
+      "status": 202,
+      "bytes": 7514,
+      "blocked": false,
+      "head": "<!doctype html><html lang=\"en\"><head><title>Making sure you&#39;re not a bot!</title><link rel=\"styl",
+      "info_kind": "计算机书目"
+    },
+    {
+      "category": "scholarly",
+      "name": "CORE",
+      "url": "https://api.core.ac.uk/v3/search/works?q=agent&limit=1",
+      "ok": false,
+      "error": "HTTPError: HTTP Error 429: Too Many Requests",
+      "info_kind": "开放获取聚合"
+    },
+    {
+      "category": "scholarly",
+      "name": "DOAJ",
+      "url": "https://doaj.org/api/search/articles/agent?pageSize=1",
+      "ok": true,
+      "status": 200,
+      "bytes": 4238,
+      "blocked": false,
+      "head": "{\"total\": 159814, \"page\": 1, \"pageSize\": 1, \"timestamp\": \"2026-11-18T10:49:42.932330Z\", \"query\": \"ag",
+      "info_kind": "开放获取期刊"
+    },
+    {
+      "category": "scholarly",
+      "name": "ClinicalTrials.gov",
+      "url": "https://clinicaltrials.gov/api/v2/studies?query.term=cancer&pageSize=1",
+      "ok": true,
+      "status": 200,
+      "bytes": 10621,
+      "blocked": false,
+      "head": "{\"studies\":[ {\"protocolSection\":{\"identificationModule\":{\"nctId\":\"NCT03537833\",\"orgStudyIdInfo\":{\"id",
+      "info_kind": "临床试验"
+    },
+    {
+      "category": "scholarly",
+      "name": "Lenis/Connected Papers 类",
+      "url": "https://www.connectedpapers.com/",
+      "ok": true,
+      "status": 200,
+      "bytes": 3876,
+      "blocked": false,
+      "head": "<!doctype html> <html lang=\"en\"> <head> <meta charset=\"utf-8\" /> <meta http-equiv=\"X-UA-Co",
+      "info_kind": "引文可视化"
+    },
+    {
+      "category": "qa",
+      "name": "Stack Overflow",
+      "url": "https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=AI%20agent&site=stackoverflow",
+      "ok": false,
+      "error": "URLError: <urlopen error timed out>",
+      "info_kind": "技术问答"
+    },
+    {
+      "category": "qa",
+      "name": "Hacker News API",
+      "url": "https://hn.algolia.com/api/v1/search?query=AI%20agent&hitsPerPage=1",
+      "ok": true,
+      "status": 200,
+      "bytes": 3707,
+      "blocked": false,
+      "head": "{\"exhaustive\":{\"nbHits\":false,\"typo\":false},\"exhaustiveNbHits\":false,\"exhaustiveTypo\":false,\"hits\":[",
+      "info_kind": "技术观点/论文讨论"
+    },
+    {
+      "category": "qa",
+      "name": "Reddit",
+      "url": "https://www.reddit.com/r/MachineLearning/search.json?q=agent&limit=1",
+      "ok": false,
+      "error": "URLError: <urlopen error timed out>",
+      "info_kind": "社区讨论"
+    },
+    {
+      "category": "qa",
+      "name": "Zhihu",
+      "url": "https://www.zhihu.com/",
+      "ok": true,
+      "status": 200,
+      "bytes": 46309,
+      "blocked": false,
+      "head": "<!doctype html> <html lang=\"zh\" data-hairline=\"true\" class=\"itcauecng\" data-theme=\"light\"><head><met",
+      "info_kind": "中文问答"
+    },
+    {
+      "category": "official",
+      "name": "arXiv 邮件列表/博客",
+      "url": "https://arxiv.org/list/cs.AI/recent",
+      "ok": true,
+      "status": 200,
+      "bytes": 92266,
+      "blocked": false,
+      "head": "<!DOCTYPE html> <html lang=\"en\"> <head><script>document.documentElement.classList.add('js');</scrip",
+      "info_kind": "最新预印本"
+    },
+    {
+      "category": "official",
+      "name": "Google Research Blog",
+      "url": "https://research.google/blog/",
+      "ok": false,
+      "error": "URLError: <urlopen error timed out>",
+      "info_kind": "官方研究发布"
+    },
+    {
+      "category": "official",
+      "name": "OpenAI Blog",
+      "url": "https://openai.com/news/",
+      "ok": false,
+      "error": "HTTPError: HTTP Error 403: Forbidden",
+      "info_kind": "官方发布"
+    },
+    {
+      "category": "official",
+      "name": "Anthropic News",
+      "url": "https://www.anthropic.com/news",
+      "ok": true,
+      "status": 200,
+      "bytes": 344539,
+      "blocked": false,
+      "head": "<!DOCTYPE html><html lang=\"en\" class=\"tEBbKW_variable uImRTq_variable SNqwhG_variable j_XgJq_variabl",
+      "info_kind": "官方发布"
+    },
+    {
+      "category": "official",
+      "name": "DeepMind Blog",
+      "url": "https://deepmind.google/discover/blog/",
+      "ok": false,
+      "error": "URLError: <urlopen error [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:108",
+      "info_kind": "官方发布"
+    },
+    {
+      "category": "official",
+      "name": "Hugging Face Hub",
+      "url": "https://huggingface.co/api/models?search=agent&limit=1",
+      "ok": false,
+      "error": "URLError: <urlopen error timed out>",
+      "info_kind": "模型/数据集/论文"
+    },
+    {
+      "category": "official",
+      "name": "Papers with Code trending",
+      "url": "https://paperswithcode.com/api/v1/papers/?ordering=trending",
+      "ok": false,
+      "error": "URLError: <urlopen error timed out>",
+      "info_kind": "趋势论文"
+    },
+    {
+      "category": "cn",
+      "name": "CNKI",
+      "url": "https://www.cnki.net/",
+      "ok": true,
+      "status": 200,
+      "bytes": 106819,
+      "blocked": false,
+      "head": "﻿<!doctype html> <html lang=\"zh\"> <head> <meta http-equiv=\"Content-Type\" content=\"text/html; c",
+      "info_kind": "中文期刊/学位/会议"
+    },
+    {
+      "category": "cn",
+      "name": "万方",
+      "url": "https://www.wanfangdata.com.cn/",
+      "ok": true,
+      "status": 200,
+      "bytes": 235213,
+      "blocked": false,
+      "head": "<!DOCTYPE html><html lang=\"\"><head><meta charset=\"utf-8\"><meta http-equiv=\"X-UA-Compatible\" content=",
+      "info_kind": "中文学术"
+    },
+    {
+      "category": "cn",
+      "name": "维普",
+      "url": "https://www.cqvip.com/",
+      "ok": true,
+      "status": 200,
+      "bytes": 141764,
+      "blocked": true,
+      "head": "<!doctype html> <html data-n-head-ssr lang=\"en\" data-n-head=\"%7B%22lang%22:%7B%22ssr%22:%22en%22%7D%",
+      "info_kind": "中文期刊"
+    },
+    {
+      "category": "cn",
+      "name": "中国科技论文在线",
+      "url": "http://www.paper.edu.cn/",
+      "ok": true,
+      "status": 200,
+      "bytes": 41063,
+      "blocked": false,
+      "head": "<!DOCTYPE html> <html lang=\"zh-CN\"> <head> <meta charset=\"UTF-8\"> <meta name=\"baidu",
+      "info_kind": "中文预印本"
+    },
+    {
+      "category": "grey",
+      "name": "SSRN",
+      "url": "https://papers.ssrn.com/sol3/results.cfm?txt_keyword=AI%20agent",
+      "ok": false,
+      "error": "URLError: <urlopen error timed out>",
+      "info_kind": "社科预印本"
+    },
+    {
+      "category": "grey",
+      "name": "ResearchGate",
+      "url": "https://www.researchgate.net/search/publication?q=AI%20agent",
+      "ok": false,
+      "error": "HTTPError: HTTP Error 403: Forbidden",
+      "info_kind": "学者网络/全文请求"
+    },
+    {
+      "category": "grey",
+      "name": "Google Scholar",
+      "url": "https://scholar.google.com/scholar?q=AI%20agent",
+      "ok": false,
+      "error": "URLError: <urlopen error timed out>",
+      "info_kind": "综合学术搜索"
+    },
+    {
+      "category": "grey",
+      "name": "Microsoft Academic 后继",
+      "url": "https://api.openalex.org/",
+      "ok": true,
+      "status": 200,
+      "bytes": 1175,
+      "blocked": false,
+      "head": "{ \"name\": \"OpenAlex API\", \"description\": \"Free, open data on the world's research: hundreds of m",
+      "info_kind": "已并入 OpenAlex"
+    },
+    {
+      "category": "grey",
+      "name": "Semantic Scholar dataset",
+      "url": "https://www.semanticscholar.org/",
+      "ok": true,
+      "status": 200,
+      "bytes": 182449,
+      "blocked": false,
+      "head": "<!DOCTYPE html> <html lang=\"en\"> <!-- NOTE: We have a public API for this page with more data. C",
+      "info_kind": "学术图"
+    }
+  ]
+}

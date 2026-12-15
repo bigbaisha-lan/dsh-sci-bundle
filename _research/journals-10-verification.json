@@ -1,0 +1,122 @@
+[
+  {
+    "input_label": "IEEE Transactions on Communications",
+    "issn": "0090-6778",
+    "openalex_source_name": "IEEE Transactions on Communications",
+    "input_matches_source": true,
+    "openalex_total": 18346,
+    "openalex_samples": [
+      "An Algorithm for Vector Quantizer Design",
+      "User cooperation diversity-part I: system description"
+    ],
+    "openalex_error": null
+  },
+  {
+    "input_label": "IEEE Transactions on Wireless Communications",
+    "issn": "1536-1276",
+    "openalex_source_name": "IEEE Transactions on Wireless Communications",
+    "input_matches_source": true,
+    "openalex_total": 15763,
+    "openalex_samples": [
+      "An application-specific protocol architecture for wireless microsensor networks",
+      "Noncooperative Cellular Wireless with Unlimited Numbers of Base Station Antennas"
+    ],
+    "openalex_error": null
+  },
+  {
+    "input_label": "IEEE Journal on Selected Areas in Communications",
+    "issn": "0733-8716",
+    "openalex_source_name": "IEEE Journal on Selected Areas in Communications",
+    "input_matches_source": true,
+    "openalex_total": 10490,
+    "openalex_samples": [
+      "A simple transmit diversity technique for wireless communications",
+      "Cognitive radio: brain-empowered wireless communications"
+    ],
+    "openalex_error": null
+  },
+  {
+    "input_label": "IEEE Communications Magazine",
+    "issn": "0163-6804",
+    "openalex_source_name": "IEEE Communications Magazine",
+    "input_matches_source": true,
+    "openalex_total": 14341,
+    "openalex_samples": [
+      "A survey on sensor networks",
+      "Massive MIMO for next generation wireless systems"
+    ],
+    "openalex_error": null
+  },
+  {
+    "input_label": "IEEE Transactions on Computers",
+    "issn": "0018-9340",
+    "openalex_source_name": "IEEE Transactions on Computers",
+    "input_matches_source": true,
+    "openalex_total": 14572,
+    "openalex_samples": [
+      "Graph-Based Algorithms for Boolean Function Manipulation",
+      "Discrete Cosine Transform"
+    ],
+    "openalex_error": null
+  },
+  {
+    "input_label": "ACM Computing Surveys",
+    "issn": "0360-0300",
+    "openalex_source_name": "ACM Computing Surveys",
+    "input_matches_source": true,
+    "openalex_total": 3874,
+    "openalex_samples": [
+      "Data clustering: a review",
+      "Anomaly detection: A survey"
+    ],
+    "openalex_error": null
+  },
+  {
+    "input_label": "IEEE Transactions on Software Engineering",
+    "issn": "0098-5589",
+    "openalex_source_name": "IEEE Transactions on Software Engineering",
+    "input_matches_source": true,
+    "openalex_total": 6203,
+    "openalex_samples": [
+      "A Complexity Measure",
+      "A metrics suite for object oriented design"
+    ],
+    "openalex_error": null
+  },
+  {
+    "input_label": "IEEE TPAMI",
+    "issn": "0162-8828",
+    "openalex_source_name": "IEEE Transactions on Pattern Analysis and Machine Intelligence",
+    "input_matches_source": false,
+    "openalex_total": 12667,
+    "openalex_samples": [
+      "Faster R-CNN: Towards Real-Time Object Detection with Region Proposal Networks",
+      "A Computational Approach to Edge Detection"
+    ],
+    "openalex_error": null
+  },
+  {
+    "input_label": "Artificial Intelligence",
+    "issn": "0004-3702",
+    "openalex_source_name": "Artificial Intelligence",
+    "input_matches_source": true,
+    "openalex_total": 4850,
+    "openalex_samples": [
+      "Determining optical flow",
+      "Wrappers for feature subset selection"
+    ],
+    "openalex_error": null
+  },
+  {
+    "input_label": "IEEE TNNLS",
+    "issn": "2162-237X",
+    "openalex_source_name": "IEEE Transactions on Neural Networks and Learning Systems",
+    "input_matches_source": false,
+    "openalex_total": 9116,
+    "openalex_samples": [
+      "A Comprehensive Survey on Graph Neural Networks",
+      "LSTM: A Search Space Odyssey"
+    ],
+    "openalex_error": null
+  }
+]
