@@ -25,6 +25,7 @@ import { openLedger, buildStatus, upsertPassage } from '../core/ledger.js';
 import { analyseGap } from '../core/lint.js';
 import { SKILLS } from './skills.gen.js';
 import { probeCapabilities } from '../adapters/capabilities.js';
+import { readZotero } from '../adapters/zotero.js';
 import { registerTool, renderText, jsonSchema } from './tool-kit.js';
 import { registerSearchTools } from './search-tools.js';
 import { registerRetrieveTools } from './retrieve-tools.js';
@@ -111,7 +112,7 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
       title: { type: 'string', description: 'Ledger title.' },
       identifiers: {
         type: 'object',
-        description: 'IDs; video needs platform.',
+        description: 'IDs; platform for video.',
         properties: {
           doi: { type: 'string' },
           arxiv: { type: 'string' },
@@ -175,7 +176,7 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
         type: 'object',
         properties: {
           kind: { type: 'string', enum: ['page', 'timestamp', 'charRange'] },
-          page: { type: 'number', description: '1-based page.' },
+          page: { type: 'number', description: '1-based.' },
           endPage: { type: 'number' },
           tStart: { type: 'number', description: 'Seconds.' },
           tEnd: { type: 'number' },
@@ -269,7 +270,7 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
     parameters: jsonSchema({
       type: { type: 'string', enum: [...GAP_TYPES] },
       consensus: { type: 'string', description: 'Agreed.' },
-      insufficiency: { type: 'string', description: 'Unanswered question and condition.' },
+      insufficiency: { type: 'string', description: 'Cannot answer, under which condition.' },
       value: { type: 'string', description: 'Why it matters.' },
     }, ['type', 'consensus', 'insufficiency', 'value']),
     output: {
@@ -338,23 +339,36 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
   registerTool(ctx, {
     name: 'rd_library_find',
     description:
-      'Search the ledger (BM25 + Chinese bigrams); ranked hits with ids, kind, label, score.',
+      'Ledger search (BM25 + Chinese bigrams); ranked hits with ids, kind, label, score.',
     parameters: jsonSchema({
-      query: { type: 'string', description: 'English or Chinese keywords.' },
+      query: { type: 'string', description: 'Keywords (en/zh).' },
       kinds: {
         type: 'array',
         items: { type: 'string', enum: ['source', 'passage', 'claim', 'gap'] },
-        description: 'Kinds to search.'
+        description: 'Kinds.'
       },
       limit: { type: 'number', description: '1-50; default 8.' },
+      source: { type: 'string', enum: ['ledger', 'zotero'], description: 'ledger (default) | zotero (read-only).' },
     }, ['query']),
     output: {
       schema: jsonSchema({
         query: { type: 'string' },
         total: { type: 'number' },
         hits: { type: 'array' },
+        source: { type: 'string' },
+        status: { type: 'string' },
+        note: { type: 'string' },
       }),
       render: renderText((v) => {
+        if (v.source === 'zotero') {
+          if (v.status !== 'ok') return `Zotero 读取失败：${v.status}${v.note ? `\n${v.note}` : ''}`;
+          if (v.hits.length === 0) return `Zotero 没有命中「${v.query}」${v.note ? `\n${v.note}` : ''}`;
+          return [
+            `Zotero 命中 ${v.total} 条（只读，未入账；入账用 rd_source_add，provenance zotero + key）：`,
+            ...v.hits.map((h) => `· ${h.key}  ${h.title}${h.date ? `  (${h.date})` : ''}  [${h.itemType}]${h.doi ? `  doi:${h.doi}` : ''}`),
+            v.note ?? '',
+          ].filter(Boolean).join('\n');
+        }
         if (v.hits.length === 0) return `没有命中「${v.query}」。`;
         return [
           `命中 ${v.total} 条（显示前 ${v.hits.length} 条）：`,
@@ -362,10 +376,26 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
         ].join('\n');
       }),
     },
-    execute: async (args, exec) => withLedger(exec?.agent, async (ledger) => ledger.find(args.query, {
-      kinds: Array.isArray(args.kinds) ? args.kinds : undefined,
-      limit: args.limit,
-    })).then((x) => x.result),
+    execute: async (args, exec) => {
+      if (args.source === 'zotero') {
+        try {
+          const r = await readZotero({ query: args.query, limit: Math.min(Math.max(1, Number(args.limit) || 8), 50) });
+          if (r.status !== STATUS.OK) {
+            return { query: args.query, total: 0, hits: [], source: 'zotero', status: r.status, note: r.note ?? r.reason ?? '' };
+          }
+          const q = String(args.query ?? '').toLowerCase();
+          const hits = r.items.filter((it) => q === '' || `${it.title} ${(it.creators ?? []).join(' ')} ${it.venue ?? ''} ${it.abstractNote ?? ''}`.toLowerCase().includes(q));
+          return { query: args.query, total: hits.length, hits, source: 'zotero', status: STATUS.OK, note: r.note ?? '' };
+        } catch (error) {
+          return { query: args.query, total: 0, hits: [], source: 'zotero', status: STATUS.ERROR, note: String(error?.message ?? error).slice(0, 200) };
+        }
+      }
+      const opened = await withLedger(exec?.agent, async (ledger) => ledger.find(args.query, {
+        kinds: Array.isArray(args.kinds) ? args.kinds : undefined,
+        limit: args.limit,
+      }));
+      return { ...opened.result, source: 'ledger' };
+    },
   });
 
   registerTool(ctx, {

@@ -1,6 +1,6 @@
 # CDP 用户会话操作指南（可选，按需配合）
 
-本构建中 **user-session（CDP）取回未实现**：`rd_retrieve(scope=user-session)` 会如实返回 `login_required`，需要一个用户自行启动并登录的浏览器会话才可能工作。下面是你配合验证/后续开启时可以照做的步骤。插件**不读 Cookie、不读密码、不绕验证码/登录墙/付费墙**；只读取你已登录、自己有权看到的页面可见文本。
+`rd_retrieve(scope=user-session)` 已实现为**只读可见文本**：需要你自行启动带 `--remote-debugging-port` 的 Edge、自行登录并把目标页面留在标签页里；把目标 host 加进 `cdpAllowHosts` 后，工具才读取该页面 `document.body.innerText`。插件**不读 Cookie、不读密码、不点按钮、不导航、不绕验证码/登录墙/付费墙**。
 
 ## 1. 启动一个独立的 Edge 用户目录
 

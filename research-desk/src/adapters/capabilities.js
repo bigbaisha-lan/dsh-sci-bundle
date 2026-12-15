@@ -112,17 +112,35 @@ export async function probeCapabilities({ ctx, cfg } = {}) {
   caps.ocr = { status: STATUS.UNSUPPORTED, missing: ['ocr'], hint: 'No local OCR engine; image content is reported unsupported.' };
   caps.vlm = { status: STATUS.UNSUPPORTED, missing: ['vlm'], hint: 'No local vision model verified.' };
 
-  // ASR: host speechToText is optional and off by default.
+  // ASR: transcription is not wired in this build. Host providers exist in the
+  // profile, but their Transcript carries no timestamps, so we never claim they
+  // are usable for argument cards.
   const speech = ctx?.get?.('speechToText');
   const speechProviders = typeof speech?.listProviders === 'function' ? speech.listProviders() : [];
-  caps.asrHost = speechProviders.length > 0 && cfg?.asr !== 'off'
-    ? { status: STATUS.OK, providers: speechProviders.length }
-    : { status: STATUS.UNSUPPORTED, missing: cfg?.asr === 'off' ? ['asr-disabled'] : ['speech-provider'], hint: 'Set asr: host and configure a speech provider to enable transcription.' };
+  caps.asrHost = { status: STATUS.UNSUPPORTED, missing: ['asr-not-implemented'], hint: speechProviders.length > 0
+    ? `Host speech providers exist (${speechProviders.length}) but ASR is not wired in this build; use video subtitles or provide a transcript.`
+    : 'ASR is off by default and not wired in this build; use video subtitles or provide a transcript.' };
 
   // CDP user session: check opt-in config only (no socket probing to avoid noise).
   caps.cdp = (cfg?.cdpPort > 0 && Array.isArray(cfg?.cdpAllowHosts) && cfg.cdpAllowHosts.length > 0)
     ? { status: STATUS.OK, port: cfg.cdpPort, hosts: cfg.cdpAllowHosts }
     : { status: STATUS.UNSUPPORTED, missing: ['cdp-opt-in'], hint: 'Start Edge with --remote-debugging-port and list allowed hosts in cdpAllowHosts.' };
+
+  // Zotero local API: short local probe; no Zotero window is opened here.
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 700);
+    let reachable = false;
+    try {
+      const res = await fetch('http://127.0.0.1:23119/api/users/0/collections?limit=1', { signal: controller.signal });
+      reachable = res.status === 200;
+    } finally { clearTimeout(timer); }
+    caps.zotero = reachable
+      ? { status: STATUS.OK, path: 'http://127.0.0.1:23119', hint: 'Read-only via rd_library_find(source=zotero).' }
+      : { status: STATUS.UNSUPPORTED, missing: ['zotero-local-api'], hint: 'Start Zotero and enable Settings → Advanced → Allow other applications on this computer to communicate with Zotero.' };
+  } catch {
+    caps.zotero = { status: STATUS.UNSUPPORTED, missing: ['zotero-local-api'], hint: 'Zotero local API is not reachable (Zotero not running or access disabled).' };
+  }
 
   caps.hostTools = hostTools(ctx);
   return caps;

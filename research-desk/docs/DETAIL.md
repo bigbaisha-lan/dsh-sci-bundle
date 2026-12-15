@@ -53,8 +53,7 @@ counted.
 oEmbed and watch-page metadata, Bilibili view metadata, X single-post oEmbed
 and generic web pages. `mode=search` asks the host search tools for candidate
 URLs (no engine is reimplemented); `mode=discovery` reports which host search
-tools exist. `scope=user-session` returns `login_required` in this build.
-Results are `RetrievedItem` values — they do not enter the ledger until you
+tools exist. `scope=user-session` reads visible text from a page you opened in an opted-in Edge (`cdpPort` + `cdpAllowHosts`; never cookies or navigation). Results are `RetrievedItem` values — they do not enter the ledger until you
 call `rd_source_add` / `rd_passage_add`.
 
 ## Video and writing
@@ -72,10 +71,8 @@ call `rd_source_add` / `rd_passage_add`.
 ## Limitations to keep in mind
 
 - No OCR or local vision model; image content reports `unsupported`.
-- ASR off by default. Enabling `asr: host` is only useful once a host speech
-  provider is configured and its transcription has been verified.
-- User-session browser retrieval (CDP) is not implemented in this build; it
-  returns `login_required` honestly.
+- ASR is not wired in this build; subtitles or a provided transcript are used.
+- User-session browser retrieval (CDP) reads visible text only, only when a page on an allowlisted host is already open in the opted-in browser; otherwise it reports `blocked`/`login_required`.
 - Only one writer at a time. A `kbDir` inside the plugin package is refused.
 - `ToolResultNode` presentation meta is used by the status view when
   available, with a text-parse fallback; visual rendering was not verified

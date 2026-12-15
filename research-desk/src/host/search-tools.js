@@ -145,12 +145,12 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
   registerTool(ctx, {
     name: 'rd_search',
     description:
-      'Literature: search (OpenAlex/Crossref/arXiv/Europe PMC; dedupe, visible filter, log), import, journal, journal_derive, fulltext, verify.',
+      'Literature: search (OpenAlex/Crossref/arXiv/Europe PMC; dedupe, filter, log), import, journal, journal_derive, fulltext, verify.',
     parameters: jsonSchema({
       op: {
         type: 'string',
         enum: ['search', 'import', 'journal', 'journal_derive', 'fulltext', 'verify'],
-        description: 'Op; default search.',
+        description: 'default search.',
       },
       query: { type: 'string', description: 'Query; DOI/URL per op.' },
       sources: {

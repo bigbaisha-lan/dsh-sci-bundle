@@ -12,6 +12,7 @@
 
 import { STATUS } from '../contracts/index.js';
 import { retrieveByUrl, retrieveGithub, retrieveYoutube, retrieveBilibili, retrieveX, retrieveWeb, failedItem } from '../adapters/retrieve.js';
+import { retrieveViaCdp, probeCdp } from '../adapters/cdp.js';
 import { registerTool, renderText, jsonSchema } from './tool-kit.js';
 
 const PLATFORM_FNS = {
@@ -133,6 +134,15 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
     },
     execute: async (args, exec) => {
       const mode = args.mode ?? 'url';
+      // User-session path: read the visible text of a page the user opened in
+      // their own opted-in browser. Default deny unless cdpAllowHosts lists it.
+      const userSession = async (url, label) => {
+        if (typeof url !== 'string' || url.trim() === '') {
+          return { mode, status: STATUS.ERROR, item: {}, discovery: {}, errors: [{ status: STATUS.ERROR, reason: 'url is required for user-session' }] };
+        }
+        const r = await retrieveViaCdp(url.trim(), { port: cfg.cdpPort, allowHosts: cfg.cdpAllowHosts });
+        return { mode, status: r.status, item: r.item, discovery: {}, errors: r.status === STATUS.OK || r.status === STATUS.PARTIAL ? [] : [{ status: r.status, reason: r.reason ?? 'cdp-unavailable' }] };
+      };
       if (mode === 'discovery') {
         return { ...discoveryResult(ctx, exec?.agent), mode };
       }
@@ -170,7 +180,7 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
           return { mode, status: STATUS.ERROR, item: {}, discovery: {}, errors: [{ status: STATUS.ERROR, reason: `unknown platform ${String(platform)}` }] };
         }
         if (args.scope === 'user-session' || args.session === 'user-session') {
-          return { mode, status: STATUS.LOGIN_REQUIRED, item: failedItem(platform, args.url ?? '', { status: STATUS.LOGIN_REQUIRED, reason: 'user-session-not-implemented', missing: ['user-session'], notes: ['User-session CDP is opt-in and not implemented in this build; log in and paste content, or use a URL adapter.'] }), discovery: {}, errors: [] };
+          return await userSession(args.url, `platform:${platform}`);
         }
         if (!args.url) {
           return { mode, status: STATUS.UNSUPPORTED, item: failedItem(platform, '', { status: STATUS.UNSUPPORTED, reason: 'url-required', missing: ['url'], notes: ['Provide url; keyword discovery uses mode=search with host tools, not rd_retrieve.'] }), discovery: {}, errors: [] };
@@ -184,7 +194,7 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
           return { mode, status: STATUS.ERROR, item: {}, discovery: {}, errors: [{ status: STATUS.ERROR, reason: 'url is required' }] };
         }
         if (args.scope === 'user-session' || args.session === 'user-session') {
-          return { mode, status: STATUS.LOGIN_REQUIRED, item: failedItem('web', args.url, { status: STATUS.LOGIN_REQUIRED, reason: 'user-session-not-implemented', missing: ['user-session'], notes: ['User-session CDP is opt-in and not implemented in this build; log in and paste content, or use a public URL adapter.'] }), discovery: {}, errors: [] };
+          return await userSession(args.url, 'url');
         }
         const web = ctx.get?.('web');
         const item = await retrieveByUrl(args.url.trim(), { web });

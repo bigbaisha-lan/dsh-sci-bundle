@@ -38,8 +38,8 @@ configuration:
 | `kbDir` | `''` | ledger directory; empty = `<session working directory>/kb`. Refuses paths inside the plugin package. |
 | `registerSkills` | `true` | register the four bundled skills. |
 | `asr` | `off` | `off \| host \| endpoint`; ASR is off unless you explicitly enable it. |
-| `cdpPort` | `9222` | reserved for user-session CDP (not implemented in this build). |
-| `cdpAllowHosts` | `[]` | reserved; must be non-empty to enable user-session retrieval. |
+| `cdpPort` | `9222` | local DevTools endpoint for opt-in user-session retrieval. |
+| `cdpAllowHosts` | `[]` | exact hosts allowed for user-session reading; empty = disabled. |
 
 ## Configuration and credentials
 
@@ -54,11 +54,8 @@ configuration:
 
 - **Does not bypass** paywalls, login walls or captchas; does not read cookies,
   passwords or form values; does not forge fingerprints or mimic humans.
-- **Anonymous adapters only** for retrieval. X search/timelines, Douyin,
-  TikTok, YouTube subtitles and Bilibili login endpoints need a user session
-  or an authorized API and return `login_required` here.
-- **No OCR, no local VLM, no stacks of ASR models.** Image content is reported
-  `unsupported`; ASR is opt-in.
+- **Public adapters + opt-in user-session reading.** User-session retrieval reads only visible text from a page you open yourself in an Edge launched with `--remote-debugging-port`, and only for hosts in `cdpAllowHosts`; it never reads cookies or navigates. X search/timelines, Douyin, TikTok, YouTube subtitles and Bilibili login endpoints need a user session or an authorized API and otherwise return `login_required`.
+- **No OCR, no local VLM, no ASR wiring.** Image content and ASR are reported `unsupported`; subtitles or a provided transcript are used instead.
 - **Optional binaries** (`yt-dlp`, `ffmpeg`, Python + PyMuPDF) are not
   bundled. `rd_capability` reports what is missing; tools degrade with a
   status instead of crashing.
@@ -81,7 +78,7 @@ logs under `.desk/` in your working directory. It does not send telemetry.
 |---|---|
 | `rd_source_add` / `rd_passage_add` / `rd_claim_add` / `rd_gap_add` | write ledger records; authority is never accepted from the model |
 | `rd_status` | counts, attention, role/depth, tension, readiness, next action |
-| `rd_library_find` | BM25 + Chinese bigram search inside the ledger |
+| `rd_library_find` | BM25 + Chinese bigram search inside the ledger; `source=zotero` reads Zotero local API (read-only) |
 | `rd_search` | search/import/journal/journal_derive/fulltext/verify |
 | `rd_snowball` | forward/backward citations |
 | `rd_review` | init/log/screen/extract/status/figure |
