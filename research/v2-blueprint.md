@@ -114,7 +114,7 @@ research-desk/                       # 独立新目录（v2 源码位置，不�
 
 ## 5. 检索层规格（v1 里程碑）
 
-- **源**：OpenAlex（主；必须提示用户申请 key：无 key 共享 IP $0.10/天，实测约半小时用完；key 免费 $1/天；cursor 需 key）、Crossref（DOI 核验/补全）、arXiv（3s/次）、Europe PMC（生命科学/JATS）；可选 PubMed（同 API 族）；WoS/Springer/Elsevier 作为注册制 provider，无 key → `skipped` 状态，不进核心。
+- **源**：OpenAlex（主；必须提示用户申请 key：无 key 共享 IP $0.10/天，实测约半小时用完；key 免费 $1/天；cursor 需 key）、Crossref（DOI 核验/补全）、arXiv（3s/次）、Europe PMC（生命科学/JATS）；可选 PubMed（同 API 族）；WoS/Springer/Elsevier 作为注册制 provider，无 key → `skipped` 状态，不进核心。**复用优先**：`rd_search` 的 `via` 默认 `host-scholar`——调用宿主 `domain_search(engine=scholar, sources=[...])`（dsh-free-search 已做 OpenAlex/Crossref/arXiv/S2 等聚合 + DOI/arXiv/标题去重 + RRF + `coverage` + 429 Retry-After 冷却），再归一为 `SearchHit` 并写入研究台自己的检索日志；宿主不可用时降级为 builtin 4 源薄适配器（或明说缺失）。研究台只补"原始命中数/去重删除/过滤可见/逐库 query_raw/PRISMA 计数"。
 - **统一模型**：`SearchHit{source,sourceId,doi,arxivId,pmid,pmcid,title,authors[],year,venue,abstract?,type,citedBy?,isOa?,oaUrl?,isRetracted?,mergedFrom[]}`；`FetchEnvelope{status:'ok'|'empty'|'rate_limited'|'auth_required'|'blocked'|'timeout'|'error', partial, rateLimit?, cost?, budgetRemaining?, retrievedAt, queryRaw, strategyHash}`。
 - **错误分类**：429 五型（日额度不重试、秒级按 Retry-After、概率性限流跳过、周配额、401 不重试）；OpenAlex `timed_out` → partial；`partial=true` 不进 PRISMA 计数；每源独立失败。
 - **去重**：规范化标识（DOI/arXiv/PMID/PMCID）→ 标题规范化 + 年份 ±1 → Jaccard≥0.9 且同第一作者标"疑似"（保留双条）；合并留 `mergedFrom`。
@@ -133,7 +133,7 @@ research-desk/                       # 独立新目录（v2 源码位置，不�
 **定位**：共享入口层 `rd_retrieve`（检索+取回），为"后续论文检索或其他信息获取"提供统一来源；学术检索是其中的特化层（仍走 `rd_search`），视频论点卡消费其媒体结果，台账只接受规范化后的 Source/Passage。
 
 **分层**：
-- **L0 发现层（复用宿主，不新增引擎）**：`platform_search(github|bilibili|youtube)`、`web_search`/`multi_search`/`advanced_search`、`domain_search`、`paper_search`/`rd_search`（学术）；结果保留 `engine` 与 `errors[]`；`multi_search` 的 seenIn 不当作多源验证；`research` 的 `_evidence: low` 原样显示。
+- **L0 发现层（复用宿主，不新增引擎）**：本机已装 `dsh-free-search@1.2.2`（已接管 `web_search`/`web_fetch`，提供 `platform_search(github|bilibili|youtube|...)`、`web_search`/`multi_search`/`advanced_search`、`domain_search(engine=scholar)`、`scholar_fulltext`/`scholar_citations`、`research`、`cache_search`）；研究台直接调用宿主工具，不重写搜索/抓取/代理/SSRF/正文抽取。结果保留 `engine` 与 `errors[]`；`multi_search` 的 seenIn 不当作多源验证；`research` 的 `_evidence: low` 原样显示；`platform_search(x)` 需 Grok 登录不可用。宿主没有这些工具时（干净 profile）降级为仅按 URL 取回并明说。详见 [dsh-free-search-assessment.md](dsh-free-search-assessment.md)。
 - **L1 取回层（薄适配器，零依赖 JS）**：
   - GitHub REST（repo/README/issues/releases/contents；匿名 60/h，搜索 10/min，代码搜索需认证；403/限速 → 给 reset 时间 → `partial/blocked`）；
   - YouTube oEmbed + watch 页 `ytInitialPlayerResponse`（标题/作者/描述/字幕轨元数据；字幕下载通常需登录会话或 yt-dlp，可能 429 → `login-required`/`rate_limited`/`no-transcript` 分开）；
@@ -204,7 +204,7 @@ research-desk/                       # 独立新目录（v2 源码位置，不�
 5. **宿主 `speechToText` 限制/时间戳**：v3 前需验证 provider 清单、maxAudioBytes/maxDurationSeconds；若无法按段调用，则 ASR 降级为"用户端点/明确无转录"，不把整段文本落 timestamp。
 6. **CDP 用户会话**：需用户配合启动 Edge（独立 `--user-data-dir`）并登录目标站；当前 9222 未监听、9333 是旧测试遗留（不应当作入口）；v2 首版可先支持"public"层（GitHub/YouTube/B站/X oEmbed），user-session 作为第二里程碑由用户验证。
 7. **平台 ToS 与合规**：不绕验证码/登录墙/付费墙、不伪造、不批量；用户授权 CDP 读自己可见页面的法律解释不构成法律意见，README 写清边界。
-8. **网络/代理**：`web_fetch` 直连不走系统代理（本机实测失败）；v2 若用 web_fetch 需确认 dsh-free-search 的 fetch proxy 设置或用原生 HTTP/python 子进程走系统代理。
+8. **网络/代理**：本机 dsh-free-search 的 `searchProxy=socks5://127.0.0.1:7897`、`fetchUsesSearchProxy=false`、`fetchProxy` 空 → `web_search` 走代理、`web_fetch` 直连（其 fetch 链只支持 http/https 代理，不支持 socks）；v2 走宿主 `web_fetch` 前必须覆盖"直连失败/代理未配"的降级路径（返回 `blocked`/`timeout` 而非崩溃），或由用户配 http fetchProxy。
 9. **OpenAlex 额度**：无 key 约半小时用完；必须在 `rd_search` 结果/能力探测/文档里提示用户申请免费 key；不能假设免费 keyless 长期可用。
 10. **图片/视频"全部信息"**：本机无 OCR/VLM；能拿的是元数据+文本+字幕+帧（有质量门禁）；"读取图片全部信息"当前做不到，必须标 `unsupported`/`missing:['ocr']`，后续可接宿主多模态或用户端点。
 11. **X/抖音/TikTok 未实测登录态**：v2 只承诺匿名层 + 用户 CDP 可选；不承诺全覆盖。

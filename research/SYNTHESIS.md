@@ -35,7 +35,9 @@
 7. **状态码/200 不是内容**：每个外部调用把"空 / 失败 / 限流 / 需登录 / 反爬 / 解析失败 / 部分"分开；`FetchStatus`/`CapabilityReport` 是所有适配器的共同语言；工具失败是普通结果并说明缺什么。
 8. **零依赖/可降级/可分享**：外部二进制缺失不能导致插件不加载；`rd_capability` 报告 `available/path/hint`；密钥走 `ctx.credentials`（缺失时明确回退环境变量或旧 `_keys.local.env` 并告知来源）；错误只回状态码与原因，不回 body，不泄 key。
 9. **文档单一真相源**：README/locale/技能/工具表/能力表/测试计数从代码或测试派生并在 CI 校验；技能 `skills/*.md` 与 host 内联只能有一个源（另一为生成物 + drift 测试）；旧文档归档，不在正文写会过期的数字。
-10. **评估要有独立真值 + 反向样本 + 人工标注基准**：PDF 结构用内嵌 TOC 当外部真值；功能分类需人工标注 + 一致性（κ/α）；lint 需英文/中文分支并在真实论文段落上验证误伤率；"测试全绿"不推出"结论正确"。
+10. **宿主已装插件优先复用（含 dsh-free-search@1.2.2）**：本机 `dsh-free-search` 已接管 `web_search`/`web_fetch` 并提供 46 引擎、14 平台 `platform_search`、`domain_search(engine=scholar)`（4 源聚合+去重+RRF+coverage）、`scholar_fulltext`、`scholar_citations`、`research`/`cache_search`；v2 的发现层与学术基础检索应直接调用宿主工具，`rd_retrieve` 只做平台定向取回 + 统一模型，`rd_search` 走 `host-scholar` 后再写自己的检索日志/PRISMA。注意本机 `web_search` 走 socks5 代理而 `web_fetch` 默认直连（fetch 链不支持 socks）。详见 [dsh-free-search-assessment.md](dsh-free-search-assessment.md)。
+
+11. **评估要有独立真值 + 反向样本 + 人工标注基准**：PDF 结构用内嵌 TOC 当外部真值；功能分类需人工标注 + 一致性（κ/α）；lint 需英文/中文分支并在真实论文段落上验证误伤率；"测试全绿"不推出"结论正确"。
 
 ---
 
