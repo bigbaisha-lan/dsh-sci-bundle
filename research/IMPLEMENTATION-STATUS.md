@@ -17,8 +17,8 @@
 | `rd_writing` dissect/check/review/prepare | 3 篇真实 PDF TOC 验证；`prepare` 无人签主张时拒绝 |
 | Zotero 只读（`rd_library_find(source=zotero)`） | 已接；本地 API 优先 + **DB 副本只读降级**；2026-12-21 Zotero 运行态实测：API 与 DB 副本均为 3 条顶层书目/1 集合，逐字段一致；查询对齐 `qmode=everything`、日期/标签顺序已修；批注未接入 |
 | 文档单一源（skills/*.md 生成 + drift 检查） | `check-skills.mjs` 通过 |
-| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：49 文件 / 377.6 KiB（2026-12-21，含 M1.1–M1.5 与 Zotero 对照修正） |
-| 离线测试 | 53 通过 / 0 失败（`node --test test/*.test.mjs`，2026-12-21：host contract 4 + Zotero DB/API 4 + 搜索重试 5 + GitHub token 1 + 写锁 3 + 引用核验 7） |
+| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：50 文件 / 380.7 KiB（2026-12-21，含 M1.1–M1.5、Zotero 对照与 M2 评测驱动的 lint/PDF 修复） |
+| 离线测试 | 58 通过 / 0 失败（`node --test test/*.test.mjs`，2026-12-21：host contract 4 + Zotero DB/API 4 + 搜索重试 5 + GitHub token 1 + 写锁 3 + 引用核验 7 + lint/PDF 5 + 既有流程/契约） |
 | Git 提交 | 6 个提交（7280aef、2394c98、b508ae2、b9c1d6e、d248da9 等） |
 
 ## 关键设计决定（实现时确定，需写进后续文档）
@@ -70,7 +70,7 @@
 7. **GitHub 检查时 403**：2026-12-21 复核匿名 REST `/rate_limit` 200（60/h 已恢复）；Search API 10/min 仍有限，插件路径未重测。
 8. **`rd_search` 部分失败**：2026-12-21 M1.2 已加有限重试（默认总尝试 3 次；429 除 `daily_budget`、5xx、网络错误可重试；Retry-After 封顶 5s；401/403/404/timeout 不重试）；重试耗尽后仍按每源独立失败、partial 不入 PRISMA。
 9. **更新安装 / DSH 版本**：改代码后需重载 profile（`plugin_manager set_bundle` 或重启）；本实现通过 `set_bundle` 已让最新代码生效（live 调用确认）。2026-12-21 当前运行版本为 **DSH 0.3.0-rc.4**（原记录 0.3.0-rc.2）；`rd_status`、`rd_capability` 在 rc.4 真实会话调用成功，完整回归待做（M0）。
-10. **测试数**：53 项离线测试全绿（2026-12-21；含 host contract 4、Zotero DB/API 4、搜索重试 5、GitHub token 1、写锁 3、引用核验 7 与 schema 预算检查）；活契约探针（真实网络/浏览器）是显式手动步骤，不在 `npm test` 内。
+10. **测试数**：58 项离线测试全绿（2026-12-21；含 host contract 4、Zotero DB/API 4、搜索重试 5、GitHub token 1、写锁 3、引用核验 7、lint/PDF 回归 5 与 schema 预算检查）；活契约探针（真实网络/浏览器）是显式手动步骤，不在 `npm test` 内。
 
 ## 复现命令
 
@@ -149,6 +149,16 @@ node --test test/*.test.mjs
 - **测试**：`test/zotero-db.test.mjs` 新增 local API + qmode 测试，fixture 增加多段日期断言；全量 **53 通过**；`check-package` **49 文件 / 377.6 KiB**；schema 仍 **13 工具 / 9,944 字符**；TEMP 无 `rd-*`。
 - **只读能力探测增强**：`capabilities.js` 的 `asrHost.hint` 现报告宿主 provider 事实：`sensevoice-local [host-local; standby; auto/zh/en/yue/ja/ko; setup disk=954MiB mem=954MiB 1-10min]`、`deepseek-asr [cloud; ready; auto]`；不改 `asr=off`、不调用 transcribe/prepare。
 - **用户决策**：ASR 需先证明是否最优、未批准实现；M2 评测集**已获批准**（5–10 范文 + 20+ 留出 PDF + 100–200 节标注 + 中英 lint 对照集）；版本**随 DSH 更新而更新**（当前不升 2.1.0，保持 2.0.0，等 DSH 更新时统一核对 engines/回归/版本）；toolview 步骤已写入迭代-6 文档。ASR ADR 建议：字幕优先，无字幕时先试点宿主本地 SenseVoice（段级时间戳、默认 off），不推荐默认云/自建 Whisper；等待用户批准试点。
+
+## 2026-12-21 M2 评测集 v0.1（已落地，待人工复核）
+
+依据与详细结果：[M2-EVAL-ITERATION-1-2026-12-21.md](M2-EVAL-ITERATION-1-2026-12-21.md)、[research/eval/README.md](eval/README.md)。
+
+- **语料**：`research/eval/manifest.json` 30 条（**6 篇范文 + 24 篇留出**）；PDF 共 47,899,180 bytes，size/SHA-256 全部通过；PDF 仅本地 `research/eval/corpus/`（gitignored），不进包；许可证由 arXiv abs 页解析（CC BY 4.0 17、arXiv non-exclusive 10、CC BY-NC-SA 2、CC BY-SA 1）。
+- **评测 harness**：`research/eval/run-eval.mjs`（零依赖；支持 `--fetch` 校验下载）。最近运行：语料 30/30 完整；范文 dissect 6 used/0 failed，96 sections（4 篇 TOC、2 篇 fallback）；留出 TOC 24/24、564 条、顶层 224；**171 条章节草稿标注（待人工复核 171，人工已复核 0）**；草稿一致率 74.9%→90.1%→97.1%（smoke，非官方准确率；同一批数据调参）；剩下 5 条复合标题不一致；**lint 对照 36/36 通过**。
+- **评测驱动修复**：`src/core/lint.js` 中文枚举补充"改进/优化/完善/验证/评估/比较/分析"（首轮 zh-para-07 暴露"改进了"漏检）；`src/adapters/pdf.js` classifyHeading 扩充 methods/results 常见词、background 归 related-work、back-matter 先行归 other；新增 `test/pdf-heading.test.mjs` 4 项与 lint 回归 1 项。
+- **测试**：**58 通过 / 0 失败**；`check-package` **50 文件 / 380.7 KiB**；schema 仍 13 工具/9,944 字符；TEMP 无 `rd-*`。
+- **诚实限制**：171 条 `roleDraft` 是助手关键字草稿，不是人工金标；97.1% 是同一批数据上的 smoke 一致性，不能称准确率；24 篇留出集带嵌入 TOC 是筛选条件，TOC 可用性不是检测准确率；正式结论需人工复核/独立测试集。
 
 ## 下一步建议（2026-12-21）
 

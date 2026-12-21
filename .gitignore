@@ -16,6 +16,10 @@ _dbg*
 kb/
 .desk/
 papers/
+.memsearch/
+
+# M2 评测集 PDF 本体：只存本地，不进库、不进插件包（manifest 记录来源/哈希/许可证）
+research/eval/corpus/
 
 # 编辑器
 .vscode/

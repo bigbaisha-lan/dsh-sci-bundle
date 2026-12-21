@@ -1,0 +1,232 @@
+{
+  "evaluatedAt": "2026-12-21T06:45:07.367Z",
+  "harness": "research/eval/run-eval.mjs",
+  "corpus": {
+    "totalEntries": 30,
+    "modelCount": 6,
+    "holdoutCount": 24,
+    "totalBytes": 47899180,
+    "sizeOk": true,
+    "sha256Ok": true,
+    "licenses": {
+      "arXiv non-exclusive license to distribute": 10,
+      "CC BY 4.0": 17,
+      "CC BY-SA 4.0": 1,
+      "CC BY-NC-SA 4.0": 2
+    }
+  },
+  "model": {
+    "samplesUsed": 6,
+    "samplesFailed": 0,
+    "totalSections": 96,
+    "roleCounts": {
+      "introduction": 4,
+      "related-work": 2,
+      "methods": 9,
+      "other": 60,
+      "results": 16,
+      "conclusion": 3,
+      "limitations": 2
+    },
+    "note": "基于 5 篇以上范文的 TOC 结构。",
+    "perFile": [
+      {
+        "file": "corpus/model/1706.03762.pdf",
+        "status": "ok",
+        "pages": 15,
+        "tocAvailable": true,
+        "tocCount": 22,
+        "headingsCount": 4
+      },
+      {
+        "file": "corpus/model/1810.04805.pdf",
+        "status": "ok",
+        "pages": 16,
+        "tocAvailable": false,
+        "tocCount": 0,
+        "headingsCount": 2
+      },
+      {
+        "file": "corpus/model/2005.14165.pdf",
+        "status": "ok",
+        "pages": 75,
+        "tocAvailable": true,
+        "tocCount": 32,
+        "headingsCount": 1
+      },
+      {
+        "file": "corpus/model/2501.11378.pdf",
+        "status": "ok",
+        "pages": 5,
+        "tocAvailable": true,
+        "tocCount": 13,
+        "headingsCount": 2
+      },
+      {
+        "file": "corpus/model/2407.12028.pdf",
+        "status": "ok",
+        "pages": 9,
+        "tocAvailable": false,
+        "tocCount": 0,
+        "headingsCount": 1
+      },
+      {
+        "file": "corpus/model/2407.04051.pdf",
+        "status": "ok",
+        "pages": 21,
+        "tocAvailable": true,
+        "tocCount": 26,
+        "headingsCount": 3
+      }
+    ]
+  },
+  "holdout": {
+    "papers": 24,
+    "tocAvailable": 24,
+    "totalTocEntries": 564,
+    "totalTopLevelEntries": 224,
+    "note": "TOC is read from embedded PDF bookmarks by definition here; these counts are an availability/plumbing check, not detection accuracy."
+  },
+  "roles": {
+    "annotationsTotal": 171,
+    "reviewedHuman": 0,
+    "roleFinalSet": 0,
+    "draftPendingReview": 171,
+    "papersCovered": 24,
+    "labelsMode": "assistant-keyword-draft-v1 (pending human review)",
+    "agreement": 0.971,
+    "agreementPct": "97.1%",
+    "compared": 171,
+    "perRole": {
+      "conclusion": {
+        "support": 18,
+        "tp": 18,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "discussion": {
+        "support": 11,
+        "tp": 7,
+        "fp": 1,
+        "fn": 4,
+        "precision": 0.875,
+        "recall": 0.636,
+        "f1": 0.737
+      },
+      "future-work": {
+        "support": 4,
+        "tp": 4,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "introduction": {
+        "support": 23,
+        "tp": 23,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "limitations": {
+        "support": 1,
+        "tp": 0,
+        "fp": 0,
+        "fn": 1,
+        "precision": null,
+        "recall": 0,
+        "f1": 0
+      },
+      "methods": {
+        "support": 35,
+        "tp": 35,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "other": {
+        "support": 26,
+        "tp": 26,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "related-work": {
+        "support": 22,
+        "tp": 22,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1,
+        "recall": 1,
+        "f1": 1
+      },
+      "results": {
+        "support": 31,
+        "tp": 31,
+        "fp": 4,
+        "fn": 0,
+        "precision": 0.886,
+        "recall": 1,
+        "f1": 0.939
+      }
+    },
+    "disagreements": [
+      {
+        "id": "sec-2610.40196-14",
+        "arxivId": "2610.40196",
+        "title": "Results and Discussion",
+        "draft": "discussion",
+        "predicted": "results"
+      },
+      {
+        "id": "sec-2609.39385-08",
+        "arxivId": "2609.39385",
+        "title": "Results and Discussion",
+        "draft": "discussion",
+        "predicted": "results"
+      },
+      {
+        "id": "sec-2605.24534-08",
+        "arxivId": "2605.24534",
+        "title": "4 Discussion and Limitations",
+        "draft": "limitations",
+        "predicted": "discussion"
+      },
+      {
+        "id": "sec-2602.22846-12",
+        "arxivId": "2602.22846",
+        "title": "Experiments and Discussion",
+        "draft": "discussion",
+        "predicted": "results"
+      },
+      {
+        "id": "sec-2602.17475-05",
+        "arxivId": "2602.17475",
+        "title": "Results and Discussion",
+        "draft": "discussion",
+        "predicted": "results"
+      }
+    ],
+    "note": "Draft labels are assistant-proposed and NOT human-reviewed. Agreement is a smoke metric; do not cite as gold accuracy."
+  },
+  "lint": {
+    "total": 36,
+    "passed": 36,
+    "failed": 0,
+    "failures": [],
+    "byLang": {
+      "zh": 18,
+      "en": 18
+    }
+  }
+}
