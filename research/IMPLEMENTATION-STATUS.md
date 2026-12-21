@@ -1,7 +1,7 @@
 # Research Desk v2 实施与验收记录
 
 对应蓝图：`research/v2-blueprint.md`；实现目录：`research-desk/`（包名 `research-desk-bundle`，版本 2.0.0）。
-记录日期：2026-12-15；2026-12-21 复核并纠偏（见文末“2026-12-21 复核（M0 收口）”）。**口令/密钥/登录态一律不在此文档中**。
+记录日期：2026-12-15；2026-12-21 复核纠偏（M0）并实现 Zotero DB 副本只读降级（M1.1，见文末）。**口令/密钥/登录态一律不在此文档中**。
 
 ## 交付物
 
@@ -15,10 +15,10 @@
 | `rd_retrieve` 公开层 + 宿主发现/搜索 + 可选 CDP 用户会话 | 真实平台探针验证；CDP 用 headless Edge 实机验证读取可见文本 |
 | `rd_video` probe/pack + 帧门禁 + `proves` | 真实 YouTube 视频验证（61 段字幕，覆盖 99%；2 帧抽检；无 proves 的帧不进 supports） |
 | `rd_writing` dissect/check/review/prepare | 3 篇真实 PDF TOC 验证；`prepare` 无人签主张时拒绝 |
-| Zotero 只读（`rd_library_find(source=zotero)`） | 已接；本机 Zotero 未运行 → `unsupported` 明确提示 |
+| Zotero 只读（`rd_library_find(source=zotero)`） | 已接；本地 API 优先 + **DB 副本只读降级**（2026-12-21 M1.1 实现；Zotero 未运行时实测可读 3 条）；真实本地 API 运行态未测 |
 | 文档单一源（skills/*.md 生成 + drift 检查） | `check-skills.mjs` 通过 |
-| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：43 文件 / 323.6 KiB（2026-12-21） |
-| 离线测试 | 33 通过 / 0 失败（`node --test test/*.test.mjs`，2026-12-21 新增 4 项 host contract） |
+| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：45 文件 / 342.2 KiB（2026-12-21，含 M1.1） |
+| 离线测试 | 36 通过 / 0 失败（`node --test test/*.test.mjs`，2026-12-21：新增 4 项 host contract + 3 项 Zotero DB 降级） |
 | Git 提交 | 6 个提交（7280aef、2394c98、b508ae2、b9c1d6e、d248da9 等） |
 
 ## 关键设计决定（实现时确定，需写进后续文档）
@@ -63,14 +63,14 @@
 
 1. **人签命令 live 已验证，但缺真实 UI 自动化测试**：2026-12-15 用户真实会话触发成功——`clm_01m9wh7y70_rakvz2 → verified`（signedBy human）、`gap_01m9wh802g_dhkbs9 → rejected`（ruledBy human）；`kb/events.jsonl` 记录 `by:human`。2026-12-21 新增 `test/host-contract.test.mjs`，对 `commands.register` 的 `/sign`、`/rule` handler 做 mock 测试（human 权威、事件、not-found、非法参数）。真实 UI 路由以用户实际使用为准。
 2. **toolview 视觉渲染待用户确认**：live client 槽位 active、会话日志 tool/result 带 `meta.rd_status`、`ToolCallTree` keyed dispatch 已核对；Desktop 默认 Work details=标准会把工具过程折进“已完成，用时 X 秒”组——需展开该组（或设为 Verbose/完全展开）后截图确认。视图在 `preparing`/`start` 阶段返回空（仅结果卡），是否补占位行待定。
-3. **Zotero DB-copy 降级未实现，真实 Zotero 运行态未测**：仅本地 API（127.0.0.1:23119）；Zotero 未运行时明确 `unsupported`。
+3. **Zotero DB 副本降级已实现（M1.1），真实本地 API 运行态未测**：本地 API 仍优先；不可达时读取临时只读 DB 副本（`zoteroDataDir` 默认 `~/Zotero` 或 `$ZOTERO_DATA_DIR`，`node:sqlite`），读完删除副本；不写 Zotero。本机 Zotero 未启动，本地 API 路径未实测；DB 中的批注未接入 `readZotero` 返回结构。
 4. **ASR 未接入**：按时间戳可信原则停止；仅有字幕/用户提供转录。
 5. **锁/并发**：单写者；无跨进程锁（README 已写明）。
 6. **OpenAlex key**：已配置（2026-12-15 申请并激活，`_keys.local.env` 的 `OPENALEX_API_KEY`，不入库/不输出）；2026-12-21 复核有效（$1/天）。
 7. **GitHub 检查时 403**：2026-12-21 复核匿名 REST `/rate_limit` 200（60/h 已恢复）；Search API 10/min 仍有限，插件路径未重测。
 8. **`rd_search` 部分失败时不重试**：符合蓝图"每源独立失败、partial 不入 PRISMA"。
 9. **更新安装 / DSH 版本**：改代码后需重载 profile（`plugin_manager set_bundle` 或重启）；本实现通过 `set_bundle` 已让最新代码生效（live 调用确认）。2026-12-21 当前运行版本为 **DSH 0.3.0-rc.4**（原记录 0.3.0-rc.2）；`rd_status`、`rd_capability` 在 rc.4 真实会话调用成功，完整回归待做（M0）。
-10. **测试数**：33 项离线测试全绿（2026-12-21；含新增 host contract 4 项与 schema 预算检查）；活契约探针（真实网络/浏览器）是显式手动步骤，不在 `npm test` 内。
+10. **测试数**：36 项离线测试全绿（2026-12-21；含 host contract 4 项、Zotero DB 降级 3 项与 schema 预算检查）；活契约探针（真实网络/浏览器）是显式手动步骤，不在 `npm test` 内。
 
 ## 复现命令
 
@@ -101,9 +101,22 @@ node --test test/*.test.mjs
 - **toolview**：slot 注册与 `meta.rd_status` 已确认；**真实页面展开后的视觉确认仍待用户**（Desktop 默认折叠工具过程）。
 - **未做**：Zotero 运行态读取（本机 Zotero 未运行）、CDP 登录页读取、rc.4 全量回归（除两个只读工具外）、M1 代码改动（等用户决策）。
 
+## 2026-12-21 M1.1：Zotero DB 副本只读降级（已实现）
+
+依据与实验/验证记录：[ITERATION-3-2026-12-21.md](ITERATION-3-2026-12-21.md)。
+
+- **机制**：新增 `src/adapters/zotero-db.js`；`rd_library_find(source=zotero)` 的读取顺序变为 **Zotero 本地 API →（不可达/403/items 失败时）临时 DB 副本 → 失败保留原状态 + fallback 原因**。DB 副本只读、不写原库、不开 Zotero 窗口，临时目录在 `finally` 删除。
+- **配置**：`zoteroDataDir`（默认 `''` = `$ZOTERO_DATA_DIR` 或 `~/Zotero`）；`cordis.patch.yml` / README 已补充。13 工具与 schema 未变（9,944 字符）。
+- **能力探测**：本地 API 不可达但 DB 存在时，`rd_capability` 报 `zotero: ok — <db path>`（hint 说明是 DB 副本降级）；DB 也不存在时仍 `unsupported`。
+- **测试**：新增 `test/zotero-db.test.mjs`（3 项：fixture 映射/排除/清理、query/limit/缺库、readZotero 回退）；`cdp-zotero.test.mjs` 的不可达测试显式指向不存在的 dataDir；总计 **36 通过**；`check-package` **45 文件 / 342.2 KiB**；TEMP 无 `rd-*` 残留。
+- **真实库只读探测（不输出文献内容）**：本机 `C:\Users\Administrator\Zotero\zotero.sqlite`（1,228,800 bytes）可复制读取：items 11 = attachment 7 + journalArticle 3 + annotation 1；顶层书目 3；1 个 collection；1 条 annotation（有 parent/pageLabel/text/position）；映射 3/3 title/venue/abstract/creators/collection，2/3 DOI。
+- **live 验证**：`plugin_manager set_bundle(enabled:true, target='research-desk-bundle')` → `application:'applied', warnings:[]`；随后 `rd_capability` 显示 `zotero: ok — C:\Users\Administrator\Zotero\zotero.sqlite`；`rd_library_find(source='zotero', query='attention', limit=2)` 返回命中 1 条（journalArticle，含 DOI），并附“已读取本地数据库副本”说明。
+- **rc.4 只读回归（同日）**：实时 `Tool.listTools` → 86 工具 / **13 个 rd_\*** / compact **9,944 字符**；`tool.call.toolview` 中 `rd_status` occupant active；`rd_status`、`rd_capability`、`rd_library_find(ledger)`、`rd_retrieve(discovery)`、`rd_writing(check)` 调用成功。`/sign` `/rule` 真实命令、toolview 截图、网络检索本轮未重跑。
+- **仍未验证**：Zotero 真正运行时的本地 API 路径；DB 批注到 passage 的映射尚未接入；`node:sqlite` 在 Node 24 为实验性 API（缺失时返回 `unsupported/node-sqlite-unavailable`，仍走本地 API）。
+
 ## 下一步建议（2026-12-21）
 
 1. **toolview 截图确认**：在对话里点开“已完成，用时…”折叠的 `rd_status` 行（或设置 Work details=完全展开/Verbose），确认四计数块/角色条/深度条/张力/能否开写/下一步为卡片而非文本；若失败反馈截图/控制台，我再查 client 模块加载与渲染。
-2. **Zotero**：启动 Zotero 并开启 Settings → Advanced → “Allow other applications on this computer to communicate with Zotero”，我再实测 `rd_library_find(source=zotero)` 并决定是否做 M1 的 DB 副本只读降级。
+2. **Zotero**：DB 副本降级已实现，Zotero 未运行时也能只读检索；若你启动 Zotero 并开启 Settings → Advanced → “Allow other applications on this computer to communicate with Zotero”，我再验证真实本地 API 路径并与 DB 副本对照（排序/分页/q 语义）。
 3. **CDP（可选）**：按 `research-desk/docs/CDP-GUIDE.md` 启动 9222 的 Edge、自行登录并留标签，把 host 写入 profile 的 `research-desk` 行 `cdpAllowHosts`；之后测 `rd_retrieve(scope=user-session)`。当前 `rd_capability` 仍报 cdp unsupported（未配置白名单/未启动）。
 4. **M1/M2 决策**：ASR 是否立项、是否投入 5–10 范文 + 20+ 留出集与 100–200 节标注、是否发布市场及包名——见 `SELF-REVIEW-2026-12-21.md` §G。未获决策前不扩工具、不引入依赖。
