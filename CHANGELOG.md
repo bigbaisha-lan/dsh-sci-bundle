@@ -26,7 +26,7 @@
 - 2026-12-21 live：plugin hot reload applied；`rd_capability`、`rd_library_find`（含批注）成功；Zotero API vs DB 副本 1 条批注归一化一致。
 - 2026-12-21 real loopback HTTP：429→200（attempts=2）、503→200（attempts=2）、daily-budget 429 不重试（attempts=1）。
 - 2026-12-21 匿名 GitHub：`rd_retrieve` 读取 `m-bain/whisperX` 成功；真实 token 认证因无凭据未执行（见 `research/VERIFICATION-ROUND2-2026-12-21.md`）。
-- 2026-12-21 GitHub：`git push -u origin master` 成功（`bigbaisha-lan/dsh-sci-bundle`，remote HEAD → master）；GitHub API 实测仓库当前为 **Public**；首轮 CI 失败原因已定位并修复（Windows autocrlf 行尾导致生成技能模块不一致），修复后 CI 结果见 Actions。
+- 2026-12-21 GitHub：`git push -u origin master` 成功（`bigbaisha-lan/dsh-sci-bundle`，remote HEAD → master）；GitHub API 实测仓库当前为 **Public**；首轮 CI 失败原因已定位并修复（Windows autocrlf 行尾导致生成技能模块不一致）；修复提交 `22482df` 的 CI run 50754239835 **success**。
 
 ### Pending
 

@@ -2,7 +2,7 @@
 
 > 用户决定：**M3 发布先放到我们的 GitHub 仓库；后续可公开并放入 DSH 插件市场。版本随 DSH 更新而更新。**
 > 当前状态（2026-12-21 实测）：用户已创建仓库并给出 URL `https://github.com/bigbaisha-lan/dsh-sci-bundle.git`；已配置 `origin` 并成功执行 `git push -u origin master`（远程 `refs/heads/master`，remote HEAD 指向 `refs/heads/master`，本地 `master` 跟踪 `origin/master`）。本机未安装 `gh` CLI、环境无 `GITHUB_TOKEN`/`GH_TOKEN`，但本次使用本机既有 git 凭据推送成功。
-> **重要**：GitHub API 实测仓库 `private: false`、`visibility: "public"`——**当前已是公开仓库**（不是 Private）；如果原本打算先私下发布，请到仓库 Settings 改为 Private。首轮 CI（run 50751603529 / commit 17d5461）失败：Windows runner 的 `autocrlf` 把 SKILL.md 转成 CRLF，导致 `check:skills` 报 `skills.gen.js is out of date`。已在 `build-skills.mjs`/`check-skills.mjs` 做 CRLF→LF 归一化、新增 `.gitattributes`、升级 Actions 并加回归步骤；修复推送后的 CI 结果需看 GitHub Actions 页面。
+> **重要**：GitHub API 实测仓库 `private: false`、`visibility: "public"`——**当前已是公开仓库**（不是 Private）；如果原本打算先私下发布，请到仓库 Settings 改为 Private。首轮 CI（run 50751603529 / commit 17d5461）失败：Windows runner 的 `autocrlf` 把 SKILL.md 转成 CRLF，导致 `check:skills` 报 `skills.gen.js is out of date`。已在 `build-skills.mjs`/`check-skills.mjs` 做 CRLF→LF 归一化、新增 `.gitattributes`、升级 Actions 并加回归步骤；修复提交 `22482df` 的 CI run **50754239835 已成功（success）**。
 
 ## 1. 发布前已做准备
 
@@ -30,7 +30,7 @@ npm run check                               # 58 tests → 以后以当次为准
 1. [x] 用户创建仓库 `https://github.com/bigbaisha-lan/dsh-sci-bundle.git`；已配置 `origin`。
 2. [x] `git push -u origin master` 成功：`* [new branch] master -> master`，`branch 'master' set up to track 'origin/master'`；`git ls-remote --symref origin HEAD` 显示 remote HEAD → `refs/heads/master`。
 3. [x] 推送前检查：`git ls-files` 无密钥/kb/desk/PDF/评测语料；工作区 clean。
-4. [ ] 确认修复后的 CI（`.github/workflows/ci.yml`）结果；首轮失败已定位为行尾问题并在修复提交中处理（修复后推送的 run 状态见 Actions）。
+4. [x] 修复后的 CI（`.github/workflows/ci.yml`）已确认成功：run 50754239835 / commit 22482df（前一条首轮 run 50751603529 失败原因：Windows autocrlf 行尾；已修复并有 CRLF 回归步骤）。之后仅文档提交会再次触发 CI。
 5. [ ] 如仓库仍是 Private，可先邀请协作者 review；README、CHANGELOG、research/ 文档可作为发布依据。
 
 ## 4. 后续公开 + DSH 插件市场（尚未执行）
