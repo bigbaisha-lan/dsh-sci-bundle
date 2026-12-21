@@ -17,8 +17,8 @@
 | `rd_writing` dissect/check/review/prepare | 3 篇真实 PDF TOC 验证；`prepare` 无人签主张时拒绝 |
 | Zotero 只读（`rd_library_find(source=zotero)`） | 已接；本地 API 优先 + **DB 副本只读降级**（2026-12-21 M1.1 实现；Zotero 未运行时实测可读 3 条）；真实本地 API 运行态未测 |
 | 文档单一源（skills/*.md 生成 + drift 检查） | `check-skills.mjs` 通过 |
-| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：48 文件 / 358.0 KiB（2026-12-21，含 M1.1–M1.4） |
-| 离线测试 | 45 通过 / 0 失败（`node --test test/*.test.mjs`，2026-12-21：host contract 4 + Zotero DB 3 + 搜索重试 5 + GitHub token 1 + 写锁 3） |
+| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：49 文件 / 372.6 KiB（2026-12-21，含 M1.1–M1.5） |
+| 离线测试 | 52 通过 / 0 失败（`node --test test/*.test.mjs`，2026-12-21：host contract 4 + Zotero DB 3 + 搜索重试 5 + GitHub token 1 + 写锁 3 + 引用核验 7） |
 | Git 提交 | 6 个提交（7280aef、2394c98、b508ae2、b9c1d6e、d248da9 等） |
 
 ## 关键设计决定（实现时确定，需写进后续文档）
@@ -70,7 +70,7 @@
 7. **GitHub 检查时 403**：2026-12-21 复核匿名 REST `/rate_limit` 200（60/h 已恢复）；Search API 10/min 仍有限，插件路径未重测。
 8. **`rd_search` 部分失败**：2026-12-21 M1.2 已加有限重试（默认总尝试 3 次；429 除 `daily_budget`、5xx、网络错误可重试；Retry-After 封顶 5s；401/403/404/timeout 不重试）；重试耗尽后仍按每源独立失败、partial 不入 PRISMA。
 9. **更新安装 / DSH 版本**：改代码后需重载 profile（`plugin_manager set_bundle` 或重启）；本实现通过 `set_bundle` 已让最新代码生效（live 调用确认）。2026-12-21 当前运行版本为 **DSH 0.3.0-rc.4**（原记录 0.3.0-rc.2）；`rd_status`、`rd_capability` 在 rc.4 真实会话调用成功，完整回归待做（M0）。
-10. **测试数**：45 项离线测试全绿（2026-12-21；含 host contract 4、Zotero DB 降级 3、搜索重试 5、GitHub token 1、写锁 3 与 schema 预算检查）；活契约探针（真实网络/浏览器）是显式手动步骤，不在 `npm test` 内。
+10. **测试数**：52 项离线测试全绿（2026-12-21；含 host contract 4、Zotero DB 降级 3、搜索重试 5、GitHub token 1、写锁 3、引用核验 7 与 schema 预算检查）；活契约探针（真实网络/浏览器）是显式手动步骤，不在 `npm test` 内。
 
 ## 复现命令
 
@@ -124,6 +124,20 @@ node --test test/*.test.mjs
 - **测试**：新增 `test/http-retry.test.mjs`（5）、`test/retrieve-token.test.mjs`（1）、`test/ledger-lock.test.mjs`（3）；总计 **45 通过 / 0 失败**；`check-package` **48 文件 / 358.0 KiB**；schema 仍 **13 工具 / 9,944 字符**；TEMP 无 `rd-*` 残留。
 - **live 验证（rc.4）**：重载 `plugin_manager set_bundle` → `application:'applied', warnings:[]`；`rd_status`、`rd_capability` 调用成功；`rd_search(op='search', query='retrieval augmented generation', sources=['crossref'], limit=1)` → `状态：ok`，1 条结果；本轮生成的 `.desk/search_log.json` 已删除（.desk 此前不存在）。独立进程写锁探针：两个 node 子进程各写 15 条 → 30 sources / 30 events / validate ok / 无残留 / 363ms。真实 429 退避、真实 GitHub token 认证未做实机验证。
 - **回滚点**：本轮起点 `f22f9cf`；提交后 `git revert` 即可。
+
+## 2026-12-21 M1.5：引用核验字段级增强（已实现）
+
+依据与验证记录：[ITERATION-5-2026-12-21.md](ITERATION-5-2026-12-21.md)。
+
+- **改动**：仅 `src/host/search-tools.js` 的 `doVerify` 与 verify 渲染、`README.md`。`rd_search` 参数/描述未变（schema 仍 **13 工具 / 9,944 字符**）。
+- **字段级状态**：`title`（规范化后相等=verified，否则 mismatch，附相似度）、`authors`（全部匹配且第一作者匹配=verified；部分/顺序不同=partial；无匹配=mismatch）、`year`（相等=verified，否则 mismatch）、`doi`（规范化相等=verified，否则 mismatch）；未提供=not-given，实际缺失=unknown。
+- **总体判定**：任一 mismatch → `mismatch`；所有已给字段均 verified → `verified`；partial/unknown 且无 mismatch → `inconclusive`（notes 提示人工核对）。**永不自动改 DOI**。
+- **候选选择**：DOI 查询优先；失败回退 Crossref 搜索取前 5 条按规范化标题 Jaccard 相似度选最佳，**仅接受 ≥0.7**；否则 `status=empty`，不误配。
+- **重试**：DOI 查询与标题搜索均改用 `fetchTextWithRetry`；证据记录 `attempts`。
+- **修复**：DOI-only 引用不再因 query 为空报错（title/authors/year 为 `not-given`）；verify 渲染不再显示 `? ... undefined`，改为判定/字段/差异/证据。
+- **测试**：新增 `test/verify-citation.test.mjs`（7 项）→ 总计 **52 通过 / 0 失败**；`check-package` **49 文件 / 372.6 KiB**；`check-skills` 同步；TEMP 无 `rd-*`。
+- **live 验证（rc.4）**：重载后调用 `rd_search(op='verify', citation={doi:'10.18653/v1/2025.findings-acl.577', title:'Beyond Browsing: API-Based Web Agents', year:2025})`（真实 Crossref，非 mock）→ `状态：ok`、`判定：verified`、title/year/doi 均 verified、`crossref-doi: ok [attempts=1]`。
+- **限制**：仅 Crossref 单一真值源；不核验 volume/issue/pages/venue；authors 为启发式（confidence=medium）；中文等非拉丁标题仅原文完全相等才判 verified；0.7 阈值为经验值，未用真实错配集校准。
 
 ## 下一步建议（2026-12-21）
 
