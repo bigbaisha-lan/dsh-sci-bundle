@@ -17,7 +17,7 @@
 | `rd_writing` dissect/check/review/prepare | 3 篇真实 PDF TOC 验证；`prepare` 无人签主张时拒绝 |
 | Zotero 只读（`rd_library_find(source=zotero)`） | 已接；本地 API 优先 + **DB 副本只读降级**；2026-12-21 Zotero 运行态实测：API 与 DB 副本均为 3 条顶层书目/1 集合，逐字段一致；查询对齐 `qmode=everything`、日期/标签顺序已修；批注未接入 |
 | 文档单一源（skills/*.md 生成 + drift 检查） | `check-skills.mjs` 通过 |
-| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：50 文件 / 380.7 KiB（2026-12-21，含 M1.1–M1.5、Zotero 对照与 M2 评测驱动的 lint/PDF 修复） |
+| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：50 文件 / 387.9 KiB（2026-12-21，含 M1.1–M1.5、Zotero 对照/批注与 M2 评测驱动的 lint/PDF 修复） |
 | 离线测试 | 58 通过 / 0 失败（`node --test test/*.test.mjs`，2026-12-21：host contract 4 + Zotero DB/API 4 + 搜索重试 5 + GitHub token 1 + 写锁 3 + 引用核验 7 + lint/PDF 5 + 既有流程/契约） |
 | Git 提交 | 6 个提交（7280aef、2394c98、b508ae2、b9c1d6e、d248da9 等） |
 
@@ -159,6 +159,16 @@ node --test test/*.test.mjs
 - **评测驱动修复**：`src/core/lint.js` 中文枚举补充"改进/优化/完善/验证/评估/比较/分析"（首轮 zh-para-07 暴露"改进了"漏检）；`src/adapters/pdf.js` classifyHeading 扩充 methods/results 常见词、background 归 related-work、back-matter 先行归 other；新增 `test/pdf-heading.test.mjs` 4 项与 lint 回归 1 项。
 - **测试**：**58 通过 / 0 失败**；`check-package` **50 文件 / 380.7 KiB**；schema 仍 13 工具/9,944 字符；TEMP 无 `rd-*`。
 - **诚实限制**：171 条 `roleDraft` 是助手关键字草稿，不是人工金标；97.1% 是同一批数据上的 smoke 一致性，不能称准确率；24 篇留出集带嵌入 TOC 是筛选条件，TOC 可用性不是检测准确率；正式结论需人工复核/独立测试集。
+
+## 2026-12-21 第三轮：Zotero 批注接入、ASR 目标优先复评、M3 GitHub 准备、验证执行
+
+依据与记录：[VERIFICATION-ROUND2-2026-12-21.md](VERIFICATION-ROUND2-2026-12-21.md)、[ADR-2026-12-21-ASR-GOAL-FIRST.md](ADR-2026-12-21-ASR-GOAL-FIRST.md)、[GITHUB-RELEASE-CHECKLIST.md](GITHUB-RELEASE-CHECKLIST.md)。
+
+- **Zotero 批注接入（用户批准"zotero 可以接入"）**：`src/adapters/zotero.js`（本地 API）与 `src/adapters/zotero-db.js`（DB 副本）均读取批注并经 attachment→顶层书目解析，条目带 `annotations[]`，返回 `annotationsTotal`；`rd_library_find(source='zotero')` render 显示"批注 N 条（只读）"摘要；`README.md` 已更新。live 对照：API 与 DB 副本均 3 条/1 集合/1 条 highlight；归一化 annotation 完全一致；live `rd_library_find` 命中 1 条并显示批注 1 条。测试仍 58 通过（zotero 测试断言扩展）。
+- **ASR 目标优先复评**：新增 `ADR-2026-12-21-ASR-GOAL-FIRST.md`：ASR 只是无字幕/转录时的可选文本来源，不能替代 `proves` 画面证据；优先级应为平台字幕 → 用户 CDP 登录态/章节 → 用户提供转写 →（必要时）ASR；若只要段级时间且要本地零安装，宿主 `sensevoice-local` 是候选；若需逐词/秒级时间戳，WhisperX（word-level alignment）/faster-whisper 更贴合但需重依赖，不能塞进默认；云 `deepseek-asr` 不默认。**ASR 仍未实现、未调用、未下载模型**。
+- **M3 GitHub 准备**：用户决定先放我们的 GitHub 仓库，后续可公开并放 DSH 市场；版本随 DSH 更新（当前保持 2.0.0）。新增根 `README.md`、`CHANGELOG.md`、`.github/workflows/ci.yml`、`research/GITHUB-RELEASE-CHECKLIST.md`。实测本地仓库无 remote、无 gh CLI、无 GITHUB_TOKEN/GH_TOKEN → **无法自动 push**；需用户提供仓库 URL/凭据。未创建仓库、未修改可见性。
+- **验证执行**：真实 loopback HTTP 429→200 / 503→200 / daily_budget 不重试（通过）；匿名 `rd_retrieve('https://github.com/m-bain/whisperX')` 成功（status ok，official-api）；真实 token 认证因无凭据未执行；CDP 登录页未执行（9222 无监听、未配置）；`/sign` `/rule` 真实 GUI 命令需人工输入（离线 handler 测试通过；本轮 Computer Use 授权超时无法查看窗口）；详细步骤见验证文档。
+- **工具结果**：测试 **58 通过 / 0 失败**；`check-package` **50 文件 / 387.9 KiB**；schema **13 工具 / 9,944 字符**；TEMP 无 `rd-*`。
 
 ## 下一步建议（2026-12-21）
 
