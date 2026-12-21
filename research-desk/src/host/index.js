@@ -39,7 +39,7 @@ const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 /**
  * Apply the plugin.
  * @param {import('@deepseek-ai/cordis').Context} ctx
- * @param {{ kbDir?: string, registerSkills?: boolean, asr?: string, cdpPort?: number, cdpAllowHosts?: string[], biomodel?: object }} config
+ * @param {{ kbDir?: string, registerSkills?: boolean, asr?: string, cdpPort?: number, cdpAllowHosts?: string[], zoteroDataDir?: string, biomodel?: object }} config
  */
 export function apply(ctx, config = {}) {
   const cfg = {
@@ -48,6 +48,7 @@ export function apply(ctx, config = {}) {
     asr: ['off', 'host', 'endpoint'].includes(config?.asr) ? config.asr : 'off',
     cdpPort: Number.isInteger(config?.cdpPort) && config.cdpPort > 0 ? config.cdpPort : 9222,
     cdpAllowHosts: Array.isArray(config?.cdpAllowHosts) ? config.cdpAllowHosts.filter((h) => typeof h === 'string' && h !== '') : [],
+    zoteroDataDir: typeof config?.zoteroDataDir === 'string' ? config.zoteroDataDir.trim() : '',
   };
 
   /** Resolve the kb directory for one agent (session cwd/kb unless configured). */
@@ -379,7 +380,7 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
     execute: async (args, exec) => {
       if (args.source === 'zotero') {
         try {
-          const r = await readZotero({ query: args.query, limit: Math.min(Math.max(1, Number(args.limit) || 8), 50) });
+          const r = await readZotero({ query: args.query, limit: Math.min(Math.max(1, Number(args.limit) || 8), 50), dataDir: cfg.zoteroDataDir });
           if (r.status !== STATUS.OK) {
             return { query: args.query, total: 0, hits: [], source: 'zotero', status: r.status, note: r.note ?? r.reason ?? '' };
           }
@@ -521,4 +522,3 @@ function registerSkills(ctx) {
 /** Exported for tests: the package root guard. */
 export const __packageRoot = PACKAGE_ROOT;
 export { capabilityReport };
-

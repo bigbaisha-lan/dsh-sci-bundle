@@ -1,0 +1,136 @@
+// Zotero DB-copy fallback: offline fixture with the relevant Zotero tables.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { readZoteroFromDbCopy, zoteroDbInfo } from '../src/adapters/zotero-db.js';
+import { readZotero } from '../src/adapters/zotero.js';
+
+async function makeFixture(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-zdb-test-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const dataDir = path.join(root, 'zotero');
+  await fs.mkdir(dataDir);
+  const db = new DatabaseSync(path.join(dataDir, 'zotero.sqlite'));
+  db.exec(`
+    CREATE TABLE itemTypes (itemTypeID INTEGER PRIMARY KEY, typeName TEXT);
+    CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INTEGER, dateAdded TEXT, dateModified TEXT, key TEXT);
+    CREATE TABLE fields (fieldID INTEGER PRIMARY KEY, fieldName TEXT);
+    CREATE TABLE itemDataValues (valueID INTEGER PRIMARY KEY, value TEXT);
+    CREATE TABLE itemData (itemID INTEGER, fieldID INTEGER, valueID INTEGER);
+    CREATE TABLE creators (creatorID INTEGER PRIMARY KEY, firstName TEXT, lastName TEXT, fieldMode INTEGER);
+    CREATE TABLE creatorTypes (creatorTypeID INTEGER PRIMARY KEY, creatorType TEXT);
+    CREATE TABLE itemCreators (itemID INTEGER, creatorID INTEGER, creatorTypeID INTEGER, orderIndex INTEGER);
+    CREATE TABLE itemAttachments (itemID INTEGER, parentItemID INTEGER, linkMode INTEGER, contentType TEXT, path TEXT);
+    CREATE TABLE itemNotes (itemID INTEGER, parentItemID INTEGER, note TEXT, title TEXT);
+    CREATE TABLE itemAnnotations (itemID INTEGER, parentItemID INTEGER, type INTEGER, text TEXT, pageLabel TEXT, position TEXT);
+    CREATE TABLE collections (collectionID INTEGER PRIMARY KEY, collectionName TEXT, key TEXT);
+    CREATE TABLE deletedCollections (collectionID INTEGER PRIMARY KEY);
+    CREATE TABLE collectionItems (collectionID INTEGER, itemID INTEGER, orderIndex INTEGER);
+    CREATE TABLE tags (tagID INTEGER PRIMARY KEY, name TEXT);
+    CREATE TABLE itemTags (itemID INTEGER, tagID INTEGER, type INTEGER);
+    CREATE TABLE deletedItems (itemID INTEGER PRIMARY KEY);
+  `);
+  db.exec(`
+    INSERT INTO itemTypes VALUES (1,'journalArticle'),(2,'attachment'),(3,'note'),(4,'annotation');
+    INSERT INTO items VALUES
+      (1,1,'2026-01-01','2026-01-02 00:00:00','KEYAAAA1'),
+      (2,1,'2026-01-01','2026-01-03 00:00:00','KEYBBBB2'),
+      (3,2,'2026-01-01','2026-01-03 00:00:00','KEYATT03'),
+      (4,3,'2026-01-01','2026-01-03 00:00:00','KEYNOT04'),
+      (5,4,'2026-01-01','2026-01-03 00:00:00','KEYANN05'),
+      (6,1,'2026-01-01','2026-01-04 00:00:00','KEYDEL06'),
+      (7,1,'2025-05-01','2025-05-01 00:00:00','KEYCCCC7');
+    INSERT INTO fields VALUES
+      (1,'title'),(2,'DOI'),(3,'date'),(4,'publicationTitle'),(5,'abstractNote'),(6,'url'),(7,'bookTitle'),(8,'conferenceName');
+    INSERT INTO itemDataValues VALUES
+      (1,'Quantum Biology Survey'),(2,'10.1234/qbio'),(3,'2020'),(4,'Journal of Quantum'),(5,'Quantum effects in biological systems.'),(6,'https://example.org/qbio'),
+      (7,'Attention Revisited'),(8,'10.5555/attn'),(9,'2017'),(10,'Proceedings of NeurIPS'),(11,'We revisit attention mechanisms.'),(12,'https://example.org/attn'),
+      (13,'Unrelated Method'),(14,'2021'),(15,'Journal of Methods'),(16,'A method without the keyword.');
+    INSERT INTO itemData VALUES
+      (1,1,1),(1,2,2),(1,3,3),(1,4,4),(1,5,5),(1,6,6),
+      (2,1,7),(2,2,8),(2,3,9),(2,4,10),(2,5,11),(2,6,12),
+      (7,1,13),(7,3,14),(7,4,15),(7,5,16);
+    INSERT INTO creators VALUES
+      (1,'Alice','Smith',0),(2,'Bob','Jones',0),(3,'Carol','Lee',0),(4,'','Research Group',1);
+    INSERT INTO creatorTypes VALUES (1,'author');
+    INSERT INTO itemCreators VALUES (1,1,1,0),(1,2,1,1),(2,3,1,0),(7,4,1,0);
+    INSERT INTO collections VALUES (1,'Reading','COLKEY01'),(2,'Old','DELCOL02');
+    INSERT INTO deletedCollections VALUES (2);
+    INSERT INTO collectionItems VALUES (1,1,0),(1,2,1),(1,7,2);
+    INSERT INTO tags VALUES (1,'quantum'),(2,'review'),(3,'methods');
+    INSERT INTO itemTags VALUES (1,1,0),(1,2,0),(7,3,0);
+    INSERT INTO itemAttachments VALUES (3,2,0,'application/pdf','storage:paper.pdf');
+    INSERT INTO itemNotes VALUES (4,1,'A note','Note title');
+    INSERT INTO itemAnnotations VALUES (5,1,1,'highlighted text','p. 2','{"pageIndex":1,"rects":[]}');
+    INSERT INTO deletedItems VALUES (6);
+  `);
+  db.close();
+  return { root, dataDir, dbPath: path.join(dataDir, 'zotero.sqlite') };
+}
+
+test('Zotero DB-copy fallback: read-only copy maps top-level bibliographic items', async (t) => {
+  const { dataDir } = await makeFixture(t);
+  const before = (await fs.readdir(os.tmpdir())).filter((n) => n.startsWith('rd-zotero-')).length;
+  const info = zoteroDbInfo({ dataDir });
+  assert.equal(info.exists, true);
+  assert.equal(info.dbPath, path.join(dataDir, 'zotero.sqlite'));
+  const r = await readZoteroFromDbCopy({ dataDir, limit: 10 });
+  assert.equal(r.status, 'ok');
+  assert.equal(r.backend, 'db-copy');
+  assert.deepEqual(r.collections, [{ key: 'COLKEY01', name: 'Reading' }]);
+  assert.deepEqual(r.items.map((it) => it.key), ['KEYBBBB2', 'KEYAAAA1', 'KEYCCCC7']);
+  const [attention, quantum, method] = r.items;
+  assert.equal(attention.title, 'Attention Revisited');
+  assert.equal(attention.itemType, 'journalArticle');
+  assert.equal(attention.doi, '10.5555/attn');
+  assert.equal(attention.venue, 'Proceedings of NeurIPS');
+  assert.deepEqual(attention.creators, ['Carol Lee']);
+  assert.deepEqual(attention.collections, ['COLKEY01']);
+  assert.equal(quantum.title, 'Quantum Biology Survey');
+  assert.equal(quantum.date, '2020');
+  assert.equal(quantum.venue, 'Journal of Quantum');
+  assert.equal(quantum.doi, '10.1234/qbio');
+  assert.equal(quantum.url, 'https://example.org/qbio');
+  assert.deepEqual(quantum.creators, ['Alice Smith', 'Bob Jones']);
+  assert.deepEqual(quantum.tags, ['quantum', 'review']);
+  assert.equal(quantum.abstractNote, 'Quantum effects in biological systems.');
+  assert.deepEqual(method.creators, ['Research Group']);
+  // child attachment, child note, child annotation and deleted item must not appear
+  for (const hidden of ['KEYATT03', 'KEYNOT04', 'KEYANN05', 'KEYDEL06']) {
+    assert.equal(r.items.some((it) => it.key === hidden), false, `${hidden} must be excluded`);
+  }
+  const after = (await fs.readdir(os.tmpdir())).filter((n) => n.startsWith('rd-zotero-')).length;
+  assert.equal(after, before, 'temporary DB copy must be cleaned up');
+});
+
+test('Zotero DB-copy fallback: query, limit and missing-database behavior', async (t) => {
+  const { dataDir, root } = await makeFixture(t);
+  const q = await readZoteroFromDbCopy({ dataDir, query: 'quantum', limit: 10 });
+  assert.equal(q.status, 'ok');
+  assert.deepEqual(q.items.map((it) => it.key), ['KEYAAAA1']);
+  const byAuthor = await readZoteroFromDbCopy({ dataDir, query: 'carol', limit: 10 });
+  assert.deepEqual(byAuthor.items.map((it) => it.key), ['KEYBBBB2']);
+  const limited = await readZoteroFromDbCopy({ dataDir, limit: 1 });
+  assert.deepEqual(limited.items.map((it) => it.key), ['KEYBBBB2']);
+  const missing = await readZoteroFromDbCopy({ dataDir: path.join(root, 'missing'), limit: 5 });
+  assert.equal(missing.status, 'unsupported');
+  assert.equal(missing.reason, 'zotero-db-not-found');
+  assert.deepEqual(missing.items, []);
+});
+
+test('readZotero prefers the local API but falls back to the DB copy when unreachable', async (t) => {
+  const { dataDir, root } = await makeFixture(t);
+  const r = await readZotero({ baseUrl: 'http://127.0.0.1:9/api/users/0', dataDir, limit: 10 });
+  assert.equal(r.status, 'ok');
+  assert.equal(r.backend, 'db-copy');
+  assert.equal(r.items.length, 3);
+  assert.match(r.note, /数据库副本/);
+  const unavailable = await readZotero({ baseUrl: 'http://127.0.0.1:9/api/users/0', dataDir: path.join(root, 'missing'), limit: 2 });
+  assert.equal(unavailable.status, 'unsupported');
+  assert.equal(unavailable.reason, 'zotero-local-api-unreachable');
+  assert.equal(unavailable.fallback, 'zotero-db-not-found');
+  assert.deepEqual(unavailable.items, []);
+});

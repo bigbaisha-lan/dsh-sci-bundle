@@ -1,6 +1,8 @@
 // CDP allowlist/target selection and Zotero adapter behavior (offline).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
 import { hostAllowed, hostKey, selectTarget, retrieveViaCdp, probeCdp } from '../src/adapters/cdp.js';
 import { readZotero } from '../src/adapters/zotero.js';
 
@@ -45,7 +47,9 @@ test('CDP probe requires opt-in before checking the endpoint', async () => {
 
 test('Zotero adapter reports unsupported when the local API is unreachable', async () => {
   // Point at an unroutable local port rather than depending on Zotero running.
-  const r = await readZotero({ baseUrl: 'http://127.0.0.1:9/api/users/0', limit: 2 });
+  // Also point the DB fallback at a nonexistent data dir so this test does not
+  // depend on a Zotero library being installed on the test machine.
+  const r = await readZotero({ baseUrl: 'http://127.0.0.1:9/api/users/0', limit: 2, dataDir: path.join(os.tmpdir(), `rd-no-such-zotero-${process.pid}-${Date.now()}`) });
   assert.equal(r.status, 'unsupported');
   assert.deepEqual(r.items, []);
 });

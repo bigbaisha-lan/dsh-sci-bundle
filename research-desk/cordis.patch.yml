@@ -13,4 +13,6 @@
         cdpAllowHosts: []
         # v3 transcription: "off" (default) | "host" | "endpoint".
         asr: off
-
+        # Zotero data directory for the read-only DB-copy fallback.
+        # Empty = $ZOTERO_DATA_DIR or ~/Zotero; only used when the local API is unreachable.
+        zoteroDataDir: ''

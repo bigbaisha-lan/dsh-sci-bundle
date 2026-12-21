@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { STATUS } from '../contracts/index.js';
+import { zoteroDbInfo } from './zotero-db.js';
 
 function tryBin(name, args = ['--version']) {
   try {
@@ -135,11 +136,19 @@ export async function probeCapabilities({ ctx, cfg } = {}) {
       const res = await fetch('http://127.0.0.1:23119/api/users/0/collections?limit=1', { signal: controller.signal });
       reachable = res.status === 200;
     } finally { clearTimeout(timer); }
-    caps.zotero = reachable
-      ? { status: STATUS.OK, path: 'http://127.0.0.1:23119', hint: 'Read-only via rd_library_find(source=zotero).' }
-      : { status: STATUS.UNSUPPORTED, missing: ['zotero-local-api'], hint: 'Start Zotero and enable Settings → Advanced → Allow other applications on this computer to communicate with Zotero.' };
+    if (reachable) {
+      caps.zotero = { status: STATUS.OK, path: 'http://127.0.0.1:23119', hint: 'Read-only via rd_library_find(source=zotero).' };
+    } else {
+      const db = zoteroDbInfo({ dataDir: cfg?.zoteroDataDir });
+      caps.zotero = db.exists
+        ? { status: STATUS.OK, path: db.dbPath, hint: 'Local API unreachable; read-only DB-copy fallback available via rd_library_find(source=zotero).' }
+        : { status: STATUS.UNSUPPORTED, missing: ['zotero-local-api'], hint: 'Start Zotero and enable Settings → Advanced → Allow other applications on this computer to communicate with Zotero.' };
+    }
   } catch {
-    caps.zotero = { status: STATUS.UNSUPPORTED, missing: ['zotero-local-api'], hint: 'Zotero local API is not reachable (Zotero not running or access disabled).' };
+    const db = zoteroDbInfo({ dataDir: cfg?.zoteroDataDir });
+    caps.zotero = db.exists
+      ? { status: STATUS.OK, path: db.dbPath, hint: 'Local API unreachable; read-only DB-copy fallback available via rd_library_find(source=zotero).' }
+      : { status: STATUS.UNSUPPORTED, missing: ['zotero-local-api'], hint: 'Zotero local API is not reachable (Zotero not running or access disabled).' };
   }
 
   caps.hostTools = hostTools(ctx);
