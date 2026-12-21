@@ -64,7 +64,7 @@ configuration:
 - **Does not bypass** paywalls, login walls or captchas; does not read cookies,
   passwords or form values; does not forge fingerprints or mimic humans.
 - **Public adapters + opt-in user-session reading.** User-session retrieval reads only visible text from a page you open yourself in an Edge launched with `--remote-debugging-port`, and only for hosts in `cdpAllowHosts`; it never reads cookies or navigates. X search/timelines, Douyin, TikTok, YouTube subtitles and Bilibili login endpoints need a user session or an authorized API and otherwise return `login_required`.
-- **Zotero is read-only.** The local API is preferred. If it is unreachable and a local `zotero.sqlite` exists, the plugin copies the database (plus `-wal`/`-shm` when present) to a temporary directory under the system temp directory, reads the copy through Node's built-in `node:sqlite`, and deletes the copy in `finally`; it never writes to Zotero and never opens a Zotero window.
+- **Zotero is read-only.** The local API is preferred. If it is unreachable and a local `zotero.sqlite` exists, the plugin copies the database (plus `-wal`/`-shm` when present) to a temporary directory under the system temp directory, reads the copy through Node's built-in `node:sqlite`, and deletes the copy in `finally`; it never writes to Zotero and never opens a Zotero window. Top-level items include their **annotations** (highlight/underline/note/text/image metadata, text, comment, page label, position) mapped through the attachment's parent item; both API and DB-copy paths expose the same `annotations` shape. Only `highlight` type mapping is live-verified; other numeric DB type codes are shown as `type-<n>` until confirmed.
 - **No OCR, no local VLM, no ASR wiring.** Image content and ASR are reported `unsupported`; subtitles or a provided transcript are used instead.
 - **Optional binaries** (`yt-dlp`, `ffmpeg`, Python + PyMuPDF) are not
   bundled. `rd_capability` reports what is missing; tools degrade with a
@@ -90,7 +90,7 @@ logs under `.desk/` in your working directory. It does not send telemetry.
 |---|---|
 | `rd_source_add` / `rd_passage_add` / `rd_claim_add` / `rd_gap_add` | write ledger records; authority is never accepted from the model |
 | `rd_status` | counts, attention, role/depth, tension, readiness, next action |
-| `rd_library_find` | BM25 + Chinese bigram search inside the ledger; `source=zotero` reads Zotero read-only (local API, or a temporary DB copy when Zotero is not running) |
+| `rd_library_find` | BM25 + Chinese bigram search inside the ledger; `source=zotero` reads Zotero read-only (local API, or a temporary DB copy when Zotero is not running) and includes each item's annotations (text, comment, pageLabel, position) in the read-only result; nothing is written to the ledger automatically |
 | `rd_search` | search/import/journal/journal_derive/fulltext/verify |
 | `rd_snowball` | forward/backward citations |
 | `rd_review` | init/log/screen/extract/status/figure |

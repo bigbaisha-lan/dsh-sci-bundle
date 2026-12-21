@@ -25,7 +25,7 @@ async function makeFixture(t) {
     CREATE TABLE itemCreators (itemID INTEGER, creatorID INTEGER, creatorTypeID INTEGER, orderIndex INTEGER);
     CREATE TABLE itemAttachments (itemID INTEGER, parentItemID INTEGER, linkMode INTEGER, contentType TEXT, path TEXT);
     CREATE TABLE itemNotes (itemID INTEGER, parentItemID INTEGER, note TEXT, title TEXT);
-    CREATE TABLE itemAnnotations (itemID INTEGER, parentItemID INTEGER, type INTEGER, text TEXT, pageLabel TEXT, position TEXT);
+    CREATE TABLE itemAnnotations (itemID INTEGER, parentItemID INTEGER, type INTEGER, text TEXT, comment TEXT, pageLabel TEXT, position TEXT);
     CREATE TABLE collections (collectionID INTEGER PRIMARY KEY, collectionName TEXT, key TEXT);
     CREATE TABLE deletedCollections (collectionID INTEGER PRIMARY KEY);
     CREATE TABLE collectionItems (collectionID INTEGER, itemID INTEGER, orderIndex INTEGER);
@@ -64,7 +64,7 @@ async function makeFixture(t) {
     INSERT INTO itemTags VALUES (1,1,0),(1,2,0),(7,3,0);
     INSERT INTO itemAttachments VALUES (3,2,0,'application/pdf','storage:paper.pdf');
     INSERT INTO itemNotes VALUES (4,1,'A note','Note title');
-    INSERT INTO itemAnnotations VALUES (5,1,1,'highlighted text','p. 2','{"pageIndex":1,"rects":[]}');
+    INSERT INTO itemAnnotations VALUES (5,3,1,'highlighted text','','p. 2','{"pageIndex":1,"rects":[]}');
     INSERT INTO deletedItems VALUES (6);
   `);
   db.close();
@@ -89,6 +89,18 @@ test('Zotero DB-copy fallback: read-only copy maps top-level bibliographic items
   assert.equal(attention.venue, 'Proceedings of NeurIPS');
   assert.deepEqual(attention.creators, ['Carol Lee']);
   assert.deepEqual(attention.collections, ['COLKEY01']);
+  assert.equal(r.annotationsTotal, 1);
+  assert.deepEqual(attention.annotations, [{
+    key: 'KEYANN05',
+    parentKey: 'KEYBBBB2',
+    attachmentKey: 'KEYATT03',
+    type: 'highlight',
+    text: 'highlighted text',
+    comment: '',
+    pageLabel: 'p. 2',
+    position: { pageIndex: 1, rects: [] },
+  }]);
+  assert.equal(quantum.annotations.length, 0);
   assert.equal(quantum.title, 'Quantum Biology Survey');
   assert.equal(quantum.date, '2020');
   assert.equal(quantum.venue, 'Journal of Quantum');
@@ -163,6 +175,15 @@ test('readZotero uses the local API and sends qmode=everything when a query is g
         },
       }]), { status: 200 });
     }
+    if (u.includes('/items?itemType=attachment')) {
+      return new Response(JSON.stringify([{ key: 'ATT1', data: { key: 'ATT1', itemType: 'attachment', parentItem: 'ITEMAPI1' } }]), { status: 200 });
+    }
+    if (u.includes('/items?itemType=annotation')) {
+      return new Response(JSON.stringify([{ key: 'ANN1', data: {
+        key: 'ANN1', itemType: 'annotation', parentItem: 'ATT1', annotationType: 'highlight',
+        annotationText: 'a highlight', annotationComment: 'note', annotationPageLabel: 'p. 1', annotationPosition: '{"pageIndex":0,"rects":[]}',
+      } }]), { status: 200 });
+    }
     return new Response('not found', { status: 404 });
   };
   t.after(() => { globalThis.fetch = original; });
@@ -181,6 +202,17 @@ test('readZotero uses the local API and sends qmode=everything when a query is g
   assert.equal(it.doi, '10.1234/api');
   assert.deepEqual(it.tags, ['t1']);
   assert.deepEqual(it.collections, ['COLAPI01']);
+  assert.equal(r.annotationsTotal, 1);
+  assert.deepEqual(it.annotations, [{
+    key: 'ANN1',
+    parentKey: 'ITEMAPI1',
+    attachmentKey: 'ATT1',
+    type: 'highlight',
+    text: 'a highlight',
+    comment: 'note',
+    pageLabel: 'p. 1',
+    position: { pageIndex: 0, rects: [] },
+  }]);
   const itemsCall = calls.find((c) => c.url.includes('/items/top?'));
   assert.ok(itemsCall.url.includes('qmode=everything'));
   assert.ok(itemsCall.url.includes('q=attention'));

@@ -27,6 +27,19 @@ function displayDate(raw) {
   return match ? match[1] : value;
 }
 
+function parseAnnotationPosition(value) {
+  if (typeof value === 'string') {
+    try { return JSON.parse(value); } catch { return null; }
+  }
+  return value && typeof value === 'object' ? value : null;
+}
+
+/** Zotero annotation type codes: 1=highlight (confirmed live against the local API); unknown codes are kept visible. */
+function annotationTypeName(code) {
+  const n = Number(code);
+  return n === 1 ? 'highlight' : `type-${Number.isFinite(n) ? n : 'unknown'}`;
+}
+
 /** Normalize a configured data directory (supports ~ expansion and env fallback). */
 export function resolveZoteroDataDir(options = {}) {
   const raw = typeof options.dataDir === 'string' ? options.dataDir
@@ -96,6 +109,7 @@ function mapItem(db, row) {
     tags,
     collections,
     abstractNote: typeof f.abstractNote === 'string' ? f.abstractNote.slice(0, 4000) : undefined,
+    annotations: [],
   };
 }
 
@@ -157,6 +171,43 @@ export async function readZoteroFromDbCopy(options = {}) {
       `).all();
       const mapped = rows.map((row) => mapItem(db, row)).filter((item) => item.key !== '' && matchesQuery(item, query));
       const items = mapped.slice(0, limit);
+      // Read-only annotations (best effort for older schemas). Zotero stores an
+      // annotation's immediate parent as the attachment item; map it to the
+      // top-level item key so callers can associate highlights with sources.
+      try {
+        const topKeyByID = new Map(rows.map((r) => [r.itemID, r.key]));
+        const byKey = new Map(items.map((it) => [it.key, it]));
+        const attachmentRows = db.prepare(
+          'SELECT a.itemID AS itemID, a.parentItemID AS parentItemID, i.key AS key FROM itemAttachments a JOIN items i ON i.itemID = a.itemID WHERE a.parentItemID IS NOT NULL',
+        ).all();
+        const attachmentParentByID = new Map(attachmentRows.map((r) => [r.itemID, r.parentItemID]));
+        const attachmentKeyByID = new Map(attachmentRows.map((r) => [r.itemID, r.key]));
+        const annotationRows = db.prepare(`
+          SELECT a.itemID AS itemID, a.parentItemID AS parentItemID, a.type AS type, a.text AS text,
+                 a.comment AS comment, a.pageLabel AS pageLabel, a.position AS position, i.key AS key
+          FROM itemAnnotations a JOIN items i ON i.itemID = a.itemID
+          WHERE a.itemID NOT IN (SELECT itemID FROM deletedItems)
+          ORDER BY i.key
+        `).all();
+        for (const a of annotationRows) {
+          let topID = a.parentItemID;
+          if (!topKeyByID.has(topID)) topID = attachmentParentByID.get(topID);
+          const topKey = topKeyByID.get(topID);
+          const target = topKey ? byKey.get(topKey) : null;
+          if (!target) continue;
+          target.annotations.push({
+            key: a.key,
+            parentKey: topKey,
+            attachmentKey: attachmentKeyByID.get(a.parentItemID) ?? null,
+            type: annotationTypeName(a.type),
+            text: a.text ?? '',
+            comment: a.comment ?? '',
+            pageLabel: a.pageLabel ?? null,
+            position: parseAnnotationPosition(a.position),
+          });
+        }
+        for (const it of items) it.annotations.sort((a, b) => String(a.key).localeCompare(String(b.key)));
+      } catch { /* older schema without annotations: leave annotations empty */ }
       let collections = [];
       try {
         collections = db.prepare(
@@ -165,6 +216,7 @@ export async function readZoteroFromDbCopy(options = {}) {
       } catch { /* older schema without deletedCollections */ }
       return {
         status: STATUS.OK, items, collections, backend: 'db-copy',
+        annotationsTotal: items.reduce((n, it) => n + it.annotations.length, 0),
         note: '只读：Zotero 本地 API 不可用，已读取本地数据库副本（未修改 Zotero）。入账请用 rd_source_add（provenance.how=zotero, zoteroItemKey）。',
       };
     } finally {

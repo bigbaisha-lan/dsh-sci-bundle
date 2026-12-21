@@ -364,11 +364,23 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
         if (v.source === 'zotero') {
           if (v.status !== 'ok') return `Zotero 读取失败：${v.status}${v.note ? `\n${v.note}` : ''}`;
           if (v.hits.length === 0) return `Zotero 没有命中「${v.query}」${v.note ? `\n${v.note}` : ''}`;
-          return [
-            `Zotero 命中 ${v.total} 条（只读，未入账；入账用 rd_source_add，provenance zotero + key）：`,
-            ...v.hits.map((h) => `· ${h.key}  ${h.title}${h.date ? `  (${h.date})` : ''}  [${h.itemType}]${h.doi ? `  doi:${h.doi}` : ''}`),
-            v.note ?? '',
-          ].filter(Boolean).join('\n');
+          const lines = [`Zotero 命中 ${v.total} 条（只读，未入账；入账用 rd_source_add，provenance zotero + key）：`];
+          for (const h of v.hits) {
+            lines.push(`· ${h.key}  ${h.title}${h.date ? `  (${h.date})` : ''}  [${h.itemType}]${h.doi ? `  doi:${h.doi}` : ''}`);
+            const anns = Array.isArray(h.annotations) ? h.annotations : [];
+            if (anns.length > 0) {
+              lines.push(`  批注 ${anns.length} 条（只读）：`);
+              for (const a of anns.slice(0, 3)) {
+                const txt = String(a.text ?? '').replace(/\s+/gu, ' ').trim();
+                const snippet = txt.length > 120 ? `${txt.slice(0, 120)}…` : txt;
+                const comment = a.comment ? `（评论：${String(a.comment).replace(/\s+/gu, ' ').slice(0, 80)}）` : '';
+                lines.push(`  · ${a.type ?? 'annotation'}${a.pageLabel ? ` p.${a.pageLabel}` : ''}：${snippet}${comment}`);
+              }
+              if (anns.length > 3) lines.push(`  … 另有 ${anns.length - 3} 条批注未显示`);
+            }
+          }
+          lines.push(v.note ?? '');
+          return lines.filter(Boolean).join('\n');
         }
         if (v.hits.length === 0) return `没有命中「${v.query}」。`;
         return [
