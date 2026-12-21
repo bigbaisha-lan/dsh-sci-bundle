@@ -56,7 +56,9 @@ export async function readZotero(options = {}) {
     return fallbackOr({ status: STATUS.LOGIN_REQUIRED, reason: `zotero_http_${collectionsRes.httpStatus}`, items: [], collections: [], note: 'Zotero local API refused the request. Enable "Allow other applications on this computer to communicate with Zotero".' }, options);
   }
   const collections = collectionsRes.status === STATUS.OK ? (parseJson(collectionsRes.text) ?? []) : [];
-  const q = typeof options.query === 'string' && options.query.trim() !== '' ? `&q=${encodeURIComponent(options.query.trim())}` : '';
+  // qmode=everything so abstract/notes are searched like the DB-copy fallback;
+  // the API default (titleCreatorYear) misses abstract-only matches.
+  const q = typeof options.query === 'string' && options.query.trim() !== '' ? `&qmode=everything&q=${encodeURIComponent(options.query.trim())}` : '';
   const itemsRes = await fetchText(`${base}/items/top?limit=${limit}${q}`, { headers, timeoutMs: 8000, signal: options.signal });
   if (itemsRes.status !== STATUS.OK) {
     return fallbackOr({ status: itemsRes.status, reason: itemsRes.reason ?? null, items: [], collections: Array.isArray(collections) ? collections : [], note: 'Items endpoint failed; collections (if any) were still read.' }, options);

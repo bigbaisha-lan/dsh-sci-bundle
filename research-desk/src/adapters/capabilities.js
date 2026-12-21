@@ -113,14 +113,56 @@ export async function probeCapabilities({ ctx, cfg } = {}) {
   caps.ocr = { status: STATUS.UNSUPPORTED, missing: ['ocr'], hint: 'No local OCR engine; image content is reported unsupported.' };
   caps.vlm = { status: STATUS.UNSUPPORTED, missing: ['vlm'], hint: 'No local vision model verified.' };
 
-  // ASR: transcription is not wired in this build. Host providers exist in the
-  // profile, but their Transcript carries no timestamps, so we never claim they
-  // are usable for argument cards.
+  // ASR: transcription is not wired in this build. Report host provider facts
+  // (read-only) so the user/decision-maker can see what the host actually
+  // offers; Transcript carries no timestamps, so we never claim they are
+  // usable for argument cards yet.
   const speech = ctx?.get?.('speechToText');
-  const speechProviders = typeof speech?.listProviders === 'function' ? speech.listProviders() : [];
-  caps.asrHost = { status: STATUS.UNSUPPORTED, missing: ['asr-not-implemented'], hint: speechProviders.length > 0
-    ? `Host speech providers exist (${speechProviders.length}) but ASR is not wired in this build; use video subtitles or provide a transcript.`
-    : 'ASR is off by default and not wired in this build; use video subtitles or provide a transcript.' };
+  let speechProviders = [];
+  try { speechProviders = typeof speech?.listProviders === 'function' ? speech.listProviders() : []; } catch { speechProviders = []; }
+  let speechSnapshot = null;
+  try { speechSnapshot = typeof speech?.snapshot === 'function' ? speech.snapshot() : null; } catch { speechSnapshot = null; }
+  let speechCatalog = null;
+  try {
+    const speechController = ctx?.get?.('speechController');
+    if (speechController && typeof speechController.catalog === 'function') speechCatalog = speechController.catalog();
+  } catch { speechCatalog = null; }
+  if (speechCatalog && typeof speechCatalog.then === 'function') {
+    speechCatalog.catch(() => {});
+    speechCatalog = null;
+  }
+  const providerViews = Array.isArray(speechSnapshot?.providers) ? speechSnapshot.providers : [];
+  const providerInfo = providerViews.length > 0 ? providerViews : (Array.isArray(speechProviders) ? speechProviders : []);
+  const providerSummary = providerInfo.map((p) => ({
+    id: String(p.id ?? ''),
+    name: String(p.name ?? p.id ?? ''),
+    location: p.location ?? null,
+    languages: Array.isArray(p.languages) ? p.languages.map(String) : [],
+    preparation: p.preparation?.phase ?? null,
+    setupEstimate: p.setupEstimate ?? null,
+    downloadSources: Array.isArray(p.downloadSources) ? p.downloadSources.length : undefined,
+  }));
+  const catalogLimits = speechCatalog && typeof speechCatalog === 'object' && speechCatalog.maxAudioBytes !== undefined
+    ? {
+      maxAudioBytes: speechCatalog.maxAudioBytes ?? null,
+      maxDurationSeconds: speechCatalog.maxDurationSeconds ?? null,
+      selection: speechCatalog.selection ?? null,
+    }
+    : null;
+  caps.asrHost = {
+    status: STATUS.UNSUPPORTED,
+    missing: ['asr-not-implemented'],
+    ...(providerSummary.length > 0 ? { providers: providerSummary } : {}),
+    ...(catalogLimits !== null ? { limits: catalogLimits } : {}),
+    hint: providerSummary.length > 0
+      ? `Host speech providers exist (${providerSummary.length}): ${providerSummary.map((p) => {
+        const est = p.setupEstimate && typeof p.setupEstimate === 'object'
+          ? `; setup disk=${(Number(p.setupEstimate.recommendedDiskBytes) / 1048576).toFixed(0)}MiB mem=${(Number(p.setupEstimate.expectedMemoryBytes) / 1048576).toFixed(0)}MiB ${p.setupEstimate.minimumMinutes}-${p.setupEstimate.maximumMinutes}min`
+          : '';
+        return `${p.id} [${p.location ?? '?'}${p.preparation ? `; ${p.preparation}` : ''}; ${p.languages.join('/') || 'lang?'}${est}]`;
+      }).join('; ')}. Transcript has no timestamps; ASR is not wired in this build; use video subtitles or provide a transcript.`
+      : 'ASR is off by default and not wired in this build; use video subtitles or provide a transcript.',
+  };
 
   // CDP user session: check opt-in config only (no socket probing to avoid noise).
   caps.cdp = (cfg?.cdpPort > 0 && Array.isArray(cfg?.cdpAllowHosts) && cfg.cdpAllowHosts.length > 0)

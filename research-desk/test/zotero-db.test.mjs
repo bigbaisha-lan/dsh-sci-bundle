@@ -48,7 +48,7 @@ async function makeFixture(t) {
     INSERT INTO itemDataValues VALUES
       (1,'Quantum Biology Survey'),(2,'10.1234/qbio'),(3,'2020'),(4,'Journal of Quantum'),(5,'Quantum effects in biological systems.'),(6,'https://example.org/qbio'),
       (7,'Attention Revisited'),(8,'10.5555/attn'),(9,'2017'),(10,'Proceedings of NeurIPS'),(11,'We revisit attention mechanisms.'),(12,'https://example.org/attn'),
-      (13,'Unrelated Method'),(14,'2021'),(15,'Journal of Methods'),(16,'A method without the keyword.');
+      (13,'Unrelated Method'),(14,'2021-00-00 2021'),(15,'Journal of Methods'),(16,'A method without the keyword.');
     INSERT INTO itemData VALUES
       (1,1,1),(1,2,2),(1,3,3),(1,4,4),(1,5,5),(1,6,6),
       (2,1,7),(2,2,8),(2,3,9),(2,4,10),(2,5,11),(2,6,12),
@@ -98,6 +98,7 @@ test('Zotero DB-copy fallback: read-only copy maps top-level bibliographic items
   assert.deepEqual(quantum.tags, ['quantum', 'review']);
   assert.equal(quantum.abstractNote, 'Quantum effects in biological systems.');
   assert.deepEqual(method.creators, ['Research Group']);
+  assert.equal(method.date, '2021', 'multipart date prefix must be stripped to match the local API');
   // child attachment, child note, child annotation and deleted item must not appear
   for (const hidden of ['KEYATT03', 'KEYNOT04', 'KEYANN05', 'KEYDEL06']) {
     assert.equal(r.items.some((it) => it.key === hidden), false, `${hidden} must be excluded`);
@@ -133,4 +134,56 @@ test('readZotero prefers the local API but falls back to the DB copy when unreac
   assert.equal(unavailable.reason, 'zotero-local-api-unreachable');
   assert.equal(unavailable.fallback, 'zotero-db-not-found');
   assert.deepEqual(unavailable.items, []);
+});
+
+test('readZotero uses the local API and sends qmode=everything when a query is given', async (t) => {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    calls.push({ url: u, version: new Headers(init.headers).get('zotero-api-version') });
+    if (u.includes('/collections?')) {
+      return new Response(JSON.stringify([{ key: 'COLAPI01', data: { key: 'COLAPI01', name: 'Reading API' } }]), { status: 200 });
+    }
+    if (u.includes('/items/top?')) {
+      return new Response(JSON.stringify([{
+        key: 'ITEMAPI1',
+        data: {
+          key: 'ITEMAPI1',
+          itemType: 'journalArticle',
+          title: 'API Item',
+          creators: [{ firstName: 'Alice', lastName: 'Smith' }, { name: 'Research Group' }],
+          date: '2025',
+          publicationTitle: 'API Journal',
+          DOI: '10.1234/api',
+          url: 'https://example.org/api',
+          tags: [{ tag: 't1' }],
+          collections: ['COLAPI01'],
+          abstractNote: 'abstract',
+        },
+      }]), { status: 200 });
+    }
+    return new Response('not found', { status: 404 });
+  };
+  t.after(() => { globalThis.fetch = original; });
+
+  const r = await readZotero({ query: 'attention', limit: 2 });
+  assert.equal(r.status, 'ok');
+  assert.equal(r.backend, undefined, 'local API result must not be marked db-copy');
+  assert.match(r.note, /本地 API/);
+  assert.deepEqual(r.collections, [{ key: 'COLAPI01', name: 'Reading API' }]);
+  assert.equal(r.items.length, 1);
+  const it = r.items[0];
+  assert.equal(it.key, 'ITEMAPI1');
+  assert.equal(it.title, 'API Item');
+  assert.deepEqual(it.creators, ['Alice Smith', 'Research Group']);
+  assert.equal(it.venue, 'API Journal');
+  assert.equal(it.doi, '10.1234/api');
+  assert.deepEqual(it.tags, ['t1']);
+  assert.deepEqual(it.collections, ['COLAPI01']);
+  const itemsCall = calls.find((c) => c.url.includes('/items/top?'));
+  assert.ok(itemsCall.url.includes('qmode=everything'));
+  assert.ok(itemsCall.url.includes('q=attention'));
+  assert.ok(itemsCall.url.includes('limit=2'));
+  assert.equal(itemsCall.version, '3');
 });

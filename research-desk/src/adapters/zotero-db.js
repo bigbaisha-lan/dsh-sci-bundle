@@ -20,6 +20,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { STATUS } from '../contracts/index.js';
 
+/** Zotero stores multipart dates as "YYYY-MM-DD <display>"; expose the display part like the local API. */
+function displayDate(raw) {
+  const value = typeof raw === 'string' ? raw : '';
+  const match = /^\d{4}-\d{2}-\d{2} (.+)$/u.exec(value);
+  return match ? match[1] : value;
+}
+
 /** Normalize a configured data directory (supports ~ expansion and env fallback). */
 export function resolveZoteroDataDir(options = {}) {
   const raw = typeof options.dataDir === 'string' ? options.dataDir
@@ -72,7 +79,7 @@ function mapItem(db, row) {
   const creators = joinCreators(db.prepare(
     'SELECT c.firstName AS firstName, c.lastName AS lastName, c.fieldMode AS fieldMode FROM itemCreators ic JOIN creators c ON c.creatorID = ic.creatorID WHERE ic.itemID = ? ORDER BY ic.orderIndex',
   ).all(row.itemID));
-  const tags = db.prepare('SELECT t.name AS name FROM itemTags it JOIN tags t ON t.tagID = it.tagID WHERE it.itemID = ? ORDER BY t.name COLLATE NOCASE')
+    const tags = db.prepare('SELECT t.name AS name FROM itemTags it JOIN tags t ON t.tagID = it.tagID WHERE it.itemID = ? ORDER BY it.rowid')
     .all(row.itemID).map((x) => x.name).filter((x) => typeof x === 'string' && x !== '');
   const collections = db.prepare('SELECT c.key AS key FROM collectionItems ci JOIN collections c ON c.collectionID = ci.collectionID WHERE ci.itemID = ? ORDER BY c.collectionID')
     .all(row.itemID).map((x) => x.key).filter(Boolean);
@@ -82,7 +89,7 @@ function mapItem(db, row) {
     itemType: row.itemType,
     title: (f.title ?? '').trim(),
     creators,
-    date: f.date ?? '',
+      date: displayDate(f.date),
     venue: (f.publicationTitle || f.bookTitle || f.websiteTitle || f.proceedingsTitle || f.conferenceName || '').trim(),
     doi: DOI_RE.exec(doiRaw)?.[0] ?? null,
     url: f.url ?? null,
