@@ -17,8 +17,8 @@
 | `rd_writing` dissect/check/review/prepare | 3 篇真实 PDF TOC 验证；`prepare` 无人签主张时拒绝 |
 | Zotero 只读（`rd_library_find(source=zotero)`） | 已接；本地 API 优先 + **DB 副本只读降级**（2026-12-21 M1.1 实现；Zotero 未运行时实测可读 3 条）；真实本地 API 运行态未测 |
 | 文档单一源（skills/*.md 生成 + drift 检查） | `check-skills.mjs` 通过 |
-| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：45 文件 / 342.2 KiB（2026-12-21，含 M1.1） |
-| 离线测试 | 36 通过 / 0 失败（`node --test test/*.test.mjs`，2026-12-21：新增 4 项 host contract + 3 项 Zotero DB 降级） |
+| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：48 文件 / 358.0 KiB（2026-12-21，含 M1.1–M1.4） |
+| 离线测试 | 45 通过 / 0 失败（`node --test test/*.test.mjs`，2026-12-21：host contract 4 + Zotero DB 3 + 搜索重试 5 + GitHub token 1 + 写锁 3） |
 | Git 提交 | 6 个提交（7280aef、2394c98、b508ae2、b9c1d6e、d248da9 等） |
 
 ## 关键设计决定（实现时确定，需写进后续文档）
@@ -65,12 +65,12 @@
 2. **toolview 视觉渲染待用户确认**：live client 槽位 active、会话日志 tool/result 带 `meta.rd_status`、`ToolCallTree` keyed dispatch 已核对；Desktop 默认 Work details=标准会把工具过程折进“已完成，用时 X 秒”组——需展开该组（或设为 Verbose/完全展开）后截图确认。视图在 `preparing`/`start` 阶段返回空（仅结果卡），是否补占位行待定。
 3. **Zotero DB 副本降级已实现（M1.1），真实本地 API 运行态未测**：本地 API 仍优先；不可达时读取临时只读 DB 副本（`zoteroDataDir` 默认 `~/Zotero` 或 `$ZOTERO_DATA_DIR`，`node:sqlite`），读完删除副本；不写 Zotero。本机 Zotero 未启动，本地 API 路径未实测；DB 中的批注未接入 `readZotero` 返回结构。
 4. **ASR 未接入**：按时间戳可信原则停止；仅有字幕/用户提供转录。
-5. **锁/并发**：单写者；无跨进程锁（README 已写明）。
+5. **锁/并发**：2026-12-21 M1.4 已实现写锁（`kb/.write.lock`，独占创建；最多等 3s 后 `ledger-locked`；30s 陈旧锁原子改名回收；读不加锁）；它是单目录写者串行化，不是多记录数据库事务。跨独立进程探针：两个 node 子进程各写 15 条 → 30 sources/30 events/validate ok/无锁残留。
 6. **OpenAlex key**：已配置（2026-12-15 申请并激活，`_keys.local.env` 的 `OPENALEX_API_KEY`，不入库/不输出）；2026-12-21 复核有效（$1/天）。
 7. **GitHub 检查时 403**：2026-12-21 复核匿名 REST `/rate_limit` 200（60/h 已恢复）；Search API 10/min 仍有限，插件路径未重测。
-8. **`rd_search` 部分失败时不重试**：符合蓝图"每源独立失败、partial 不入 PRISMA"。
+8. **`rd_search` 部分失败**：2026-12-21 M1.2 已加有限重试（默认总尝试 3 次；429 除 `daily_budget`、5xx、网络错误可重试；Retry-After 封顶 5s；401/403/404/timeout 不重试）；重试耗尽后仍按每源独立失败、partial 不入 PRISMA。
 9. **更新安装 / DSH 版本**：改代码后需重载 profile（`plugin_manager set_bundle` 或重启）；本实现通过 `set_bundle` 已让最新代码生效（live 调用确认）。2026-12-21 当前运行版本为 **DSH 0.3.0-rc.4**（原记录 0.3.0-rc.2）；`rd_status`、`rd_capability` 在 rc.4 真实会话调用成功，完整回归待做（M0）。
-10. **测试数**：36 项离线测试全绿（2026-12-21；含 host contract 4 项、Zotero DB 降级 3 项与 schema 预算检查）；活契约探针（真实网络/浏览器）是显式手动步骤，不在 `npm test` 内。
+10. **测试数**：45 项离线测试全绿（2026-12-21；含 host contract 4、Zotero DB 降级 3、搜索重试 5、GitHub token 1、写锁 3 与 schema 预算检查）；活契约探针（真实网络/浏览器）是显式手动步骤，不在 `npm test` 内。
 
 ## 复现命令
 
@@ -99,7 +99,7 @@ node --test test/*.test.mjs
 - **干净 profile 安装冒烟**：在独立临时 `DSH_HOME`（不触碰 desktop 配置）用 `dsh --profile rdclean --from-default-profile web` 创建干净 profile，`dsh plugin --profile rdclean add <research-desk>` 成功（exit 0）；profile `package.json` 的 `dependencies` 与 `dsh.profile.bundles` 均加入 `research-desk-bundle`；`dsh --profile rdclean --dump-config` 组合配置出现 `id: research-desk` 及默认 config（`kbDir:''`、`registerSkills:true`、`cdpPort:9222`、`cdpAllowHosts:[]`、`asr:off`）。**实际启动后的 live 工具调用未做**（临时 profile 无登录凭据，且不启动新实例）；临时目录已删除。
 - **OpenAlex**：key 已配置并有效（2026-12-21 `/rate-limit` 200，$1/天、已用 0；`works` 200）。
 - **toolview**：slot 注册与 `meta.rd_status` 已确认；**真实页面展开后的视觉确认仍待用户**（Desktop 默认折叠工具过程）。
-- **未做**：Zotero 运行态读取（本机 Zotero 未运行）、CDP 登录页读取、rc.4 全量回归（除两个只读工具外）、M1 代码改动（等用户决策）。
+- **未做（M0 时点）**：Zotero 运行态读取（本机 Zotero 未运行）、CDP 登录页读取、rc.4 全量回归（除两个只读工具外）、M1 代码改动（后续见 M1.1–M1.4）。
 
 ## 2026-12-21 M1.1：Zotero DB 副本只读降级（已实现）
 
@@ -113,6 +113,17 @@ node --test test/*.test.mjs
 - **live 验证**：`plugin_manager set_bundle(enabled:true, target='research-desk-bundle')` → `application:'applied', warnings:[]`；随后 `rd_capability` 显示 `zotero: ok — C:\Users\Administrator\Zotero\zotero.sqlite`；`rd_library_find(source='zotero', query='attention', limit=2)` 返回命中 1 条（journalArticle，含 DOI），并附“已读取本地数据库副本”说明。
 - **rc.4 只读回归（同日）**：实时 `Tool.listTools` → 86 工具 / **13 个 rd_\*** / compact **9,944 字符**；`tool.call.toolview` 中 `rd_status` occupant active；`rd_status`、`rd_capability`、`rd_library_find(ledger)`、`rd_retrieve(discovery)`、`rd_writing(check)` 调用成功。`/sign` `/rule` 真实命令、toolview 截图、网络检索本轮未重跑。
 - **仍未验证**：Zotero 真正运行时的本地 API 路径；DB 批注到 passage 的映射尚未接入；`node:sqlite` 在 Node 24 为实验性 API（缺失时返回 `unsupported/node-sqlite-unavailable`，仍走本地 API）。
+
+## 2026-12-21 M1.2–M1.4：搜索重试、GitHub token、台账写锁（已实现）
+
+依据与验证记录：[ITERATION-4-2026-12-21.md](ITERATION-4-2026-12-21.md)。
+
+- **M1.2 搜索重试**（`src/adapters/http.js` + `search.js`）：新增 `fetchTextWithRetry`（默认总尝试 3 次；退避 500ms→1000ms；429 除 `daily_budget`、5xx、网络错误可重试；401/403/404/timeout 不重试；`Retry-After` 被 `retryMaxDelayMs` 默认 5000ms 截断；支持 AbortSignal；响应附 `attempts`）。四个核心检索源全部接入；每源独立失败与 partial/PRISMA 语义不变。
+- **M1.3 GitHub token**（`src/host/retrieve-tools.js`）：仅对 GitHub URL/`platform='github'` 解析 `GITHUB_TOKEN`（其次 `GH_TOKEN`），来源 credentials → env → `_keys.local.env`；作为 `Authorization: Bearer` 仅发往 GitHub REST；不写日志、不进工具结果；未配置则匿名。`search-tools.js` 的 `workdirFor` 改为导出供复用。
+- **M1.4 台账写锁**（`src/core/ledger.js` + `contracts/index.js`）：`addRecord`、`signClaim`、`ruleGap` 在 `kb/.write.lock` 独占锁内执行；文件写入 `{pid, at, token}`；冲突每 25ms 重试，最多 3s → `ContractError` code **`ledger-locked`**（新增 `ERROR_CODES.LEDGER_LOCKED`）；mtime >30s 的锁先原子 rename 到唯一 `.stale.*` 再删除；`finally` 仅在 token 仍属于自己时释放；读操作无锁。README 已改。
+- **测试**：新增 `test/http-retry.test.mjs`（5）、`test/retrieve-token.test.mjs`（1）、`test/ledger-lock.test.mjs`（3）；总计 **45 通过 / 0 失败**；`check-package` **48 文件 / 358.0 KiB**；schema 仍 **13 工具 / 9,944 字符**；TEMP 无 `rd-*` 残留。
+- **live 验证（rc.4）**：重载 `plugin_manager set_bundle` → `application:'applied', warnings:[]`；`rd_status`、`rd_capability` 调用成功；`rd_search(op='search', query='retrieval augmented generation', sources=['crossref'], limit=1)` → `状态：ok`，1 条结果；本轮生成的 `.desk/search_log.json` 已删除（.desk 此前不存在）。独立进程写锁探针：两个 node 子进程各写 15 条 → 30 sources / 30 events / validate ok / 无残留 / 363ms。真实 429 退避、真实 GitHub token 认证未做实机验证。
+- **回滚点**：本轮起点 `f22f9cf`；提交后 `git revert` 即可。
 
 ## 下一步建议（2026-12-21）
 
