@@ -1,0 +1,226 @@
+[
+  {
+    "query": "aishell",
+    "fullName": "ModelScope",
+    "name": "speech_asr_aishell1_testsets",
+    "downloads": 66112,
+    "chineseName": "中文语音识别Aishell-1学术数据集测试集"
+  },
+  {
+    "query": "aishell",
+    "fullName": null,
+    "name": "AISHELL-3",
+    "downloads": 33074,
+    "chineseName": "希尔贝壳中文普通话语音数据库"
+  },
+  {
+    "query": "aishell",
+    "fullName": "ModelScope",
+    "name": "aishell1_subset",
+    "downloads": 5539,
+    "chineseName": "中文语音识别Aishell-1学术数据子集"
+  },
+  {
+    "query": "aishell",
+    "fullName": null,
+    "name": "speech_kantts_aishell3_16k",
+    "downloads": 949,
+    "chineseName": "语音合成-中文普通话-16k-希尔贝壳3数据集"
+  },
+  {
+    "query": "aishell",
+    "fullName": null,
+    "name": "speech_asr_aishell1_trainsets",
+    "downloads": 89181,
+    "chineseName": "中文语音识别Aishell-1学术数据集训练集"
+  },
+  {
+    "query": "aishell",
+    "fullName": null,
+    "name": "speech_asr_aishell1_subset",
+    "downloads": 4653,
+    "chineseName": "中文语音识别Aishell-1学术数据集子集"
+  },
+  {
+    "query": "aishell",
+    "fullName": null,
+    "name": "speech_asr_aishell1_hotwords_testsets",
+    "downloads": 3823,
+    "chineseName": "中文语音识别Aishell-1学术数据集热词测试集"
+  },
+  {
+    "query": "aishell",
+    "fullName": null,
+    "name": "voice",
+    "downloads": 1101,
+    "chineseName": "我的语音"
+  },
+  {
+    "query": "fleurs",
+    "fullName": "Dynamic-SUPERB",
+    "name": "S2ST_En2X_FLEURS",
+    "downloads": 1435,
+    "chineseName": ""
+  },
+  {
+    "query": "fleurs",
+    "fullName": "Dynamic-SUPERB",
+    "name": "S2ST_X2En_FLEURS",
+    "downloads": 1423,
+    "chineseName": ""
+  },
+  {
+    "query": "fleurs",
+    "fullName": "lmms-lab",
+    "name": "fleurs",
+    "downloads": 2559,
+    "chineseName": ""
+  },
+  {
+    "query": "fleurs",
+    "fullName": null,
+    "name": "fleurs",
+    "downloads": 16994,
+    "chineseName": null
+  },
+  {
+    "query": "fleurs",
+    "fullName": "Google",
+    "name": "fleurs-r",
+    "downloads": 9206,
+    "chineseName": ""
+  },
+  {
+    "query": "fleurs",
+    "fullName": "Google",
+    "name": "fleurs",
+    "downloads": 38130,
+    "chineseName": ""
+  },
+  {
+    "query": "fleurs",
+    "fullName": "SiliconFlow",
+    "name": "alexander-tts-google-fleurs",
+    "downloads": 118,
+    "chineseName": null
+  },
+  {
+    "query": "fleurs",
+    "fullName": "SiliconFlow",
+    "name": "alexander-asr-google-fleurs",
+    "downloads": 196,
+    "chineseName": null
+  },
+  {
+    "query": "common voice",
+    "fullName": "ModelScope",
+    "name": "speech_asr_commonvoice_ja_trainsets",
+    "downloads": 3083,
+    "chineseName": "日语语音识别Common Voice学术数据集"
+  },
+  {
+    "query": "common voice",
+    "fullName": "ModelScope",
+    "name": "speech_asr_commonvoice_id_trainsets",
+    "downloads": 1940,
+    "chineseName": "印尼语语音识别Common Voice学术数据集"
+  },
+  {
+    "query": "common voice",
+    "fullName": "ModelScope",
+    "name": "speech_asr_commonvoice_pt_trainsets",
+    "downloads": 1692,
+    "chineseName": "葡萄牙语语音识别Common Voice学术数据集"
+  },
+  {
+    "query": "common voice",
+    "fullName": "ModelScope",
+    "name": "speech_asr_commonvoice_ko_trainsets",
+    "downloads": 1829,
+    "chineseName": "韩语语音识别Common Voice学术数据集"
+  },
+  {
+    "query": "common voice",
+    "fullName": "ModelScope",
+    "name": "speech_asr_commonvoice_ru_trainsets",
+    "downloads": 1637,
+    "chineseName": "俄语语音识别Common Voice学术数据集"
+  },
+  {
+    "query": "common voice",
+    "fullName": "ModelScope",
+    "name": "speech_asr_commonvoice_es_trainsets",
+    "downloads": 1486,
+    "chineseName": "西班牙语语音识别Common Voice学术数据集训练集"
+  },
+  {
+    "query": "common voice",
+    "fullName": "ModelScope",
+    "name": "speech_asr_commonvoice_en_trainsets",
+    "downloads": 2723,
+    "chineseName": "英语语音识别Common Voice学术数据集训练集"
+  },
+  {
+    "query": "common voice",
+    "fullName": "ModelScope",
+    "name": "speech_asr_commonvoice_eng_trainsets",
+    "downloads": 370,
+    "chineseName": "英语语音识别Common Voice学术数据集训练集"
+  },
+  {
+    "query": "librispeech",
+    "fullName": "ModelScope",
+    "name": "Libri2Mix_8k_test",
+    "downloads": 873,
+    "chineseName": "LibriSpeech混合8K音频测试集"
+  },
+  {
+    "query": "librispeech",
+    "fullName": "ModelScope",
+    "name": "Libri2Mix_8k",
+    "downloads": 12357,
+    "chineseName": "LibriSpeech混合8K音频数据集"
+  },
+  {
+    "query": "librispeech",
+    "fullName": null,
+    "name": "BirdDKY",
+    "downloads": 365,
+    "chineseName": "鸟声噪声学习数据集"
+  },
+  {
+    "query": "librispeech",
+    "fullName": null,
+    "name": "noise_mix_8k",
+    "downloads": 254,
+    "chineseName": null
+  },
+  {
+    "query": "librispeech",
+    "fullName": null,
+    "name": "LibriSpeech",
+    "downloads": 8060,
+    "chineseName": null
+  },
+  {
+    "query": "librispeech",
+    "fullName": "lmms-lab",
+    "name": "librispeech",
+    "downloads": 2910,
+    "chineseName": ""
+  },
+  {
+    "query": "librispeech",
+    "fullName": "Dynamic-SUPERB",
+    "name": "SpeechDetection_LibriSpeech-TestClean",
+    "downloads": 1431,
+    "chineseName": ""
+  },
+  {
+    "query": "librispeech",
+    "fullName": "Dynamic-SUPERB",
+    "name": "NBestCorrection_Librispeech-TestOther",
+    "downloads": 1415,
+    "chineseName": ""
+  }
+]

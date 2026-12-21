@@ -1,0 +1,22 @@
+[
+  {
+    "path": "data/cmn_hans_cn",
+    "type": "tree",
+    "size": 0
+  },
+  {
+    "path": "data/cmn_hans_cn/audio",
+    "type": "tree",
+    "size": 0
+  },
+  {
+    "path": "data/en_us",
+    "type": "tree",
+    "size": 0
+  },
+  {
+    "path": "data/en_us/audio",
+    "type": "tree",
+    "size": 0
+  }
+]

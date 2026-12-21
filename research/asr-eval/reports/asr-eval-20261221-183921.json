@@ -1,0 +1,616 @@
+{
+  "generatedAt": "2026-12-21T18:39:21+08:00",
+  "model": "C:\\Users\\Administrator\\Desktop\\插件开发\\research\\asr-eval\\models\\faster-whisper-base",
+  "device": "cpu",
+  "computeType": "int8",
+  "beamSize": 5,
+  "wordTimestampsRequested": true,
+  "split": "all",
+  "manifest": "C:\\Users\\Administrator\\Desktop\\插件开发\\research\\asr-eval\\manifest-human.json",
+  "manifestSha256": "ec094e5e4b4d778521af31056be29781244adff916a232f33f2960cb8d491eea",
+  "versions": {
+    "faster_whisper": "1.2.1",
+    "jiwer": "4.0.0",
+    "python": "3.14.3"
+  },
+  "samples": [
+    {
+      "id": "aishell-BAC009S0770W0259",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 4.229,
+      "wallSec": 0.909,
+      "rtfx": 4.655,
+      "cer": 0.4,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 10,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "ca346fa303384d6184afdb4a2d51a5a3fe89afbd900e86f36be038a35f3b336a",
+      "hypothesis": "该网站根据顾原的法序。",
+      "reference": "该网站根据雇员的反馈"
+    },
+    {
+      "id": "aishell-BAC009S0770W0265",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 7.325,
+      "wallSec": 1.751,
+      "rtfx": 4.184,
+      "cer": 1.25,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 32,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 1,
+        "missed": [
+          "谷歌"
+        ],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "3321a48641a8ad3d8fb417174ee7f07d7e295b31ad2599349774d6ffe438c9d0",
+      "hypothesis": "古歌不仅会义 优厚 心丑招募顶尖人才。 古歌不仅会义 优厚 心丑招募顶尖人才。",
+      "reference": "谷歌不仅会以优厚薪酬招募顶尖人才"
+    },
+    {
+      "id": "aishell-BAC009S0770W0271",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 5.933,
+      "wallSec": 0.724,
+      "rtfx": 8.2,
+      "cer": 0.0769,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 11,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 1,
+        "missed": [
+          "谷歌"
+        ],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "8d5eb300b2debcfb71736b5e65a1baf01e4f5420748194ce785ae41ca0080a5d",
+      "hypothesis": "古歌的福利待遇,他家基本都有。",
+      "reference": "谷歌的福利待遇他家基本都有"
+    },
+    {
+      "id": "aishell-BAC009S0770W0488",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 9.0,
+      "wallSec": 0.84,
+      "rtfx": 10.712,
+      "cer": 0.25,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 20,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "83fcdd791cbaabc198fc2156a6c02ed721f2f43ddd7b7a10fdce997300f96af0",
+      "hypothesis": "其在春西旁花费万员见起一名叫青明堂的家妙。",
+      "reference": "其在村西旁花费万元建起一名叫清明堂的家庙"
+    },
+    {
+      "id": "aishell-BAC009S0770W0339",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 8.406,
+      "wallSec": 0.833,
+      "rtfx": 10.096,
+      "cer": 0.25,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 19,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "83ed35011a2242130139fc03c0a8286142fdad02f48fe6720d61ecdea00b64d9",
+      "hypothesis": "有着教维丰富智愿服务经历的九零后无文的话。",
+      "reference": "有着较为丰富志愿服务经历的九零后吴雯的话"
+    },
+    {
+      "id": "aishell-BAC009S0770W0477",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 4.278,
+      "wallSec": 6.278,
+      "rtfx": 0.681,
+      "cer": 0.0909,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 11,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "e5c1aedab05b22b1f90fd11338b9d28410280123d859bce8e91b1bf3d7396d4c",
+      "hypothesis": "村里随处可见装黄小广告。",
+      "reference": "村里随处可见装潢小广告"
+    },
+    {
+      "id": "aishell-BAC009S0770W0311",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 5.76,
+      "wallSec": 0.75,
+      "rtfx": 7.684,
+      "cer": 0.0,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 13,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "c62181d05664b5cee2e72ba6945e010543ba146588bf5c928446d46f180106d4",
+      "hypothesis": "就更加愿意长期持有他们的股票。",
+      "reference": "就更加愿意长期持有他们的股票"
+    },
+    {
+      "id": "aishell-BAC009S0770W0305",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 7.335,
+      "wallSec": 0.787,
+      "rtfx": 9.318,
+      "cer": 0.0,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 16,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "c185af939e53473992736fcb905c4cca059ab9165867d5e39010f46d4d6a5750",
+      "hypothesis": "这是浪潮借助政策东风来做的营销手段。",
+      "reference": "这是浪潮借助政策东风来做的营销手段"
+    },
+    {
+      "id": "aishell-BAC009S0770W0463",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 7.57,
+      "wallSec": 0.736,
+      "rtfx": 10.289,
+      "cer": 0.15,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 18,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "2b628405dc377edd0394fe62fc7b21edb0ea61d45ac44914d40fb456fb7b9bf1",
+      "hypothesis": "去年12月4日,在村民多次上访无果的情况下。",
+      "reference": "去年一二月四日在村民多次上访无果的情况下"
+    },
+    {
+      "id": "aishell-BAC009S0770W0304",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 7.033,
+      "wallSec": 0.724,
+      "rtfx": 9.713,
+      "cer": 0.0,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 16,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "d43cf5111fd6bac703ff6608accfb8abd0aaa8c1f4a3fabafaa64d0f844ad2cf",
+      "hypothesis": "加速推进中国服务器市场份额的第一目标。",
+      "reference": "加速推进中国服务器市场份额的第一目标"
+    },
+    {
+      "id": "aishell-BAC009S0770W0462",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 8.708,
+      "wallSec": 0.803,
+      "rtfx": 10.838,
+      "cer": 0.1,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 20,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "223e8a90130fb52fd94203abfdfd3f4a23d1504f3824df48f41b1470ff21da82",
+      "hypothesis": "村民不满,地桃说法,要求楼盘开发商,停工被居留。",
+      "reference": "村民不满地讨说法要求楼盘开发商停工被拘留"
+    },
+    {
+      "id": "aishell-BAC009S0770W0476",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 11.181,
+      "wallSec": 0.858,
+      "rtfx": 13.03,
+      "cer": 0.2857,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 21,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "88de6fab7604f51bc5cb49fada83392ace560b77ec75bc90678d7d7f1adfca92",
+      "hypothesis": "村民卫多拿补尝在拆鲜前突击装修全用裂制剑材。",
+      "reference": "村民为多拿补偿在拆迁前突击装修全用劣质建材"
+    },
+    {
+      "id": "aishell-BAC009S0770W0310",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 3.62,
+      "wallSec": 0.674,
+      "rtfx": 5.368,
+      "cer": 0.0,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 9,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "14290d7639111929f4d5f0480c15dabb37b2420385dfc840539a774797026fe4",
+      "hypothesis": "而选择国产的服务器。",
+      "reference": "而选择国产的服务器"
+    },
+    {
+      "id": "aishell-BAC009S0770W0338",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 7.0,
+      "wallSec": 0.732,
+      "rtfx": 9.565,
+      "cer": 0.1053,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 17,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "1570a391623cf232a2c66bb202d9685c10bdcc5f439ff1415a27fa6c31d56b65",
+      "hypothesis": "对于我们而言,现在已经成为了一种习惯于本能。",
+      "reference": "对于我而言现在已经成为了一种习惯与本能"
+    },
+    {
+      "id": "aishell-BAC009S0770W0489",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 5.124,
+      "wallSec": 9.077,
+      "rtfx": 0.565,
+      "cer": 0.1818,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 11,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "c57588f3fc0496acb5fd996cfa82d994667e3f3f951f2d0a328bfbb5c63e7048",
+      "hypothesis": "每天烧香敬拜半世处主任。",
+      "reference": "每天烧香敬拜办事处主任"
+    },
+    {
+      "id": "aishell-BAC009S0770W0270",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 6.908,
+      "wallSec": 0.742,
+      "rtfx": 9.313,
+      "cer": 0.1111,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 16,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "090929280b17f1325e6bebd0ac61cfbe7c5539f7a7289f2c3664acef4ef1dc2f",
+      "hypothesis": "这家社交网络巨头对待员工也是相当看看。",
+      "reference": "这家社交网络巨头对待员工也是相当慷慨"
+    },
+    {
+      "id": "aishell-BAC009S0770W0264",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 7.725,
+      "wallSec": 0.735,
+      "rtfx": 10.514,
+      "cer": 0.1667,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 11,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "856e07f2dde4050aed6d95a7046bb1e1ef714070853c102714cde66fb492afa7",
+      "hypothesis": "而且在整个绑单也位居手位。",
+      "reference": "而且在整个榜单也位居首位"
+    },
+    {
+      "id": "aishell-BAC009S0770W0258",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 8.012,
+      "wallSec": 0.747,
+      "rtfx": 10.722,
+      "cer": 0.3684,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 16,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 1,
+        "missed": [
+          "二零一五"
+        ],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "6b2007b2235aa8f6cd4ad75c9117ac65fd6ff7353e6f483540577ec838769d12",
+      "hypothesis": "2015年最市移公职的公司仍在科技领域。",
+      "reference": "二零一五年最适宜供职的公司仍在科技领域"
+    },
+    {
+      "id": "aishell-BAC009S0770W0299",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 4.731,
+      "wallSec": 1.192,
+      "rtfx": 3.969,
+      "cer": 0.1111,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 9,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 2,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "dd8c31384f6a8538f7f49b0f525d063689ef42e1b011e90a84b8d471295e2966",
+      "hypothesis": "排名从第九 生至第七",
+      "reference": "排名从第九升至第七"
+    },
+    {
+      "id": "aishell-BAC009S0770W0272",
+      "split": "human-test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 8.011,
+      "wallSec": 0.749,
+      "rtfx": 10.698,
+      "cer": 0.0526,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 18,
+      "referenceSource": "dataset-human-transcript",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "39deca8cdb4a87f6ad3b88805dc469e85f492e29ca5724914b8352fa1f9b240e",
+      "hypothesis": "之前刚刚提出为女性员工提供冷冻软子费用。",
+      "reference": "之前刚刚提出为女性员工提供冷冻卵子费用"
+    }
+  ],
+  "aggregate": {
+    "meanCer": 0.197525,
+    "cerSamples": 20,
+    "meanWer": null,
+    "werSamples": 0,
+    "medianTimingDelta": null,
+    "timingCues": 0,
+    "keyTermsTotal": 5,
+    "keyTermsMissed": 3,
+    "keyTermsSpurious": 0,
+    "hallucinations": 0
+  }
+}
