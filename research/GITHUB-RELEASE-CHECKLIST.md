@@ -1,7 +1,8 @@
 # M3 GitHub 发布检查清单（2026-12-21）
 
 > 用户决定：**M3 发布先放到我们的 GitHub 仓库；后续可公开并放入 DSH 插件市场。版本随 DSH 更新而更新。**
-> 当前状态（2026-12-21 实测）：本地仓库 `master` 提交历史完整（本轮改动提交后 `git log -1` 即最新）；**未配置 git remote**（`git remote -v` 为空）；本机未安装 `gh` CLI；环境无 `GITHUB_TOKEN`/`GH_TOKEN`。因此**不能自动 push**，需要你提供 GitHub 仓库 URL 并确保本机有推送凭据（Git Credential Manager / SSH key / 你在终端完成登录）。
+> 当前状态（2026-12-21 实测）：用户已创建仓库并给出 URL `https://github.com/bigbaisha-lan/dsh-sci-bundle.git`；已配置 `origin` 并成功执行 `git push -u origin master`（远程 `refs/heads/master`，remote HEAD 指向 `refs/heads/master`，本地 `master` 跟踪 `origin/master`）。本机未安装 `gh` CLI、环境无 `GITHUB_TOKEN`/`GH_TOKEN`，但本次使用本机既有 git 凭据推送成功。
+> **重要**：GitHub API 实测仓库 `private: false`、`visibility: "public"`——**当前已是公开仓库**（不是 Private）；如果原本打算先私下发布，请到仓库 Settings 改为 Private。首轮 CI（run 50751603529 / commit 17d5461）失败：Windows runner 的 `autocrlf` 把 SKILL.md 转成 CRLF，导致 `check:skills` 报 `skills.gen.js is out of date`。已在 `build-skills.mjs`/`check-skills.mjs` 做 CRLF→LF 归一化、新增 `.gitattributes`、升级 Actions 并加回归步骤；修复推送后的 CI 结果需看 GitHub Actions 页面。
 
 ## 1. 发布前已做准备
 
@@ -24,18 +25,13 @@ npm run check                               # 58 tests → 以后以当次为准
 - 确认没有把 `research/eval/corpus/`（PDF 本地约 48MB）、`kb/`、`_keys.local.env`、`_edge_profile/` 加入暂存区。
 - `research/eval/annotations` 里是助手草稿标注（无用户隐私），可以入库；如你不希望公开研究语料元数据，可在公开前调整。
 
-## 3. 推送到 GitHub（需你提供/登录）
+## 3. 已完成的推送与待确认项
 
-1. 在 GitHub 创建空仓库（先 **Private** 更稳；不要勾选自动生成 README/LICENSE，避免首次推送冲突）。
-2. 把仓库 URL 告诉我；或你在终端自行执行：
-   ```powershell
-   cd C:\Users\Administrator\Desktop\插件开发
-   git remote add origin https://github.com/<your-account>/<repo>.git
-   git push -u origin master
-   ```
-   首次推送会要求 GitHub 登录/凭据（由你完成；不要发我令牌/密码）。
-3. 推送后确认 CI（`.github/workflows/ci.yml`）在 Actions 上通过；若失败，把日志或报错发我。
-4. 私下仓库可先邀请协作者 review；README、CHANGELOG、research/ 文档可作为发布依据。
+1. [x] 用户创建仓库 `https://github.com/bigbaisha-lan/dsh-sci-bundle.git`；已配置 `origin`。
+2. [x] `git push -u origin master` 成功：`* [new branch] master -> master`，`branch 'master' set up to track 'origin/master'`；`git ls-remote --symref origin HEAD` 显示 remote HEAD → `refs/heads/master`。
+3. [x] 推送前检查：`git ls-files` 无密钥/kb/desk/PDF/评测语料；工作区 clean。
+4. [ ] 确认修复后的 CI（`.github/workflows/ci.yml`）结果；首轮失败已定位为行尾问题并在修复提交中处理（修复后推送的 run 状态见 Actions）。
+5. [ ] 如仓库仍是 Private，可先邀请协作者 review；README、CHANGELOG、research/ 文档可作为发布依据。
 
 ## 4. 后续公开 + DSH 插件市场（尚未执行）
 
@@ -46,12 +42,12 @@ npm run check                               # 58 tests → 以后以当次为准
 - [ ] 按 DSH 插件市场要求补充发布元数据/描述/截图（如需要）
 - [ ] 发布后跑一次公开仓库 CI + 干净 profile 安装冒烟
 
-## 5. 当前阻塞
+## 5. 当前阻塞 / 待确认
 
-- **没有 GitHub 仓库 URL 与推送凭据**：无法执行 `git remote add` / `git push`。在得到 URL 之前，本仓库只能停在本地 `master`。
+- **不再是阻塞**：远端推送已完成。剩余待确认的是 GitHub Actions CI 结果、仓库可见性（Private/Public）、公开后 DSH 市场发布（见 §4）。
 
 ## 6. 本轮已完成的替代验证
 
-- 本地 `master` 工作区 clean，提交历史完整（可随时推送）。
-- 根 README/CHANGELOG/CI/Release 清单已准备；发布包检查通过（50 files / 380.7 KiB；schema 13/9,944）。
-- 推送后会使用户仓库可见性发生变化，按权限规则需要用户确认；本轮没有创建任何 GitHub 仓库或修改可见性。
+- 本地 `master` 工作区 clean，已推送至 `origin/master`（最新提交以 `git log -1` 为准）。
+- 根 README/CHANGELOG/CI/Release 清单已准备；发布包检查通过（50 files / 388.3 KiB；schema 13/9,944）。
+- 本轮没有创建 GitHub 仓库、没有修改仓库可见性、没有创建 tag/Release。

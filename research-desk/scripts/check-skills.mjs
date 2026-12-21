@@ -8,7 +8,8 @@ const genFile = path.join(root, 'src', 'host', 'skills.gen.js');
 const skillsDir = path.join(root, 'skills');
 
 function parse(file) {
-  const text = fs.readFileSync(file, 'utf8');
+  // Normalize CRLF so checks are identical on Windows (autocrlf) and POSIX.
+  const text = fs.readFileSync(file, 'utf8').replace(/\r\n?/gu, '\n');
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/u.exec(text);
   if (m === null) throw new Error(`missing frontmatter: ${file}`);
   const meta = {};
@@ -23,7 +24,7 @@ function parse(file) {
 }
 
 const entries = {};
-for (const dir of fs.readdirSync(skillsDir, { withFileTypes: true })) {
+for (const dir of fs.readdirSync(skillsDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
   if (!dir.isDirectory()) continue;
   const skill = parse(path.join(skillsDir, dir.name, 'SKILL.md'));
   entries[skill.name] = { description: skill.description, content: skill.content };

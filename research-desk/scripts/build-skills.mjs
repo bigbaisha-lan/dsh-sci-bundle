@@ -9,6 +9,9 @@ const skillsDir = path.join(root, 'skills');
 const outFile = path.join(root, 'src', 'host', 'skills.gen.js');
 
 function parseFrontmatter(text, file) {
+  // Normalize CRLF so a Windows autocrlf checkout produces the same generated
+  // module as Linux/macOS checkouts and the local LF working tree.
+  text = text.replace(/\r\n?/gu, '\n');
   const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/u.exec(text);
   if (m === null) throw new Error(`missing frontmatter: ${file}`);
   const meta = {};
@@ -33,7 +36,7 @@ function parseFrontmatter(text, file) {
 }
 
 const entries = {};
-for (const dir of fs.readdirSync(skillsDir, { withFileTypes: true })) {
+for (const dir of fs.readdirSync(skillsDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
   if (!dir.isDirectory()) continue;
   const file = path.join(skillsDir, dir.name, 'SKILL.md');
   if (!fs.existsSync(file)) throw new Error(`missing SKILL.md in ${dir.name}`);

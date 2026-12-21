@@ -17,14 +17,16 @@
 - `rd_capability` 只读显示宿主 ASR provider 事实（`sensevoice-local`、`deepseek-asr`）；ASR 仍未接线。
 - 根目录 README、GitHub Actions CI、发布检查清单、ASR 方案评估 ADR（未实现 ASR）。
 - 评测驱动修复：中文枚举规则补 改进/优化/完善/验证/评估/比较/分析；PDF 角色分类扩充 methods/results/related-work/back-matter 规则。
+- CI 修复：`build-skills.mjs` / `check-skills.mjs` 先归一化 CRLF→LF；新增 `.gitattributes` 强制文本 LF；GitHub Actions 升级到 checkout@v5 / setup-node@v5 并增加 CRLF 回归步骤（首轮 CI 在 Windows runner 因 autocrlf 报 `skills.gen.js is out of date`）。
 
 ### Verification
 
-- 58 offline tests pass / 0 fail；check-package 50 files / 387.9 KiB；schema 13 tools / 9,944 chars。
+- 58 offline tests pass / 0 fail；check-package 50 files / 388.3 KiB；schema 13 tools / 9,944 chars。
 - Zotero 10.0.11 本地 API 与 DB 副本：3 条书目 / 1 集合 / 逐字段一致 / 1 条批注归一化一致。
 - 2026-12-21 live：plugin hot reload applied；`rd_capability`、`rd_library_find`（含批注）成功；Zotero API vs DB 副本 1 条批注归一化一致。
 - 2026-12-21 real loopback HTTP：429→200（attempts=2）、503→200（attempts=2）、daily-budget 429 不重试（attempts=1）。
 - 2026-12-21 匿名 GitHub：`rd_retrieve` 读取 `m-bain/whisperX` 成功；真实 token 认证因无凭据未执行（见 `research/VERIFICATION-ROUND2-2026-12-21.md`）。
+- 2026-12-21 GitHub：`git push -u origin master` 成功（`bigbaisha-lan/dsh-sci-bundle`，remote HEAD → master）；GitHub API 实测仓库当前为 **Public**；首轮 CI 失败原因已定位并修复（Windows autocrlf 行尾导致生成技能模块不一致），修复后 CI 结果见 Actions。
 
 ### Pending
 

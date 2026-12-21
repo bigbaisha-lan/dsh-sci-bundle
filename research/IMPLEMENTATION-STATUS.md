@@ -17,7 +17,7 @@
 | `rd_writing` dissect/check/review/prepare | 3 篇真实 PDF TOC 验证；`prepare` 无人签主张时拒绝 |
 | Zotero 只读（`rd_library_find(source=zotero)`） | 已接；本地 API 优先 + **DB 副本只读降级**；2026-12-21 Zotero 运行态实测：API 与 DB 副本均为 3 条顶层书目/1 集合，逐字段一致；查询对齐 `qmode=everything`、日期/标签顺序已修；批注未接入 |
 | 文档单一源（skills/*.md 生成 + drift 检查） | `check-skills.mjs` 通过 |
-| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：50 文件 / 387.9 KiB（2026-12-21，含 M1.1–M1.5、Zotero 对照/批注与 M2 评测驱动的 lint/PDF 修复） |
+| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：50 文件 / 388.3 KiB（2026-12-21，含 M1.1–M1.5、Zotero 对照/批注与 M2 评测驱动的 lint/PDF 修复、CI 行尾归一化脚本） |
 | 离线测试 | 58 通过 / 0 失败（`node --test test/*.test.mjs`，2026-12-21：host contract 4 + Zotero DB/API 4 + 搜索重试 5 + GitHub token 1 + 写锁 3 + 引用核验 7 + lint/PDF 5 + 既有流程/契约） |
 | Git 提交 | 6 个提交（7280aef、2394c98、b508ae2、b9c1d6e、d248da9 等） |
 
@@ -166,9 +166,9 @@ node --test test/*.test.mjs
 
 - **Zotero 批注接入（用户批准"zotero 可以接入"）**：`src/adapters/zotero.js`（本地 API）与 `src/adapters/zotero-db.js`（DB 副本）均读取批注并经 attachment→顶层书目解析，条目带 `annotations[]`，返回 `annotationsTotal`；`rd_library_find(source='zotero')` render 显示"批注 N 条（只读）"摘要；`README.md` 已更新。live 对照：API 与 DB 副本均 3 条/1 集合/1 条 highlight；归一化 annotation 完全一致；live `rd_library_find` 命中 1 条并显示批注 1 条。测试仍 58 通过（zotero 测试断言扩展）。
 - **ASR 目标优先复评**：新增 `ADR-2026-12-21-ASR-GOAL-FIRST.md`：ASR 只是无字幕/转录时的可选文本来源，不能替代 `proves` 画面证据；优先级应为平台字幕 → 用户 CDP 登录态/章节 → 用户提供转写 →（必要时）ASR；若只要段级时间且要本地零安装，宿主 `sensevoice-local` 是候选；若需逐词/秒级时间戳，WhisperX（word-level alignment）/faster-whisper 更贴合但需重依赖，不能塞进默认；云 `deepseek-asr` 不默认。**ASR 仍未实现、未调用、未下载模型**。
-- **M3 GitHub 准备**：用户决定先放我们的 GitHub 仓库，后续可公开并放 DSH 市场；版本随 DSH 更新（当前保持 2.0.0）。新增根 `README.md`、`CHANGELOG.md`、`.github/workflows/ci.yml`、`research/GITHUB-RELEASE-CHECKLIST.md`。实测本地仓库无 remote、无 gh CLI、无 GITHUB_TOKEN/GH_TOKEN → **无法自动 push**；需用户提供仓库 URL/凭据。未创建仓库、未修改可见性。
+- **M3 GitHub 发布**：用户给出仓库 `https://github.com/bigbaisha-lan/dsh-sci-bundle.git` 后，已配置 `origin` 并成功 `git push -u origin master`（remote HEAD → `refs/heads/master`，本地 master 跟踪 origin/master）。新增根 `README.md`、`CHANGELOG.md`、`.github/workflows/ci.yml`、`research/GITHUB-RELEASE-CHECKLIST.md`、`.gitattributes`。GitHub API 实测仓库当前 **Public**（`private:false`）；未修改可见性。首轮 CI 因 Windows runner autocrlf 将 SKILL.md 转为 CRLF、导致 `check-skills` 不一致而失败；已用 CRLF→LF 归一化 + `.gitattributes` + Actions v5 + CRLF 回归步骤修复（待修复提交推送后确认 CI）。版本保持 2.0.0（随 DSH 更新）。
 - **验证执行**：真实 loopback HTTP 429→200 / 503→200 / daily_budget 不重试（通过）；匿名 `rd_retrieve('https://github.com/m-bain/whisperX')` 成功（status ok，official-api）；真实 token 认证因无凭据未执行；CDP 登录页未执行（9222 无监听、未配置）；`/sign` `/rule` 真实 GUI 命令需人工输入（离线 handler 测试通过；本轮 Computer Use 授权超时无法查看窗口）；详细步骤见验证文档。
-- **工具结果**：测试 **58 通过 / 0 失败**；`check-package` **50 文件 / 387.9 KiB**；schema **13 工具 / 9,944 字符**；TEMP 无 `rd-*`。
+- **工具结果**：测试 **58 通过 / 0 失败**；`check-package` **50 文件 / 388.3 KiB**；schema **13 工具 / 9,944 字符**；TEMP 无 `rd-*`。
 
 ## 下一步建议（2026-12-21）
 
