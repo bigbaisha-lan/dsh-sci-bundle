@@ -1,10 +1,10 @@
 {
-  "name": "research-desk-bundle",
+  "name": "argument-ledger-bundle",
   "version": "2.0.0",
-  "description": "Research Desk: an evidence ledger for argument-driven writing. Every claim is pinned to a passage or timestamp, every gap is argued in three legs, and only a human may sign off. Ships a small fixed tool surface for ledgering, literature search, retrieval, video argument cards, and writing checks.",
+  "description": "Argument Ledger: an evidence ledger for argument-driven writing. Every claim is pinned to a passage or timestamp, every gap is argued in three legs, and only a human may sign off. Ships a small fixed tool surface for ledgering, literature search, retrieval, video argument cards, and writing checks.",
   "type": "module",
   "license": "MIT",
-  "author": "Research Desk contributors",
+  "author": "Argument Ledger contributors",
   "exports": {
     ".": "./src/host/index.js",
     "./client": "./src/client/index.js",

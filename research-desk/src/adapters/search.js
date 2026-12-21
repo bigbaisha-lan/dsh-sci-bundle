@@ -1,5 +1,5 @@
 /**
- * Research Desk · L1 search adapters (four core sources)
+ * Argument Ledger · L1 search adapters (four core sources)
  * ============================================================================
  * Thin adapters that normalise OpenAlex, Crossref, arXiv and Europe PMC into
  * one SearchHit shape. Each adapter returns `{ status, reason?, hits, partial,

@@ -1,5 +1,5 @@
 /**
- * Research Desk · Host half
+ * Argument Ledger · Host half
  * ============================================================================
  * Registers the tool surface (fixed count, v0 = 7; grows by milestone to 13),
  * the user-only /sign and /rule commands, and bundled skills.
@@ -8,7 +8,7 @@
  * workingDirectory, web, agents) is reached through optional `ctx.get()` so
  * the plugin still loads in a minimal profile.
  *
- * @module research-desk-bundle
+ * @module argument-ledger-bundle
  */
 
 import path from 'node:path';

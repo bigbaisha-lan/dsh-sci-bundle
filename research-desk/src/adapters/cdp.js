@@ -1,5 +1,5 @@
 /**
- * Research Desk · opt-in user-session retrieval over Chrome DevTools Protocol
+ * Argument Ledger · opt-in user-session retrieval over Chrome DevTools Protocol
  * ============================================================================
  * Reads the VISIBLE TEXT of a page the user has opened in their own browser.
  * It never reads cookies, passwords, form values or storage, never bypasses a

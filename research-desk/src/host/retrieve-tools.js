@@ -1,5 +1,5 @@
 /**
- * Research Desk · Host tool for general-purpose retrieval (v2).
+ * Argument Ledger · Host tool for general-purpose retrieval (v2).
  * ============================================================================
  * `rd_retrieve` retrieves one URL through the thin public adapters, or reports
  * honestly that a platform needs a user session. It reuses host discovery

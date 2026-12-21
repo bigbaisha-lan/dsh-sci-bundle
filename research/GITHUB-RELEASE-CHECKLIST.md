@@ -36,7 +36,7 @@ npm run check                               # 58 tests → 以后以当次为准
 
 ## 4. 后续公开 + DSH 插件市场（尚未执行）
 
-- [ ] 决定公开时机与包名（`research-desk-bundle` 还是改回 `@research-desk/bundle`；用户尚未最终决定）
+- [x] 包名已决定并更新为 `argument-ledger-bundle`（2026-12-21 用户选择，展示名 Argument Ledger / 论证台）
 - [ ] 复核 `THIRD_PARTY_NOTICES.md`、MIT LICENSE、第三方来源与评测语料许可证
 - [ ] 把仓库从 Private 改为 Public（需你在 GitHub 页面确认；这是一次公开可见性变更）
 - [ ] 在仓库创建一个版本 tag / GitHub Release（版本随 DSH 更新；当前仍是 2.0.0，不擅自升 2.1.0）

@@ -1,5 +1,5 @@
 /**
- * Research Desk · Zotero read-only adapter (v4)
+ * Argument Ledger · Zotero read-only adapter (v4)
  * ============================================================================
  * Prefers the Zotero local HTTP API (default http://127.0.0.1:23119). If it is
  * unreachable or refuses access, falls back to a temporary read-only copy of

@@ -1,5 +1,5 @@
 /**
- * Research Desk · retrieval adapters (L1, thin, zero-dependency)
+ * Argument Ledger · retrieval adapters (L1, thin, zero-dependency)
  * ============================================================================
  * One normalized item shape for every platform:
  *   RetrievedItem { platform, kind, url, canonicalUrl?, title, author?,

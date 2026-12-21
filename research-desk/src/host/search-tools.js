@@ -1,5 +1,5 @@
 /**
- * Research Desk · Host tools for literature search, snowballing and reviews (v1)
+ * Argument Ledger · Host tools for literature search, snowballing and reviews (v1)
  * ============================================================================
  * Tool surface:
  *   rd_search    (op=search|import|journal|journal_derive|fulltext|verify)

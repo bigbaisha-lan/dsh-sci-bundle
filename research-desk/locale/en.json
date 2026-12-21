@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Research Desk",
+    "title": "Argument Ledger",
     "description": "An evidence ledger for argument-driven writing. Every claim is pinned to a passage or timestamp, every gap is argued in three legs, and only a human can sign off. Includes ledger record and status tools, literature search and review logging, general-purpose retrieval, video argument cards, and writing checks. The ledger is plain JSON under kb/ in the session directory; only a human can confirm claims or rule on gaps.",
     "detail": "docs/DETAIL.md"
   }

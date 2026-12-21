@@ -1,5 +1,5 @@
 /**
- * Research Desk · Host tools for video argument cards and writing checks (v3).
+ * Argument Ledger · Host tools for video argument cards and writing checks (v3).
  * ============================================================================
  *   rd_video   (op=probe|pack)      video metadata/subtitles -> argument card
  *   rd_writing (op=dissect|prepare|review|check)
@@ -35,6 +35,16 @@ function workdirFor(ctx, agent) {
     if (typeof wd?.defaultDirectory === 'string') return wd.defaultDirectory;
   } catch { /* ignore */ }
   return process.cwd();
+}
+
+/** Pure decision: which ASR route (if any) is allowed for this rd_video op.
+ * Exported for tests; keeps probe cheap even when asr=host is configured. */
+export function asrRouteFor({ op, hasSubtitles, asrMode }) {
+  if (hasSubtitles) return 'none'; // subtitles win; never transcribe needlessly
+  if (op !== 'pack') return 'none'; // probe never downloads/transcribes
+  if (asrMode === 'host') return 'host';
+  if (asrMode === 'endpoint') return 'endpoint';
+  return 'none';
 }
 
 export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
@@ -91,7 +101,10 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
         let segments = subtitleSegments;
         let transcriptSource = subtitleSegments.length > 0 ? 'ytdlp' : 'none';
         let asrInfo = { requested: cfg.asr ?? 'off', attempted: false, used: false };
-        if (subtitleSegments.length === 0 && cfg.asr === 'host') {
+        // ASR downloads audio + transcribes; only op=pack is allowed to do that
+        // work. A probe stays a cheap metadata/subtitle/coverage check.
+        const asrRoute = asrRouteFor({ op: args.op, hasSubtitles: subtitleSegments.length > 0, asrMode: cfg.asr });
+        if (asrRoute === 'host') {
           const r = await transcribeWithHostAsr({
             speech: ctx.get?.('speechToText'),
             url,
@@ -104,8 +117,11 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
             segments = asrSegments;
             transcriptSource = 'host-asr';
           }
-        } else if (subtitleSegments.length === 0 && cfg.asr === 'endpoint') {
+        } else if (asrRoute === 'endpoint') {
           asrInfo = { requested: 'endpoint', attempted: false, used: false, status: STATUS.UNSUPPORTED, reason: 'endpoint-not-implemented' };
+        }
+        if (args.op === 'probe' && cfg.asr === 'host' && subtitleSegments.length === 0) {
+          asrInfo = { requested: 'host', attempted: false, used: false, status: STATUS.UNSUPPORTED, reason: 'asr-only-on-pack' };
         }
         if (args.op === 'probe') {
           const platform = /youtu/u.test(url) ? 'youtube' : /bilibili|b23\.tv/u.test(url) ? 'bilibili' : 'other';

@@ -34,7 +34,7 @@ Start-Process $edge -ArgumentList @(
 - 若要真正启用：在 profile 的 `cordis.patch.yml` 里把 `research-desk` 行的 config 改为例如：
   ```yaml
   - id: research-desk
-    name: 'research-desk-bundle'
+    name: 'argument-ledger-bundle'
     config:
       kbDir: ''
       registerSkills: true

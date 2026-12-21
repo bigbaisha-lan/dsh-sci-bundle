@@ -1,5 +1,5 @@
 /**
- * Research Desk · PDF structure adapter (TOC first, font-size fallback)
+ * Argument Ledger · PDF structure adapter (TOC first, font-size fallback)
  * ============================================================================
  * Uses the system Python + PyMuPDF when present. No npm dependency; when
  * PyMuPDF is missing the caller gets `unsupported(missing:['pymupdf'])`.

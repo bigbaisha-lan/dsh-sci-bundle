@@ -1,8 +1,8 @@
-# Research Desk bundle patch.
+# Argument Ledger bundle patch.
 # One insert row: register the plugin in the Loader roster.
 - insert:
     - id: research-desk
-      name: 'research-desk-bundle'
+      name: 'argument-ledger-bundle'
       config:
         # Evidence ledger directory. Empty = <session working directory>/kb.
         # Use an absolute path outside the plugin package to centralize.

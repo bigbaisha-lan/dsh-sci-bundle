@@ -1,5 +1,5 @@
 /**
- * Research Desk · L1 core · ledger store
+ * Argument Ledger · L1 core · ledger store
  * ============================================================================
  * The ONLY module allowed to write kb/. Every tool and command goes through it.
  *
@@ -143,7 +143,7 @@ async function ensureLayout(kbRoot) {
     await writeJsonAtomic(metaPath, {
       schemaVersion: SCHEMA_VERSION,
       createdAt: new Date().toISOString(),
-      about: 'Research Desk ledger: every claim here is traceable to a passage, and every passage to a source. Only a human signs claims or rules on gaps.',
+      about: 'Argument Ledger ledger: every claim here is traceable to a passage, and every passage to a source. Only a human signs claims or rules on gaps.',
     });
   }
 }

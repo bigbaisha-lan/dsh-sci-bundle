@@ -1,4 +1,4 @@
-Research Desk v2 is original code written for this project.
+Argument Ledger v2 is original code written for this project.
 
 Runtime dependencies: none (uses Node.js built-ins and optional system binaries
 that are not redistributed: Python/PyMuPDF, ffmpeg, yt-dlp).

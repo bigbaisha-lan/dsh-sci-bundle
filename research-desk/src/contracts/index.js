@@ -1,5 +1,5 @@
 /**
- * Research Desk · L0 contracts
+ * Argument Ledger · L0 contracts
  * ============================================================================
  * The most durable asset of this project: how the world can be described.
  * Pure data and pure functions, zero dependencies; imported by Host and tests.

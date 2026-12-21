@@ -1,5 +1,5 @@
 /**
- * Research Desk · capability probes (no network, no mutation)
+ * Argument Ledger · capability probes (no network, no mutation)
  * ============================================================================
  * Each probe answers "is this available on this machine right now" without
  * calling the network or installing anything. Statuses use the unified

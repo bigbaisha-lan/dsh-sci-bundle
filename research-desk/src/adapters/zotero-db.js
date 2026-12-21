@@ -1,5 +1,5 @@
 /**
- * Research Desk · Zotero DB-copy fallback (read-only)
+ * Argument Ledger · Zotero DB-copy fallback (read-only)
  * ============================================================================
  * The local Zotero HTTP API is preferred. When it is unreachable, this adapter
  * reads a *temporary copy* of the user's zotero.sqlite (plus -wal/-shm when

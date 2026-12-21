@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { inspectHostSpeech, transcribeChunks, transcribeWithHostAsr } from '../src/adapters/asr.js';
 import { buildArgumentCards } from '../src/adapters/media.js';
+import { asrRouteFor } from '../src/host/media-writing-tools.js';
 
 test('host ASR selects only a local provider and reports readiness', () => {
   const speech = {
@@ -96,4 +97,13 @@ test('buildArgumentCards marks host-asr transcript as machine/segment-boundary, 
   assert.ok(card.flags.includes('asr-machine-transcript'));
   assert.ok(card.flags.includes('asr-segment-timestamps'));
   assert.ok(!card.flags.includes('caption-partial'));
+});
+
+test('asrRouteFor: probe never transcribes; subtitles win; only pack+host is eligible', () => {
+  assert.equal(asrRouteFor({ op: 'probe', hasSubtitles: false, asrMode: 'host' }), 'none');
+  assert.equal(asrRouteFor({ op: 'probe', hasSubtitles: false, asrMode: 'endpoint' }), 'none');
+  assert.equal(asrRouteFor({ op: 'pack', hasSubtitles: true, asrMode: 'host' }), 'none');
+  assert.equal(asrRouteFor({ op: 'pack', hasSubtitles: false, asrMode: 'off' }), 'none');
+  assert.equal(asrRouteFor({ op: 'pack', hasSubtitles: false, asrMode: 'host' }), 'host');
+  assert.equal(asrRouteFor({ op: 'pack', hasSubtitles: false, asrMode: 'endpoint' }), 'endpoint');
 });

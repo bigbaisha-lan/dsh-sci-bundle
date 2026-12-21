@@ -1,5 +1,5 @@
 /**
- * Research Desk · PRISMA review records
+ * Argument Ledger · PRISMA review records
  * ============================================================================
  * The review flow stores everything under `.desk/reviews/<slug>/`:
  *   review.json        - identity + stage metadata

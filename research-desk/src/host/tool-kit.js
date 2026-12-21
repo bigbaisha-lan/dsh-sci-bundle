@@ -1,5 +1,5 @@
 /**
- * Research Desk · Host tool kit helpers
+ * Argument Ledger · Host tool kit helpers
  * Small shared helpers so each tool module registers the same way and the
  * returned value renders as plain, readable text plus structured output.
  *

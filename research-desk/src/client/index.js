@@ -1,5 +1,5 @@
 /**
- * Research Desk · Web client
+ * Argument Ledger · Web client
  * ============================================================================
  * One keyed toolview for `rd_status` under `tool.call.toolview`. The result
  * node carries `block.meta.rd_status` (written by the tool's presentationMeta),
@@ -7,11 +7,11 @@
  * rendered text; if neither parses it shows the original text. It never hides
  * content and never reads other plugins' DOM or internal modules.
  *
- * @module research-desk-bundle/client
+ * @module argument-ledger-bundle/client
  */
 
 window.__ModuleLoader__.load({
-  id: 'research-desk-bundle',
+  id: 'argument-ledger-bundle',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
 
     const DICT = {
       en: {
-        'view.title': 'Research Desk · ledger status',
+        'view.title': 'Argument Ledger · ledger status',
         'view.caption': 'evidence and argument state',
         'tile.sources': 'Sources',
         'tile.passages': 'Passages',
@@ -49,7 +49,7 @@ window.__ModuleLoader__.load({
         'fallback.empty': '(status result has no readable content)',
       },
       zh: {
-        'view.title': '研究台 · 台账体检',
+        'view.title': '论证台 · 台账体检',
         'view.caption': '证据与论证状态',
         'tile.sources': '来源',
         'tile.passages': '段落',

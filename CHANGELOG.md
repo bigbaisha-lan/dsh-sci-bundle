@@ -2,6 +2,8 @@
 
 版本策略：**插件版本随 DSH 更新而更新**（用户 2026-12-21 决定）；当前插件版本保持 `2.0.0`，尚未独立发布 `2.1.0`。
 
+> **2026-12-21 更名**：包名 `research-desk-bundle` → **`argument-ledger-bundle`**（用户选择，展示名 Argument Ledger / 论证台；工具前缀 `rd_*` 与 locale 命名空间 `research-desk` 不变）。首个 tag/release `v2.0.0` 使用新名。
+
 ## [Unreleased] — 2026-12-21
 
 ### Added
@@ -19,10 +21,12 @@
 - 评测驱动修复：中文枚举规则补 改进/优化/完善/验证/评估/比较/分析；PDF 角色分类扩充 methods/results/related-work/back-matter 规则。
 - CI 修复：`build-skills.mjs` / `check-skills.mjs` 先归一化 CRLF→LF；新增 `.gitattributes` 强制文本 LF；GitHub Actions 升级到 checkout@v5 / setup-node@v5 并增加 CRLF 回归步骤（首轮 CI 在 Windows runner 因 autocrlf 报 `skills.gen.js is out of date`）。
 - `rd_video` 可选宿主本地 ASR 回退（`asr=host`，默认 off）：仅无字幕且 host-local provider ready 时，yt-dlp 下载音频→ffmpeg 转 16k mono PCM16 并按 45s 分块→逐块调用宿主 `speechToText`；输出机器转写标记与真实块边界时间（段级，非逐词），不接云、不自动 prepare/下载模型；失败块显式记录；`asr=endpoint` 仍未实现。新增 `test/asr.test.mjs` 4 项（详见 `research/ASR-HOST-FALLBACK-IMPLEMENTATION-2026-12-21.md`）。
+- 自查修复：`rd_video(op=probe)` 在 `asr=host` 时误触发音频下载/转写；新增 `asrRouteFor()` 仅允许 `op=pack` 走 ASR，新增回归测试（ASR 测试现 5 项）。
+- **包名更名**：package.json / cordis.patch.yml / client module id / locale 展示名 / 全代码注释 / 技能 / 当前状态文档同步改为 `argument-ledger-bundle`；`skills.gen.js` 已重建。
 
 ### Verification
 
-- 62 offline tests pass / 0 fail；check-package 52 files / 408.6 KiB；schema 13 tools / 9,947 chars（headroom 53）。
+- 63 offline tests pass / 0 fail；check-package 52 files / 410.3 KiB；schema 13 tools / 9,947 chars（headroom 53）；更名后热重载 `rd_capability` 成功。
 - Zotero 10.0.11 本地 API 与 DB 副本：3 条书目 / 1 集合 / 逐字段一致 / 1 条批注归一化一致。
 - 2026-12-21 live：plugin hot reload applied；`rd_capability`、`rd_library_find`（含批注）成功；Zotero API vs DB 副本 1 条批注归一化一致。
 - 2026-12-21 real loopback HTTP：429→200（attempts=2）、503→200（attempts=2）、daily-budget 429 不重试（attempts=1）。
@@ -33,6 +37,7 @@
 
 ### Pending
 
-- 发布：已推送 `origin/master`（Public）；后续待用户确认是否创建 tag/Release 及放入 DSH 插件市场的时机与包名。
+- 发布：已推送 `origin/master`（Public）；本轮创建首个 tag `v2.0.0` 与 GitHub Release（新包名 `argument-ledger-bundle`）。
+- DSH 插件市场：用户决定先把仓库交给朋友使用，**由用户主动发起**再投入市场（本轮不执行）。
 - M2 人工金标复核（171 条中 0 条已复核）。
-- ASR 宿主本地回退已实现（默认 off）；若要逐词/高精度，仍需评估 faster-whisper/WhisperX 小样本对照（见 `research/ADR-2026-12-21-ASR-GOAL-FIRST.md` 与实现记录）。
+- ASR 宿主本地回退已实现（默认 off）；用户同意安装 faster-whisper 或 WhisperX 并做小样本 CER/WER 对照后再接入（未执行，见 `research/ADR-2026-12-21-ASR-GOAL-FIRST.md` 第 6 节与实现记录）。

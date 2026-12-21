@@ -1,10 +1,10 @@
-# Research Desk
+# Argument Ledger
 
 Research Desk 是一个面向论证式学术写作的 DSH（DeepSeek Harness）插件与研究工作区：**每个判断都挂到具体段落或时间戳，每个缺口用三段式论证说明，只有人能签字确认**。它把文献检索、台账、证据核验、视频论点卡、范文结构与写作体检串成一条可追溯链路。
 
 ## 插件位置
 
-- 插件源码与发布包：[research-desk/](research-desk/)（包名 `research-desk-bundle`，当前版本 **2.0.0**，MIT，零运行时 npm 依赖）
+- 插件源码与发布包：[research-desk/](research-desk/)（包名 `argument-ledger-bundle`，当前版本 **2.0.0**，MIT，零运行时 npm 依赖）
 - 插件使用说明：[research-desk/README.md](research-desk/README.md)
 - 设计文档：[research-desk/docs/DETAIL.md](research-desk/docs/DETAIL.md)
 - 调研、规划与逐轮迭代记录：[research/](research/)（先看 [FINAL-REPORT-2026-12-21.md](research/FINAL-REPORT-2026-12-21.md) 与 [IMPLEMENTATION-STATUS.md](research/IMPLEMENTATION-STATUS.md)）

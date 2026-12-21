@@ -1,5 +1,5 @@
 /**
- * Research Desk · argument structure lint (Chinese / English branches)
+ * Argument Ledger · argument structure lint (Chinese / English branches)
  * ============================================================================
  * Reports with evidence, never rewrites and never scores. The language branch
  * is chosen per paragraph so Chinese and English prose are not judged by each

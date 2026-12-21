@@ -1,5 +1,5 @@
 /**
- * Research Desk · media helpers (subtitle coverage, frame gate, video cards)
+ * Argument Ledger · media helpers (subtitle coverage, frame gate, video cards)
  * ============================================================================
  * Pure functions are separated from process calls so they can be unit-tested
  * offline. Process calls are optional capabilities: missing ffmpeg/yt-dlp

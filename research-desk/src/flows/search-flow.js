@@ -1,5 +1,5 @@
 /**
- * Research Desk · search flow: dedupe, visible filtering, audit log.
+ * Argument Ledger · search flow: dedupe, visible filtering, audit log.
  * ============================================================================
  * Pure transformations over normalized SearchHit[] plus the append-only search
  * log. Every filter decision is counted and attributable to a rule version.

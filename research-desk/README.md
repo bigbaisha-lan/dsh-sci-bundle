@@ -1,4 +1,4 @@
-# Research Desk
+# Argument Ledger
 
 **An evidence ledger for argument-driven writing** for DeepSeek Harness.
 
@@ -34,7 +34,7 @@ readable, diffable, portable.
 
 ## Install
 
-The package is a DSH bundle (`research-desk-bundle`, version 2.0.0).
+The package is a DSH bundle (`argument-ledger-bundle`, version 2.0.0).
 Install the directory with DSH's Plugin Manager (Plugins → Add plugin) or
 `plugin_manager install_bundle` pointing at this directory. `engines.dsh` is
 `^0.3.0-rc.2` (top-level). The bundle adds one row (`research-desk`) with

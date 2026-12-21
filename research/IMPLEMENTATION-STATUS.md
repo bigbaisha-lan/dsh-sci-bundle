@@ -1,6 +1,6 @@
 # Research Desk v2 实施与验收记录
 
-对应蓝图：`research/v2-blueprint.md`；实现目录：`research-desk/`（包名 `research-desk-bundle`，版本 2.0.0）。
+对应蓝图：`research/v2-blueprint.md`；实现目录：`research-desk/`（包名 `argument-ledger-bundle`，版本 2.0.0；2026-12-21 由 `research-desk-bundle` 更名）。
 记录日期：2026-12-15；2026-12-21 复核纠偏（M0）并实现 Zotero DB 副本只读降级（M1.1，见文末）。**口令/密钥/登录态一律不在此文档中**。
 
 ## 交付物
@@ -23,7 +23,7 @@
 
 ## 关键设计决定（实现时确定，需写进后续文档）
 
-1. **包名改为 `research-desk-bundle`**：desktop profile 对旧包名 `@research-desk/bundle` 存在残留解析（`插件开发\src`），安装旧名时会报 `failed to import`。改名后同名工具、skills、locale namespace（`research-desk`）不变。
+1. **包名改为 `argument-ledger-bundle`**：desktop profile 对旧包名 `@research-desk/bundle` 存在残留解析（`插件开发\src`），安装旧名时会报 `failed to import`。改名后同名工具、skills、locale namespace（`research-desk`）不变。
 2. **工具输出统一过 lossless JSON 清洗**（`tool-kit.js`）：DSH 会拒绝任何不能无损 JSON 往返的工具返回值（实测 `value is not lossless JSON` 错误）。`toLosslessJson` 丢弃 undefined、非有限数转 null、Date 转 ISO、去环。
 3. **OpenAlex `ids` 解析修正**：`Object.values(w.ids)` 取 arXiv id；不再用无效的 `.values?.()`。
 4. **`rd_retrieve(mode=search)`** 把 L0 发现委托给宿主工具（`platform_search`/`web_search`，同一 Agent 工具作用域），返回候选 URL；不再重写搜索引擎。`mode=discovery` 报告宿主工具存在情况。

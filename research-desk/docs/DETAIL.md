@@ -1,4 +1,4 @@
-# Research Desk — details
+# Argument Ledger — details
 
 ## How the ledger works
 
