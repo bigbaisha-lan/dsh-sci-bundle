@@ -14,6 +14,11 @@ readable, diffable, portable.
 - **Literature search and review logging** — `rd_search` (OpenAlex, Crossref,
   arXiv, Europe PMC) with dedupe, a visible filter and an audit log under
   `.desk/`; `rd_snowball`; `rd_review` (PRISMA counts recomputed from logs).
+- **Citation verification** — `rd_search(op=verify, citation=...)` checks
+  DOI/title/authors/year against Crossref and returns per-field
+  `verified | mismatch | partial | unknown | not-given` plus an overall
+  `verified | mismatch | inconclusive` verdict. It never auto-fixes a DOI and
+  rejects low-similarity search hits (title similarity < 0.7).
 - **General-purpose retrieval** — `rd_retrieve` (public GitHub, YouTube
   oEmbed/watch page, Bilibili view, X single-post oEmbed, generic web page);
   reuses host discovery tools and never writes the ledger.

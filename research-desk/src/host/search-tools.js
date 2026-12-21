@@ -18,7 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { STATUS } from '../contracts/index.js';
-import { fetchText, parseJson, normalizeDoi, shortHash } from '../adapters/http.js';
+import { fetchText, fetchTextWithRetry, parseJson, normalizeDoi, shortHash } from '../adapters/http.js';
 import { runSearch, CORE_SOURCES, ADAPTERS } from '../adapters/search.js';
 import {
   dedupeHits,
@@ -192,7 +192,19 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
       }),
       render: renderText((v) => {
         const out = [`rd_search(${v.op}) 状态：${v.status}`];
-        if (v.records.length > 0) {
+        if (v.op === 'verify' && v.records.length > 0 && v.records[0].fields !== undefined) {
+          const rec = v.records[0];
+          out.push(`判定：${rec.verdict}`);
+          for (const [name, f] of Object.entries(rec.fields)) {
+            if (f.status === 'not-given') continue;
+            const fmt = (x) => (Array.isArray(x) ? x.join('; ') : String(x));
+            out.push(`· ${name}: ${f.status}${f.given !== undefined ? ` · given=${fmt(f.given)}` : ''}${f.found !== undefined ? ` · found=${fmt(f.found)}` : ''}`);
+          }
+          if (rec.differences.length > 0) {
+            out.push(`差异 ${rec.differences.length} 项：`, ...rec.differences.map((d) => `· ${d.field}: ${d.status} (${d.confidence})`));
+          }
+          out.push('证据：', ...rec.evidence.map((e) => `· ${e.source}: ${e.status}${e.reason ? ` (${e.reason})` : ''}${e.attempts ? ` [attempts=${e.attempts}]` : ''}`));
+        } else if (v.records.length > 0) {
           out.push(`结果 ${v.records.length} 条：`);
           v.records.slice(0, 15).forEach((r, i) => {
             const id = r.sourceId || r.doi || r.arxivId || r.pmid || '?';
@@ -701,65 +713,172 @@ async function doFulltext(ctx, args, exec, workdir) {
   return { op: 'fulltext', status: STATUS.OK, records: [{ url, source: 'direct-url' }], filtered: {}, failures: [], partial: false, notes: ['按 URL 取回请用 rd_retrieve(mode=url) 或宿主 web_fetch。'] };
 }
 
-async function doVerify(ctx, args, workdir) {
-  const citation = args.citation ?? {};
-  const key = await resolveKey(ctx, 'CROSSREF_API_KEY', workdir);
-  const query = [citation.title, citation.authors?.join(' '), citation.year].filter(Boolean).join(' ');
-  if (query === '') return { op: 'verify', status: STATUS.ERROR, records: [], filtered: {}, failures: [{ source: 'input', status: STATUS.ERROR, reason: 'citation.title or doi is required' }], partial: true, notes: [] };
-  const evidence = [];
-  let found = null;
-  if (citation.doi) {
-    const res = await fetchText(`https://api.crossref.org/works/${encodeURIComponent(normalizeDoi(citation.doi) || citation.doi)}`, { timeoutMs: 12000 });
-    if (res.status === STATUS.OK) {
-      const data = parseJson(res.text);
-      found = data?.message ?? null;
-      evidence.push({ source: 'crossref-doi', status: res.status, matched: found !== null });
-    } else {
-      evidence.push({ source: 'crossref-doi', status: res.status, reason: res.reason ?? null });
-    }
+/** Normalize a title for comparison: case/punctuation/diacritics-insensitive. */
+function normalizeTitleForCompare(value) {
+  return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/gu, '').toLowerCase().replace(/[^a-z0-9]+/gu, ' ').trim();
+}
+
+/** Jaccard similarity over normalized title tokens (0..1). */
+function titleSimilarity(left, right) {
+  const a = normalizeTitleForCompare(left);
+  const b = normalizeTitleForCompare(right);
+  if (a === '' || b === '') {
+    const rawA = String(left ?? '').trim().toLowerCase();
+    const rawB = String(right ?? '').trim().toLowerCase();
+    return rawA !== '' && rawA === rawB ? 1 : 0;
   }
-  if (found === null) {
-    const params = new URLSearchParams({ query, rows: '3' });
-    if (key?.value) params.set('api_key', key.value);
-    const res = await fetchText(`https://api.crossref.org/works?${params.toString()}`, { timeoutMs: 15000 });
-    if (res.status === STATUS.OK) {
-      const data = parseJson(res.text);
-      found = data?.message?.items?.[0] ?? null;
-      evidence.push({ source: 'crossref-search', status: res.status, matched: found !== null });
-    } else {
-      evidence.push({ source: 'crossref-search', status: res.status, reason: res.reason ?? null });
-    }
-  }
-  if (found === null) {
-    return { op: 'verify', status: STATUS.EMPTY, records: [], filtered: {}, failures: [], partial: false, notes: ['Crossref 未找到对应记录；不自动补 DOI。'] };
-  }
-  const actual = {
+  if (a === b) return 1;
+  const ta = new Set(a.split(' ').filter(Boolean));
+  const tb = new Set(b.split(' ').filter(Boolean));
+  let inter = 0;
+  for (const token of ta) if (tb.has(token)) inter += 1;
+  const union = ta.size + tb.size - inter;
+  return union === 0 ? 0 : inter / union;
+}
+
+function personTokens(value) {
+  return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/gu, '').toLowerCase().replace(/[^a-z0-9]+/gu, ' ').trim().split(/\s+/u).filter(Boolean);
+}
+
+/** Loose personal-name match: same last name + compatible first name/initial. */
+function personMatches(given, actual) {
+  const g = personTokens(given);
+  const a = personTokens(actual);
+  if (g.length === 0 || a.length === 0) return false;
+  const gLast = g[g.length - 1];
+  const aLast = a[a.length - 1];
+  if (gLast !== aLast) return false;
+  const gf = g[0];
+  const af = a[0];
+  return gf === af || gf.startsWith(af) || af.startsWith(gf) || (gf.length === 1 && af[0] === gf);
+}
+
+function compareAuthors(givenInput, actualInput) {
+  const given = Array.isArray(givenInput) ? givenInput.map(String).filter((x) => x.trim() !== '') : [];
+  const actual = Array.isArray(actualInput) ? actualInput.map(String).filter((x) => x.trim() !== '') : [];
+  if (given.length === 0) return { status: 'not-given', confidence: 'high' };
+  if (actual.length === 0) return { status: 'unknown', confidence: 'low', matched: 0, givenCount: given.length, foundCount: 0 };
+  const matched = given.filter((g) => actual.some((a) => personMatches(g, a))).length;
+  const firstMatches = personMatches(given[0], actual[0]);
+  if (firstMatches && matched === given.length) return { status: 'verified', confidence: 'medium', matched, givenCount: given.length, foundCount: actual.length };
+  if (matched > 0) return { status: 'partial', confidence: 'medium', matched, givenCount: given.length, foundCount: actual.length };
+  return { status: 'mismatch', confidence: 'medium', matched, givenCount: given.length, foundCount: actual.length };
+}
+
+function crossrefActual(found) {
+  return {
     title: Array.isArray(found.title) ? found.title[0] : (found.title ?? ''),
     authors: (found.author ?? []).map((a) => [a.given, a.family].filter(Boolean).join(' ')).filter(Boolean),
     year: found.issued?.['date-parts']?.[0]?.[0] ?? null,
     doi: found.DOI ?? null,
   };
-  const diffs = [];
-  if (citation.title && actual.title && citation.title.trim().toLowerCase() !== actual.title.trim().toLowerCase()) {
-    diffs.push({ field: 'title', given: citation.title, found: actual.title, confidence: 'high' });
+}
+
+async function doVerify(ctx, args, workdir) {
+  const citation = args.citation ?? {};
+  const key = await resolveKey(ctx, 'CROSSREF_API_KEY', workdir);
+  const title = typeof citation.title === 'string' ? citation.title.trim() : '';
+  const givenDoi = typeof citation.doi === 'string' ? citation.doi.trim() : '';
+  const givenAuthors = Array.isArray(citation.authors) ? citation.authors.map(String).filter((x) => x.trim() !== '') : [];
+  const givenYear = citation.year !== undefined && citation.year !== null && citation.year !== '' && Number.isFinite(Number(citation.year)) ? Number(citation.year) : undefined;
+  const query = [title, givenAuthors.join(' '), givenYear].filter(Boolean).join(' ');
+  if (title === '' && givenDoi === '') {
+    return { op: 'verify', status: STATUS.ERROR, records: [], filtered: {}, failures: [{ source: 'input', status: STATUS.ERROR, reason: 'citation.title or doi is required' }], partial: true, notes: [] };
   }
-  if (citation.year && actual.year && Number(citation.year) !== Number(actual.year)) {
-    diffs.push({ field: 'year', given: citation.year, found: actual.year, confidence: 'high' });
-  }
-  if (Array.isArray(citation.authors) && citation.authors.length > 0 && actual.authors.length > 0) {
-    const given = citation.authors.map((a) => String(a).toLowerCase());
-    const first = actual.authors[0].toLowerCase();
-    if (!given.some((a) => first.includes(a) || a.includes(first.split(' ').pop() ?? ''))) {
-      diffs.push({ field: 'authors', given: citation.authors.slice(0, 3), found: actual.authors.slice(0, 3), confidence: 'medium' });
+  const evidence = [];
+  let found = null;
+  if (givenDoi !== '') {
+    const doiNorm = normalizeDoi(givenDoi) || givenDoi.toLowerCase();
+    const res = await fetchTextWithRetry(`https://api.crossref.org/works/${encodeURIComponent(doiNorm)}`, { timeoutMs: 12000 });
+    if (res.status === STATUS.OK) {
+      const data = parseJson(res.text);
+      found = data?.message ?? null;
+      evidence.push({ source: 'crossref-doi', status: res.status, matched: found !== null, attempts: res.attempts });
+    } else {
+      evidence.push({ source: 'crossref-doi', status: res.status, reason: res.reason ?? null, attempts: res.attempts });
     }
   }
+  if (found === null) {
+    const params = new URLSearchParams({ query: query || title || givenDoi, rows: '5' });
+    if (key?.value) params.set('api_key', key.value);
+    const res = await fetchTextWithRetry(`https://api.crossref.org/works?${params.toString()}`, { timeoutMs: 15000 });
+    if (res.status === STATUS.OK) {
+      const data = parseJson(res.text);
+      const items = Array.isArray(data?.message?.items) ? data.message.items : [];
+      const candidates = items.map((candidate) => {
+        const actual = crossrefActual(candidate);
+        return { found: candidate, actual, sim: title === '' ? null : titleSimilarity(title, actual.title) };
+      });
+      if (title !== '') {
+        candidates.sort((a, b) => {
+          const simDiff = (b.sim ?? 0) - (a.sim ?? 0);
+          if (simDiff !== 0) return simDiff;
+          const ay = givenYear !== undefined && Number(a.actual.year) === givenYear ? 1 : 0;
+          const by = givenYear !== undefined && Number(b.actual.year) === givenYear ? 1 : 0;
+          return by - ay;
+        });
+        const best = candidates[0] ?? null;
+        if (best !== null && (best.sim ?? 0) >= 0.7) found = best.found;
+        evidence.push({ source: 'crossref-search', status: res.status, matched: found !== null, candidates: candidates.length, bestTitleSimilarity: best?.sim !== null && best?.sim !== undefined ? Number(best.sim.toFixed(3)) : null, attempts: res.attempts });
+      } else {
+        found = candidates[0]?.found ?? null;
+        evidence.push({ source: 'crossref-search', status: res.status, matched: found !== null, candidates: candidates.length, attempts: res.attempts });
+      }
+    } else {
+      evidence.push({ source: 'crossref-search', status: res.status, reason: res.reason ?? null, attempts: res.attempts });
+    }
+  }
+  if (found === null) {
+    return { op: 'verify', status: STATUS.EMPTY, records: [], filtered: {}, failures: [], partial: false, notes: ['Crossref 未找到可靠匹配（标题相似度不足或无结果）；不自动补 DOI。'] };
+  }
+  const actual = crossrefActual(found);
+  const fields = {};
+  if (title === '') {
+    fields.title = { status: 'not-given', confidence: 'high' };
+  } else if (actual.title === '') {
+    fields.title = { status: 'unknown', confidence: 'low', given: title };
+  } else {
+    const sim = titleSimilarity(title, actual.title);
+    fields.title = { status: sim === 1 ? 'verified' : 'mismatch', confidence: sim >= 0.6 ? 'medium' : 'high', given: title, found: actual.title, similarity: Number(sim.toFixed(3)) };
+  }
+  const authorCheck = compareAuthors(givenAuthors, actual.authors);
+  fields.authors = { ...authorCheck, ...(givenAuthors.length > 0 ? { given: givenAuthors } : {}), found: actual.authors };
+  if (givenYear === undefined) {
+    fields.year = { status: 'not-given', confidence: 'high' };
+  } else if (actual.year === null || actual.year === undefined) {
+    fields.year = { status: 'unknown', confidence: 'low', given: givenYear };
+  } else {
+    fields.year = { status: Number(actual.year) === givenYear ? 'verified' : 'mismatch', confidence: 'high', given: givenYear, found: actual.year };
+  }
+  if (givenDoi === '') {
+    fields.doi = { status: 'not-given', confidence: 'high' };
+  } else if (!actual.doi) {
+    fields.doi = { status: 'unknown', confidence: 'low', given: givenDoi };
+  } else {
+    const g = normalizeDoi(givenDoi) || givenDoi.toLowerCase();
+    const a = normalizeDoi(actual.doi) || String(actual.doi).toLowerCase();
+    fields.doi = { status: g === a ? 'verified' : 'mismatch', confidence: 'high', given: givenDoi, found: actual.doi };
+  }
+  const differences = [];
+  for (const [field, f] of Object.entries(fields)) {
+    if (f.status === 'mismatch' || f.status === 'partial') {
+      differences.push({ field, status: f.status, given: f.given, found: f.found, confidence: f.confidence, ...(f.similarity !== undefined ? { similarity: f.similarity } : {}) });
+    }
+  }
+  const compared = Object.entries(fields).filter(([, f]) => f.status !== 'not-given');
+  const hasMismatch = compared.some(([, f]) => f.status === 'mismatch');
+  const hasUncertain = compared.some(([, f]) => f.status === 'partial' || f.status === 'unknown');
+  const allVerified = compared.length > 0 && compared.every(([, f]) => f.status === 'verified');
+  const verdict = hasMismatch ? 'mismatch' : allVerified ? 'verified' : 'inconclusive';
+  const notes = ['字段级比对永不自动改 DOI；阈值与不确定性原样返回，由人裁决。'];
+  if (!hasMismatch && (hasUncertain || !allVerified)) notes.push('存在 partial/unknown 字段：判定 inconclusive，需人工核对。');
   return {
     op: 'verify',
     status: STATUS.OK,
-    records: [{ citation, matched: actual, differences: diffs, evidence }],
+    records: [{ citation, matched: actual, verdict, fields, differences, evidence }],
     filtered: { fieldsCompared: ['title', 'authors', 'year', 'doi'], neverAutoFixDoi: true },
     failures: [],
     partial: false,
-    notes: ['字段级比对永不自动改 DOI；阈值与不确定性原样返回，由人裁决。'],
+    notes,
   };
 }
