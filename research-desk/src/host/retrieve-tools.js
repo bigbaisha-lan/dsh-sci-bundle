@@ -14,6 +14,7 @@ import { STATUS } from '../contracts/index.js';
 import { retrieveByUrl, retrieveGithub, retrieveYoutube, retrieveBilibili, retrieveX, retrieveWeb, failedItem } from '../adapters/retrieve.js';
 import { retrieveViaCdp, probeCdp } from '../adapters/cdp.js';
 import { registerTool, renderText, jsonSchema } from './tool-kit.js';
+import { resolveKey, workdirFor } from './search-tools.js';
 
 const PLATFORM_FNS = {
   github: retrieveGithub,
@@ -134,6 +135,15 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
     },
     execute: async (args, exec) => {
       const mode = args.mode ?? 'url';
+      // Optional GitHub token (credentials → env → local key file; never logged
+      // or returned). Only resolved for GitHub URLs; anonymous stays the default.
+      const tokenFor = async (url, platform) => {
+        const isGithub = platform === 'github' || /(?:^|\/\/)(?:www\.)?github\.com\//iu.test(String(url ?? ''));
+        if (!isGithub) return undefined;
+        const workdir = workdirFor(ctx, exec?.agent);
+        const resolved = (await resolveKey(ctx, 'GITHUB_TOKEN', workdir)) ?? (await resolveKey(ctx, 'GH_TOKEN', workdir));
+        return resolved?.value;
+      };
       // User-session path: read the visible text of a page the user opened in
       // their own opted-in browser. Default deny unless cdpAllowHosts lists it.
       const userSession = async (url, label) => {
@@ -169,7 +179,8 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
         const urls = collectUrls(raw).slice(0, Math.min(Math.max(1, Number(args.maxResults) || 5), 20));
         const items = [];
         if (args.url) {
-          const it = await retrieveByUrl(String(args.url), { web: ctx.get?.('web') });
+          const token = await tokenFor(String(args.url));
+          const it = await retrieveByUrl(String(args.url), { web: ctx.get?.('web'), token });
           items.push(it);
         }
         return { mode, status: urls.length > 0 || items.length > 0 ? STATUS.OK : STATUS.EMPTY, item: {}, items, query, engine, urls, discovery: { hostTools }, errors: [] };
@@ -186,7 +197,8 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
           return { mode, status: STATUS.UNSUPPORTED, item: failedItem(platform, '', { status: STATUS.UNSUPPORTED, reason: 'url-required', missing: ['url'], notes: ['Provide url; keyword discovery uses mode=search with host tools, not rd_retrieve.'] }), discovery: {}, errors: [] };
         }
         const web = ctx.get?.('web');
-        const item = await PLATFORM_FNS[platform](args.url, { web });
+        const token = await tokenFor(args.url, platform);
+        const item = await PLATFORM_FNS[platform](args.url, { web, token });
         return { mode, status: item.capability.status, item, discovery: {}, errors: [] };
       }
       if (mode === 'url') {
@@ -197,7 +209,8 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
           return await userSession(args.url, 'url');
         }
         const web = ctx.get?.('web');
-        const item = await retrieveByUrl(args.url.trim(), { web });
+        const token = await tokenFor(args.url);
+        const item = await retrieveByUrl(args.url.trim(), { web, token });
         return { mode, status: item.capability.status, item, discovery: {}, errors: [] };
       }
       return { mode, status: STATUS.ERROR, item: {}, discovery: {}, errors: [{ status: STATUS.ERROR, reason: `unknown mode ${mode}` }] };

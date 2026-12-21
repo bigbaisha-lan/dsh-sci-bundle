@@ -87,7 +87,7 @@ export async function resolveKey(ctx, name, workdir) {
  * Helpers
  * ========================================================================== */
 
-function workdirFor(ctx, agent) {
+export function workdirFor(ctx, agent) {
   const wd = ctx.get?.('workingDirectory');
   try {
     if (wd !== undefined && agent?.session !== undefined && typeof wd.get === 'function') {

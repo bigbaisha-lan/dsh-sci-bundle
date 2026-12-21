@@ -7,8 +7,10 @@
  * plus kb/ledger.json (meta), kb/events.jsonl (append-only audit), and
  * kb/.index/ (disposable). Atomic write: temp -> fsync -> rename.
  *
- * Not safe for concurrent multi-process writers; single-session sequential
- * writes only (documented limitation).
+ * Writers take a short-lived exclusive kb/.write.lock (waits up to 3 s; a
+ * lock older than 30 s is treated as stale and reclaimed). Readers are
+ * lock-free. This serializes writers sharing one kb directory; it is not a
+ * database transaction across multiple records.
  *
  * @module @research-desk/core/ledger
  */
@@ -35,6 +37,64 @@ export const KB_DIRNAME = 'kb';
 const DIRS = Object.freeze({ source: 'sources', passage: 'passages', claim: 'claims', gap: 'gaps' });
 const META_FILE = 'ledger.json';
 const EVENTS_FILE = 'events.jsonl';
+const LOCK_FILE = '.write.lock';
+const LOCK_WAIT_MS = 3000;
+const LOCK_STALE_MS = 30000;
+const LOCK_RETRY_MS = 25;
+
+/** Serialize mutations with a short-lived exclusive lock file in kb/. */
+async function withWriteLock(kbRoot, fn) {
+  const lockPath = path.join(kbRoot, LOCK_FILE);
+  const started = Date.now();
+  let handle = null;
+  let token = '';
+  for (;;) {
+    try {
+      handle = await fs.open(lockPath, 'wx');
+      break;
+    } catch (error) {
+      if (error?.code !== 'EEXIST') throw error;
+      let stat;
+      try {
+        stat = await fs.stat(lockPath);
+      } catch (statError) {
+        if (statError?.code === 'ENOENT') continue;
+        throw statError;
+      }
+      if (Date.now() - stat.mtimeMs > LOCK_STALE_MS) {
+        // Move the stale lock aside atomically before deleting it so a waiter
+        // cannot unlink a fresh lock another waiter just acquired.
+        const stalePath = `${lockPath}.stale.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+        try {
+          await fs.rename(lockPath, stalePath);
+          await fs.unlink(stalePath).catch(() => {});
+        } catch (renameError) {
+          if (renameError?.code !== 'ENOENT') throw renameError;
+        }
+        continue;
+      }
+      if (Date.now() - started >= LOCK_WAIT_MS) {
+        throw new ContractError(`ledger is busy: another writer holds ${lockPath}; retry later`, ERROR_CODES.LEDGER_LOCKED);
+      }
+      await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
+    }
+  }
+  try {
+    token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    try {
+      await handle.writeFile(`${JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token })}\n`, 'utf8');
+    } catch { /* lock content is diagnostic only */ }
+    return await fn();
+  } finally {
+    try { await handle.close(); } catch { /* ignore */ }
+    try {
+      const raw = await fs.readFile(lockPath, 'utf8');
+      let ours = false;
+      try { ours = JSON.parse(raw).token === token; } catch { /* not ours */ }
+      if (ours) await fs.unlink(lockPath);
+    } catch { /* missing or unreadable: nothing to release */ }
+  }
+}
 
 /** Open (or initialize) a ledger rooted at an absolute kb directory. */
 export async function openLedger(root) {
@@ -106,28 +166,30 @@ async function readMeta(kbRoot) {
  * ========================================================================== */
 
 async function addRecord(kbRoot, kind, record, eventName) {
-  const dir = path.join(kbRoot, DIRS[kind]);
-  const file = path.join(dir, `${record.id}.json`);
-  try {
-    await fs.access(file);
-    throw new ContractError(
-      `a ${kind} with id ${record.id} already exists; records are immutable once written`,
-      ERROR_CODES.CONTRACT_VIOLATION,
-      { path: file },
-    );
-  } catch (error) {
-    if (error instanceof ContractError) throw error;
-  }
-  await writeJsonAtomic(file, record);
-  await appendEvent(kbRoot, makeEvent({
-    event: eventName,
-    entity: kind,
-    id: record.id,
-    by: 'model',
-    via: 'tool',
-    detail: null,
-  }));
-  return { record, created: true };
+  return withWriteLock(kbRoot, async () => {
+    const dir = path.join(kbRoot, DIRS[kind]);
+    const file = path.join(dir, `${record.id}.json`);
+    try {
+      await fs.access(file);
+      throw new ContractError(
+        `a ${kind} with id ${record.id} already exists; records are immutable once written`,
+        ERROR_CODES.CONTRACT_VIOLATION,
+        { path: file },
+      );
+    } catch (error) {
+      if (error instanceof ContractError) throw error;
+    }
+    await writeJsonAtomic(file, record);
+    await appendEvent(kbRoot, makeEvent({
+      event: eventName,
+      entity: kind,
+      id: record.id,
+      by: 'model',
+      via: 'tool',
+      detail: null,
+    }));
+    return { record, created: true };
+  });
 }
 
 async function readRecord(kbRoot, kind, id) {
@@ -273,41 +335,43 @@ export async function signClaim(kbRoot, claimId, by, meta = {}) {
   if (by !== 'human') {
     throw new ContractError('only a human may sign a claim', ERROR_CODES.AUTHORITY_DENIED);
   }
-  const existing = await readRecord(kbRoot, 'claim', claimId);
-  if (existing === null) {
-    throw new ContractError(`claim not found: ${claimId}`, ERROR_CODES.NOT_FOUND);
-  }
-  const decision = meta.decision ?? 'verified';
-  if (!['verified', 'disputed', 'unsupported'].includes(decision)) {
-    throw new ContractError(
-      `sign decision must be verified|disputed|unsupported, got ${String(decision)}`,
-      ERROR_CODES.CONTRACT_VIOLATION,
-    );
-  }
-  if (decision === 'verified' && (existing.evidence ?? []).length === 0) {
-    throw new ContractError(
-      'a verified claim must carry at least one evidence passage',
-      ERROR_CODES.NO_EVIDENCE,
-    );
-  }
-  const updated = {
-    ...existing,
-    status: decision,
-    authority: 'human',
-    signedBy: typeof meta.signedBy === 'string' && meta.signedBy.trim() !== '' ? meta.signedBy.trim() : 'human',
-    signedAt: new Date().toISOString(),
-  };
-  if (typeof meta.note === 'string' && meta.note.trim() !== '') updated.signedNote = meta.note.trim();
-  await writeRecord(kbRoot, 'claim', updated);
-  await appendEvent(kbRoot, makeEvent({
-    event: 'sign',
-    entity: 'claim',
-    id: claimId,
-    by: 'human',
-    via: 'command',
-    detail: { decision, signedBy: updated.signedBy },
-  }));
-  return updated;
+  return withWriteLock(kbRoot, async () => {
+    const existing = await readRecord(kbRoot, 'claim', claimId);
+    if (existing === null) {
+      throw new ContractError(`claim not found: ${claimId}`, ERROR_CODES.NOT_FOUND);
+    }
+    const decision = meta.decision ?? 'verified';
+    if (!['verified', 'disputed', 'unsupported'].includes(decision)) {
+      throw new ContractError(
+        `sign decision must be verified|disputed|unsupported, got ${String(decision)}`,
+        ERROR_CODES.CONTRACT_VIOLATION,
+      );
+    }
+    if (decision === 'verified' && (existing.evidence ?? []).length === 0) {
+      throw new ContractError(
+        'a verified claim must carry at least one evidence passage',
+        ERROR_CODES.NO_EVIDENCE,
+      );
+    }
+    const updated = {
+      ...existing,
+      status: decision,
+      authority: 'human',
+      signedBy: typeof meta.signedBy === 'string' && meta.signedBy.trim() !== '' ? meta.signedBy.trim() : 'human',
+      signedAt: new Date().toISOString(),
+    };
+    if (typeof meta.note === 'string' && meta.note.trim() !== '') updated.signedNote = meta.note.trim();
+    await writeRecord(kbRoot, 'claim', updated);
+    await appendEvent(kbRoot, makeEvent({
+      event: 'sign',
+      entity: 'claim',
+      id: claimId,
+      by: 'human',
+      via: 'command',
+      detail: { decision, signedBy: updated.signedBy },
+    }));
+    return updated;
+  });
 }
 
 /** Rule on a gap. Only a human may move a gap off pending. */
@@ -315,38 +379,40 @@ export async function ruleGap(kbRoot, gapId, ruling, by, meta = {}) {
   if (by !== 'human') {
     throw new ContractError('only a human may rule on a gap', ERROR_CODES.AUTHORITY_DENIED);
   }
-  const existing = await readRecord(kbRoot, 'gap', gapId);
-  if (existing === null) {
-    throw new ContractError(`gap not found: ${gapId}`, ERROR_CODES.NOT_FOUND);
-  }
-  if (!['accepted', 'rejected', 'pending'].includes(ruling)) {
-    throw new ContractError(
-      `ruling must be accepted|rejected|pending, got ${String(ruling)}`,
-      ERROR_CODES.CONTRACT_VIOLATION,
-    );
-  }
-  const updated = {
-    ...existing,
-    ruling,
-    authority: 'human',
-    ruledBy: ruling === 'pending'
-      ? undefined
-      : (typeof meta.ruledBy === 'string' && meta.ruledBy.trim() !== '' ? meta.ruledBy.trim() : 'human'),
-    ruledAt: ruling === 'pending' ? undefined : new Date().toISOString(),
-  };
-  if (updated.ruledBy === undefined) delete updated.ruledBy;
-  if (updated.ruledAt === undefined) delete updated.ruledAt;
-  if (typeof meta.note === 'string' && meta.note.trim() !== '') updated.rulingNote = meta.note.trim();
-  await writeRecord(kbRoot, 'gap', updated);
-  await appendEvent(kbRoot, makeEvent({
-    event: 'rule',
-    entity: 'gap',
-    id: gapId,
-    by: 'human',
-    via: 'command',
-    detail: { ruling },
-  }));
-  return updated;
+  return withWriteLock(kbRoot, async () => {
+    const existing = await readRecord(kbRoot, 'gap', gapId);
+    if (existing === null) {
+      throw new ContractError(`gap not found: ${gapId}`, ERROR_CODES.NOT_FOUND);
+    }
+    if (!['accepted', 'rejected', 'pending'].includes(ruling)) {
+      throw new ContractError(
+        `ruling must be accepted|rejected|pending, got ${String(ruling)}`,
+        ERROR_CODES.CONTRACT_VIOLATION,
+      );
+    }
+    const updated = {
+      ...existing,
+      ruling,
+      authority: 'human',
+      ruledBy: ruling === 'pending'
+        ? undefined
+        : (typeof meta.ruledBy === 'string' && meta.ruledBy.trim() !== '' ? meta.ruledBy.trim() : 'human'),
+      ruledAt: ruling === 'pending' ? undefined : new Date().toISOString(),
+    };
+    if (updated.ruledBy === undefined) delete updated.ruledBy;
+    if (updated.ruledAt === undefined) delete updated.ruledAt;
+    if (typeof meta.note === 'string' && meta.note.trim() !== '') updated.rulingNote = meta.note.trim();
+    await writeRecord(kbRoot, 'gap', updated);
+    await appendEvent(kbRoot, makeEvent({
+      event: 'rule',
+      entity: 'gap',
+      id: gapId,
+      by: 'human',
+      via: 'command',
+      detail: { ruling },
+    }));
+    return updated;
+  });
 }
 
 /* ==========================================================================

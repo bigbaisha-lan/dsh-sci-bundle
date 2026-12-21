@@ -10,7 +10,7 @@
  */
 
 import { STATUS } from '../contracts/index.js';
-import { fetchText, parseJson, normalizeDoi } from './http.js';
+import { fetchTextWithRetry, parseJson, normalizeDoi } from './http.js';
 
 /** Core sources in priority order. */
 export const CORE_SOURCES = Object.freeze(['openalex', 'crossref', 'arxiv', 'europepmc']);
@@ -30,6 +30,15 @@ function baseEnvelope(source, queryRaw, endpoint) {
     hits: [],
     partial: false,
     status: STATUS.OK,
+  };
+}
+
+/** Pass through optional retry overrides (tests / tuning); undefined = helper defaults. */
+function retryOptions(options) {
+  return {
+    retryAttempts: options.retryAttempts,
+    retryBaseMs: options.retryBaseMs,
+    retryMaxDelayMs: options.retryMaxDelayMs,
   };
 }
 
@@ -64,10 +73,11 @@ export async function searchOpenAlex(query, options = {}) {
   if (options.apiKey) params.set('api_key', options.apiKey);
   const endpoint = ENDPOINTS.openalex;
   const env = baseEnvelope('openalex', query, endpoint);
-  const res = await fetchText(`${endpoint}?${params.toString()}`, {
+  const res = await fetchTextWithRetry(`${endpoint}?${params.toString()}`, {
     headers: options.apiKey ? {} : {},
     timeoutMs: options.timeoutMs ?? 15000,
     signal: options.signal,
+    ...retryOptions(options),
   });
   if (res.status !== STATUS.OK) {
     env.status = res.status;
@@ -117,7 +127,7 @@ export async function searchCrossref(query, options = {}) {
   if (options.yearFrom) params.set('filter', `from-pub-date:${options.yearFrom}-01-01`);
   const endpoint = ENDPOINTS.crossref;
   const env = baseEnvelope('crossref', query, endpoint);
-  const res = await fetchText(`${endpoint}?${params.toString()}`, { timeoutMs: options.timeoutMs ?? 15000, signal: options.signal });
+  const res = await fetchTextWithRetry(`${endpoint}?${params.toString()}`, { timeoutMs: options.timeoutMs ?? 15000, signal: options.signal, ...retryOptions(options) });
   if (res.status !== STATUS.OK) {
     env.status = res.status;
     if (res.reason) env.reason = res.reason;
@@ -154,7 +164,7 @@ export async function searchArxiv(query, options = {}) {
   const params = new URLSearchParams({ search_query: `all:${query}`, start: '0', max_results: String(limit) });
   const endpoint = ENDPOINTS.arxiv;
   const env = baseEnvelope('arxiv', query, endpoint);
-  const res = await fetchText(`${endpoint}?${params.toString()}`, { timeoutMs: options.timeoutMs ?? 15000, signal: options.signal });
+  const res = await fetchTextWithRetry(`${endpoint}?${params.toString()}`, { timeoutMs: options.timeoutMs ?? 15000, signal: options.signal, ...retryOptions(options) });
   if (res.status !== STATUS.OK) {
     env.status = res.status;
     if (res.reason) env.reason = res.reason;
@@ -194,7 +204,7 @@ export async function searchEuropePmc(query, options = {}) {
   const params = new URLSearchParams({ query, format: 'json', pageSize: String(limit), resultType: 'core' });
   const endpoint = ENDPOINTS.europepmc;
   const env = baseEnvelope('europepmc', query, endpoint);
-  const res = await fetchText(`${endpoint}?${params.toString()}`, { timeoutMs: options.timeoutMs ?? 15000, signal: options.signal });
+  const res = await fetchTextWithRetry(`${endpoint}?${params.toString()}`, { timeoutMs: options.timeoutMs ?? 15000, signal: options.signal, ...retryOptions(options) });
   if (res.status !== STATUS.OK) {
     env.status = res.status;
     if (res.reason) env.reason = res.reason;

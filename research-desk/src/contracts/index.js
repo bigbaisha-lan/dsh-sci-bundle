@@ -151,6 +151,7 @@ export const ERROR_CODES = Object.freeze({
   SCHEMA_VERSION_UNSUPPORTED: 'schema-version-unsupported',
   NOT_FOUND: 'not-found',
   READ_ONLY_FIELD: 'read-only-field',
+  LEDGER_LOCKED: 'ledger-locked',
 });
 
 /* ==========================================================================

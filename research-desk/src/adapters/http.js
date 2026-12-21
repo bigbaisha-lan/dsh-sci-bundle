@@ -79,6 +79,57 @@ export async function fetchText(url, options = {}) {
   }
 }
 
+function delay(ms, signal) {
+  return new Promise((resolve) => {
+    if (signal?.aborted) { resolve(); return; }
+    const finish = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal?.addEventListener('abort', finish, { once: true });
+  });
+}
+
+function isRetryable(res) {
+  if (res.status === STATUS.RATE_LIMITED) return res.reason !== 'daily_budget';
+  if (res.status === STATUS.ERROR) {
+    return res.httpStatus === 0 || (typeof res.httpStatus === 'number' && res.httpStatus >= 500);
+  }
+  return false;
+}
+
+/**
+ * Search-style fetch with bounded retries for transient failures:
+ * 429 (except a daily-budget 429), 5xx, and network errors (httpStatus 0).
+ * 401/403/404/other 4xx and timeouts are not retried. Retry-After is honored
+ * when present, but capped by retryMaxDelayMs so one tool call cannot hang for
+ * minutes. `retryAttempts` is the TOTAL number of attempts (default 3).
+ */
+export async function fetchTextWithRetry(url, options = {}) {
+  const {
+    retryAttempts = 3, retryBaseMs = 500, retryMaxDelayMs = 5000, ...fetchOptions
+  } = options;
+  const attempts = Math.min(Math.max(1, Math.floor(Number(retryAttempts) || 3)), 5);
+  const baseMs = Math.max(0, Number.isFinite(Number(retryBaseMs)) ? Number(retryBaseMs) : 500);
+  const maxMs = Math.max(0, Number.isFinite(Number(retryMaxDelayMs)) ? Number(retryMaxDelayMs) : 5000);
+  let res;
+  let used = 0;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    res = await fetchText(url, fetchOptions);
+    used = attempt;
+    if (attempt === attempts || !isRetryable(res) || fetchOptions.signal?.aborted) break;
+    const retryAfterMs = Number.isFinite(res.retryAfterSec) && res.retryAfterSec >= 0 ? res.retryAfterSec * 1000 : null;
+    const backoff = baseMs * (2 ** (attempt - 1));
+    const wait = Math.min(maxMs, Math.max(retryAfterMs ?? 0, backoff));
+    await delay(wait, fetchOptions.signal);
+    if (fetchOptions.signal?.aborted) break;
+  }
+  res.attempts = used;
+  return res;
+}
+
 /** Parse JSON text safely; returns null on failure. */
 export function parseJson(text) {
   try {

@@ -48,6 +48,9 @@ configuration:
   (`OPENALEX_API_KEY`, `CROSSREF_API_KEY`, ...), then a local
   `_keys.local.env` (names read only). Key values never enter logs or tool
   output.
+- `GITHUB_TOKEN` (or `GH_TOKEN`) is optional and used only as a Bearer token
+  for GitHub requests made by `rd_retrieve`; without it those requests stay
+  anonymous (60 req/h). It is never logged or included in the tool result.
 - **OpenAlex** without a key uses a shared budget (~$0.10/day) and runs out
   quickly; a free key gives $1/day. The tool says so when it happens.
 
@@ -61,8 +64,10 @@ configuration:
 - **Optional binaries** (`yt-dlp`, `ffmpeg`, Python + PyMuPDF) are not
   bundled. `rd_capability` reports what is missing; tools degrade with a
   status instead of crashing.
-- **Single writer only.** Concurrent multi-process writes to the ledger are
-  not supported.
+- **Ledger write lock.** Writers take a short-lived exclusive `kb/.write.lock`
+  (wait up to 3 s, then `ledger-locked`; a lock older than 30 s is reclaimed).
+  Readers stay lock-free. This serializes processes sharing one kb directory;
+  it is not a multi-record transaction.
 - **Network behavior:** search adapters use Node `fetch` (which does not read
   the system proxy); `rd_retrieve`'s generic web mode prefers the host `web`
   service when present.
