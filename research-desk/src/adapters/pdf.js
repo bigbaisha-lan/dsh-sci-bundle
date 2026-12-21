@@ -118,9 +118,11 @@ export async function extractPdfStructure(pdfPath) {
 export function classifyHeading(title) {
   const t = String(title ?? '').toLowerCase();
   const rules = [
-    ['introduction', /introduction|引言|绪论|背景|background/u],
-    ['methods', /method|approach|methodolog|方法/u],
-    ['results', /result|experiment|evaluation|结果|实验/u],
+    ['other', /reference|acknowledg|appendix|appendices|supplement|availability|code release|data release|ethics|ethic|reproducib|prompt|checklist|conflict/u],
+    ['related-work', /related work|related works|literature|literature review|相关工作|文献综述|背景|background|research progress/u],
+    ['introduction', /introduction|引言|绪论/u],
+    ['methods', /method|approach|methodolog|方法|framework|algorithm|architecture|system overview|formulation|problem definition|preliminar|data collection|corpus|dataset|annotation|annotat|extraction|mapping|learning|implementation|construction|operationaliz|models? used|\bdata\b|框架|算法|系统|数据集|语料|标注/u],
+    ['results', /result|experiment|evaluation|结果|实验|case study|comparison|error analysis|analysis|validation|findings|benchmark|ablation|对比|分析|验证|案例/u],
     ['discussion', /discussion|讨论/u],
     ['limitations', /limitation|局限|不足/u],
     ['future-work', /future|展望|趋势/u],

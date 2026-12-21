@@ -10,6 +10,13 @@ test('Chinese enumeration regression detected', () => {
   assert.equal(r.verdict, 'regressed');
 });
 
+test('Chinese enumeration regression also detects 改进/评估 style verbs', () => {
+  const r = analyseParagraph('张三（2020）研究了方法A。李四（2021）提出了方法B。王五（2022）改进了方法C。');
+  assert.equal(r.lang, 'zh');
+  assert.ok(r.findings.some((f) => f.rule === 'enumeration-regress'));
+  assert.equal(r.verdict, 'regressed');
+});
+
 test('English enumeration regression detected (initials do not split sentences)', () => {
   const r = analyseParagraph('Smith (2019) studied fusion. Jones (2020) proposed a method. Brown (2021) found improved results.');
   assert.equal(r.lang, 'en');
