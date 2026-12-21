@@ -15,10 +15,10 @@
 | `rd_retrieve` 公开层 + 宿主发现/搜索 + 可选 CDP 用户会话 | 真实平台探针验证；CDP 用 headless Edge 实机验证读取可见文本 |
 | `rd_video` probe/pack + 帧门禁 + `proves` | 真实 YouTube 视频验证（61 段字幕，覆盖 99%；2 帧抽检；无 proves 的帧不进 supports） |
 | `rd_writing` dissect/check/review/prepare | 3 篇真实 PDF TOC 验证；`prepare` 无人签主张时拒绝 |
-| Zotero 只读（`rd_library_find(source=zotero)`） | 已接；本地 API 优先 + **DB 副本只读降级**（2026-12-21 M1.1 实现；Zotero 未运行时实测可读 3 条）；真实本地 API 运行态未测 |
+| Zotero 只读（`rd_library_find(source=zotero)`） | 已接；本地 API 优先 + **DB 副本只读降级**；2026-12-21 Zotero 运行态实测：API 与 DB 副本均为 3 条顶层书目/1 集合，逐字段一致；查询对齐 `qmode=everything`、日期/标签顺序已修；批注未接入 |
 | 文档单一源（skills/*.md 生成 + drift 检查） | `check-skills.mjs` 通过 |
-| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：49 文件 / 372.6 KiB（2026-12-21，含 M1.1–M1.5） |
-| 离线测试 | 52 通过 / 0 失败（`node --test test/*.test.mjs`，2026-12-21：host contract 4 + Zotero DB 3 + 搜索重试 5 + GitHub token 1 + 写锁 3 + 引用核验 7） |
+| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：49 文件 / 377.6 KiB（2026-12-21，含 M1.1–M1.5 与 Zotero 对照修正） |
+| 离线测试 | 53 通过 / 0 失败（`node --test test/*.test.mjs`，2026-12-21：host contract 4 + Zotero DB/API 4 + 搜索重试 5 + GitHub token 1 + 写锁 3 + 引用核验 7） |
 | Git 提交 | 6 个提交（7280aef、2394c98、b508ae2、b9c1d6e、d248da9 等） |
 
 ## 关键设计决定（实现时确定，需写进后续文档）
@@ -63,14 +63,14 @@
 
 1. **人签命令 live 已验证，但缺真实 UI 自动化测试**：2026-12-15 用户真实会话触发成功——`clm_01m9wh7y70_rakvz2 → verified`（signedBy human）、`gap_01m9wh802g_dhkbs9 → rejected`（ruledBy human）；`kb/events.jsonl` 记录 `by:human`。2026-12-21 新增 `test/host-contract.test.mjs`，对 `commands.register` 的 `/sign`、`/rule` handler 做 mock 测试（human 权威、事件、not-found、非法参数）。真实 UI 路由以用户实际使用为准。
 2. **toolview 视觉渲染待用户确认**：live client 槽位 active、会话日志 tool/result 带 `meta.rd_status`、`ToolCallTree` keyed dispatch 已核对；Desktop 默认 Work details=标准会把工具过程折进“已完成，用时 X 秒”组——需展开该组（或设为 Verbose/完全展开）后截图确认。视图在 `preparing`/`start` 阶段返回空（仅结果卡），是否补占位行待定。
-3. **Zotero DB 副本降级已实现（M1.1），真实本地 API 运行态未测**：本地 API 仍优先；不可达时读取临时只读 DB 副本（`zoteroDataDir` 默认 `~/Zotero` 或 `$ZOTERO_DATA_DIR`，`node:sqlite`），读完删除副本；不写 Zotero。本机 Zotero 未启动，本地 API 路径未实测；DB 中的批注未接入 `readZotero` 返回结构。
+3. **Zotero 本地 API 与 DB 副本均已实测（2026-12-21）**：Zotero 10.0.11 运行态下 API 返回 3 条顶层书目/1 集合；不可达时读临时只读 DB 副本（`zoteroDataDir`、`node:sqlite`），读完删除副本；两条路径修复后逐字段一致（`qmode=everything`、日期多段前缀、标签顺序）。DB 中的批注仍未接入 `readZotero` 返回结构。
 4. **ASR 未接入**：按时间戳可信原则停止；仅有字幕/用户提供转录。
 5. **锁/并发**：2026-12-21 M1.4 已实现写锁（`kb/.write.lock`，独占创建；最多等 3s 后 `ledger-locked`；30s 陈旧锁原子改名回收；读不加锁）；它是单目录写者串行化，不是多记录数据库事务。跨独立进程探针：两个 node 子进程各写 15 条 → 30 sources/30 events/validate ok/无锁残留。
 6. **OpenAlex key**：已配置（2026-12-15 申请并激活，`_keys.local.env` 的 `OPENALEX_API_KEY`，不入库/不输出）；2026-12-21 复核有效（$1/天）。
 7. **GitHub 检查时 403**：2026-12-21 复核匿名 REST `/rate_limit` 200（60/h 已恢复）；Search API 10/min 仍有限，插件路径未重测。
 8. **`rd_search` 部分失败**：2026-12-21 M1.2 已加有限重试（默认总尝试 3 次；429 除 `daily_budget`、5xx、网络错误可重试；Retry-After 封顶 5s；401/403/404/timeout 不重试）；重试耗尽后仍按每源独立失败、partial 不入 PRISMA。
 9. **更新安装 / DSH 版本**：改代码后需重载 profile（`plugin_manager set_bundle` 或重启）；本实现通过 `set_bundle` 已让最新代码生效（live 调用确认）。2026-12-21 当前运行版本为 **DSH 0.3.0-rc.4**（原记录 0.3.0-rc.2）；`rd_status`、`rd_capability` 在 rc.4 真实会话调用成功，完整回归待做（M0）。
-10. **测试数**：52 项离线测试全绿（2026-12-21；含 host contract 4、Zotero DB 降级 3、搜索重试 5、GitHub token 1、写锁 3、引用核验 7 与 schema 预算检查）；活契约探针（真实网络/浏览器）是显式手动步骤，不在 `npm test` 内。
+10. **测试数**：53 项离线测试全绿（2026-12-21；含 host contract 4、Zotero DB/API 4、搜索重试 5、GitHub token 1、写锁 3、引用核验 7 与 schema 预算检查）；活契约探针（真实网络/浏览器）是显式手动步骤，不在 `npm test` 内。
 
 ## 复现命令
 
@@ -139,9 +139,20 @@ node --test test/*.test.mjs
 - **live 验证（rc.4）**：重载后调用 `rd_search(op='verify', citation={doi:'10.18653/v1/2025.findings-acl.577', title:'Beyond Browsing: API-Based Web Agents', year:2025})`（真实 Crossref，非 mock）→ `状态：ok`、`判定：verified`、title/year/doi 均 verified、`crossref-doi: ok [attempts=1]`。
 - **限制**：仅 Crossref 单一真值源；不核验 volume/issue/pages/venue；authors 为启发式（confidence=medium）；中文等非拉丁标题仅原文完全相等才判 verified；0.7 阈值为经验值，未用真实错配集校准。
 
+## 2026-12-21 用户回复与 Zotero 本地 API 实测（已完成）
+
+依据与验证记录：[ITERATION-6-2026-12-21.md](ITERATION-6-2026-12-21.md)；ASR 评估：[ADR-2026-12-21-ASR-OPTIONS.md](ADR-2026-12-21-ASR-OPTIONS.md)。
+
+- **Zotero 运行态**：用户启动 Zotero 后，`127.0.0.1:23119` 可访问（Zotero 10.0.11）；`/api/users/0/items/top?limit=10` 返回 3 条顶层书目（均 journalArticle），collections 1 个。`rd_capability` 显示 `zotero: ok — http://127.0.0.1:23119 — Read-only via rd_library_find(source=zotero).`
+- **修复 3 处 API/DB 差异**：① `zotero.js` 有 query 时增加 `qmode=everything`（API 默认只搜 titleCreatorYear，摘要匹配会漏；改后 `attention` 在 API/DB 均命中 1 条同 key）；② `zotero-db.js` 的 `displayDate()` 去掉 Zotero 多段日期前缀（`2024-00-00 2024` → `2024`）；③ DB 标签改为按 `itemTags.rowid` 插入序，与 API 一致。
+- **逐字段 parity**：API 与强制 DB 副本（不可达 baseUrl）对照：3 条 items、1 个 collections、keys 相同；每条 10 个字段全部相等（diffFields none）；query `attention`(1/1)、`sar`(3/3 同顺序)、`极化`(1/1) 一致。两组结果只在 `backend`/`note` 标明来源。
+- **测试**：`test/zotero-db.test.mjs` 新增 local API + qmode 测试，fixture 增加多段日期断言；全量 **53 通过**；`check-package` **49 文件 / 377.6 KiB**；schema 仍 **13 工具 / 9,944 字符**；TEMP 无 `rd-*`。
+- **只读能力探测增强**：`capabilities.js` 的 `asrHost.hint` 现报告宿主 provider 事实：`sensevoice-local [host-local; standby; auto/zh/en/yue/ja/ko; setup disk=954MiB mem=954MiB 1-10min]`、`deepseek-asr [cloud; ready; auto]`；不改 `asr=off`、不调用 transcribe/prepare。
+- **用户决策**：ASR 需先证明是否最优、未批准实现；M2 评测集**已获批准**（5–10 范文 + 20+ 留出 PDF + 100–200 节标注 + 中英 lint 对照集）；版本**随 DSH 更新而更新**（当前不升 2.1.0，保持 2.0.0，等 DSH 更新时统一核对 engines/回归/版本）；toolview 步骤已写入迭代-6 文档。ASR ADR 建议：字幕优先，无字幕时先试点宿主本地 SenseVoice（段级时间戳、默认 off），不推荐默认云/自建 Whisper；等待用户批准试点。
+
 ## 下一步建议（2026-12-21）
 
 1. **toolview 截图确认**：在对话里点开“已完成，用时…”折叠的 `rd_status` 行（或设置 Work details=完全展开/Verbose），确认四计数块/角色条/深度条/张力/能否开写/下一步为卡片而非文本；若失败反馈截图/控制台，我再查 client 模块加载与渲染。
-2. **Zotero**：DB 副本降级已实现，Zotero 未运行时也能只读检索；若你启动 Zotero 并开启 Settings → Advanced → “Allow other applications on this computer to communicate with Zotero”，我再验证真实本地 API 路径并与 DB 副本对照（排序/分页/q 语义）。
+2. **Zotero**：本地 API 与 DB 副本对照已完成（2026-12-21）；待用户决定批注映射、是否加 DB 降级关闭开关。
 3. **CDP（可选）**：按 `research-desk/docs/CDP-GUIDE.md` 启动 9222 的 Edge、自行登录并留标签，把 host 写入 profile 的 `research-desk` 行 `cdpAllowHosts`；之后测 `rd_retrieve(scope=user-session)`。当前 `rd_capability` 仍报 cdp unsupported（未配置白名单/未启动）。
-4. **M1/M2 决策**：ASR 是否立项、是否投入 5–10 范文 + 20+ 留出集与 100–200 节标注、是否发布市场及包名——见 `SELF-REVIEW-2026-12-21.md` §G。未获决策前不扩工具、不引入依赖。
+4. **M1/M2 决策**：M2 评测集已获用户批准（进行中）；ASR 待用户确认小试点三问（见 ADR），确认前保持 `asr=off`；发布市场及包名仍未决定，版本策略已定为随 DSH 更新。
