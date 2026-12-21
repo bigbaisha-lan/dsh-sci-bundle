@@ -31,6 +31,7 @@ npm run check                               # 58 tests → 以后以当次为准
 2. [x] `git push -u origin master` 成功：`* [new branch] master -> master`，`branch 'master' set up to track 'origin/master'`；`git ls-remote --symref origin HEAD` 显示 remote HEAD → `refs/heads/master`。
 3. [x] 推送前检查：`git ls-files` 无密钥/kb/desk/PDF/评测语料；工作区 clean。
 4. [x] 修复后的 CI（`.github/workflows/ci.yml`）已确认成功：run 50754239835 / commit 22482df（前一条首轮 run 50751603529 失败原因：Windows autocrlf 行尾；已修复并有 CRLF 回归步骤）。之后仅文档提交会再次触发 CI。
+5. [x] 后续提交 `2a9e957`（docs）CI run 50755096873 success；ASR 回退提交 `abc4202` CI run 50756799445 success（62 测试通过）。远端 `origin/master` = `abc4202`（推送后文档提交会再触发 CI）。
 5. [ ] 如仓库仍是 Private，可先邀请协作者 review；README、CHANGELOG、research/ 文档可作为发布依据。
 
 ## 4. 后续公开 + DSH 插件市场（尚未执行）

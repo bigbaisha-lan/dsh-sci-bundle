@@ -29,6 +29,7 @@
 - 2026-12-21 匿名 GitHub：`rd_retrieve` 读取 `m-bain/whisperX` 成功；真实 token 认证因无凭据未执行（见 `research/VERIFICATION-ROUND2-2026-12-21.md`）。
 - 2026-12-21 GitHub：`git push -u origin master` 成功（`bigbaisha-lan/dsh-sci-bundle`，remote HEAD → master）；GitHub API 实测仓库当前为 **Public**；首轮 CI 失败原因已定位并修复（Windows autocrlf 行尾导致生成技能模块不一致）；修复提交 `22482df` 的 CI run 50754239835 **success**；docs commit `2a9e957` 的 CI run 50755096873 **success**。
 - 2026-12-21 模型 429 调查：用户看到的 429 model_busy/14003 是 DSH 宿主对 workbuddy/deepseek-v4.1-flash 的模型请求自动重试（`llm/retry`），非插件搜索重试；目标 requestId 在 1 次重试后于 15:49:19 恢复；同期 turn 25 step 35 曾 5 次耗尽并以 RATE_LIMIT 结束（详见 `research/INCIDENT-2026-12-21-MODEL-429.md`）。
+- 2026-12-21 ASR 回退提交 `abc4202` 的 CI run 50756799445 **success**（62 测试通过）；最新远端 `origin/master` 与该提交同步。
 
 ### Pending
 
