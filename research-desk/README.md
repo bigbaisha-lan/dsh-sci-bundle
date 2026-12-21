@@ -96,10 +96,10 @@ and `/rule <gapId> accept|reject [note]`.
 node scripts/build-skills.mjs   # regenerate src/host/skills.gen.js
 node scripts/check-skills.mjs   # fail if skills and generated file drift
 node scripts/check-package.mjs  # manifest / files / no secrets / no big dirs
+node scripts/check-schema-budget.mjs  # fixed 13 tools + compact schema <= 10,000 chars
 node --test test/*.test.mjs     # offline tests
 ```
 
 ## License
 
 MIT. See [LICENSE](LICENSE).
-

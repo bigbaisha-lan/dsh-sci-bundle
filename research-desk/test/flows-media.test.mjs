@@ -51,8 +51,9 @@ test('filter is visible and counts by reason', () => {
   assert.equal(off.filter.enabled, false);
 });
 
-test('PRISMA counts recomputed from logs; partial lines excluded', async () => {
+test('PRISMA counts recomputed from logs; partial lines excluded', async (t) => {
   const workdir = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-review-'));
+  t.after(() => fs.rm(workdir, { recursive: true, force: true }));
   await reviewInit(workdir, { slug: 'demo', title: 'Demo' });
   await appendSearchLog(workdir, 'demo', [
     { id: '1', source: 'openalex', status: 'ok', partial: false, result_count: 10 },
@@ -76,8 +77,9 @@ test('PRISMA counts recomputed from logs; partial lines excluded', async () => {
   assert.match(prismaSvg(snap), /<svg/);
 });
 
-test('search log defaults to .desk/search_log.json without slug', async () => {
+test('search log defaults to .desk/search_log.json without slug', async (t) => {
   const workdir = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-log-'));
+  t.after(() => fs.rm(workdir, { recursive: true, force: true }));
   const w = await appendSearchLog(workdir, undefined, [{ id: 'x', source: 'openalex', status: 'ok', partial: false, result_count: 1 }]);
   assert.ok(w.file.endsWith(path.join('.desk', 'search_log.json')));
   const log = await readSearchLog(workdir);

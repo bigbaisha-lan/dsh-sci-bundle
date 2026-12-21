@@ -65,8 +65,8 @@
     "build:skills": "node scripts/build-skills.mjs",
     "check:skills": "node scripts/check-skills.mjs",
     "check:package": "node scripts/check-package.mjs",
+    "check:schema": "node scripts/check-schema-budget.mjs",
     "test": "node --test test/*.test.mjs",
-    "check": "npm run check:skills && npm run check:package && npm test"
+    "check": "npm run check:skills && npm run check:package && npm run check:schema && npm test"
   }
 }
-

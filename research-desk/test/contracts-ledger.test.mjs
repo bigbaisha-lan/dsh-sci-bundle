@@ -55,8 +55,9 @@ test('unknown fields are preserved; higher schema version is refused', () => {
   assert.throws(() => migrate({ schemaVersion: 2 }), (e) => e.code === ERROR_CODES.SCHEMA_VERSION_UNSUPPORTED);
 });
 
-test('ledger: write, upsert idempotent, validate, events, human-only sign/rule', async () => {
+test('ledger: write, upsert idempotent, validate, events, human-only sign/rule', async (t) => {
   const dir = path.join(await tmp(), 'kb');
+  t.after(() => fs.rm(path.dirname(dir), { recursive: true, force: true }));
   const ledger = await openLedger(dir);
   const { record: src } = await ledger.addSource({ kind: 'paper', title: 'Paper' });
   const first = await upsertPassage(ledger, { sourceId: src.id, locator: { kind: 'page', page: 2 }, content: 'same quote' });
