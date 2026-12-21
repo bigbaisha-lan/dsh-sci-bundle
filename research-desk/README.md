@@ -23,7 +23,9 @@ readable, diffable, portable.
   oEmbed/watch page, Bilibili view, X single-post oEmbed, generic web page);
   reuses host discovery tools and never writes the ledger.
 - **Video argument cards** — `rd_video` (subtitles, coverage, frame gate,
-  `proves`). ASR is off by default.
+  `proves`). Optional host-local ASR fallback is **off by default** (`asr=host`
+  enables it only when no subtitles are present and a ready host-local provider
+  exists; never cloud; chunk-boundary timestamps only — see Limits).
 - **Writing checks** — `rd_writing` (dissect sample PDFs, prepare drafting,
   review/check argument structure in Chinese or English).
 - **Capability report** — `rd_capability`.
@@ -42,7 +44,7 @@ configuration:
 |---|---|---|
 | `kbDir` | `''` | ledger directory; empty = `<session working directory>/kb`. Refuses paths inside the plugin package. |
 | `registerSkills` | `true` | register the four bundled skills. |
-| `asr` | `off` | `off \| host \| endpoint`; ASR is off unless you explicitly enable it. |
+| `asr` | `off` | `off \| host \| endpoint`; `off` unless explicitly enabled. `host` calls only a **ready host-local** speech provider for videos with no subtitles, after downloading audio and splitting into 45 s WAV chunks; `endpoint` is not implemented yet. Never sends audio to a cloud provider. |
 | `cdpPort` | `9222` | local DevTools endpoint for opt-in user-session retrieval. |
 | `cdpAllowHosts` | `[]` | exact hosts allowed for user-session reading; empty = disabled. |
 | `zoteroDataDir` | `''` | Zotero data directory for the read-only SQLite copy fallback; empty = `$ZOTERO_DATA_DIR` or `~/Zotero`. Only used when the local API is unreachable. |
@@ -65,7 +67,7 @@ configuration:
   passwords or form values; does not forge fingerprints or mimic humans.
 - **Public adapters + opt-in user-session reading.** User-session retrieval reads only visible text from a page you open yourself in an Edge launched with `--remote-debugging-port`, and only for hosts in `cdpAllowHosts`; it never reads cookies or navigates. X search/timelines, Douyin, TikTok, YouTube subtitles and Bilibili login endpoints need a user session or an authorized API and otherwise return `login_required`.
 - **Zotero is read-only.** The local API is preferred. If it is unreachable and a local `zotero.sqlite` exists, the plugin copies the database (plus `-wal`/`-shm` when present) to a temporary directory under the system temp directory, reads the copy through Node's built-in `node:sqlite`, and deletes the copy in `finally`; it never writes to Zotero and never opens a Zotero window. Top-level items include their **annotations** (highlight/underline/note/text/image metadata, text, comment, page label, position) mapped through the attachment's parent item; both API and DB-copy paths expose the same `annotations` shape. Only `highlight` type mapping is live-verified; other numeric DB type codes are shown as `type-<n>` until confirmed.
-- **No OCR, no local VLM, no ASR wiring.** Image content and ASR are reported `unsupported`; subtitles or a provided transcript are used instead.
+- **No OCR, no local VLM; ASR is optional and limited.** Host-local ASR fallback exists only for `asr=host` and only when the provider is already `ready` (the plugin never triggers model preparation/download). Transcript is marked machine-generated; its `tStart`/`tEnd` come from real 45 s audio chunk boundaries + provider-reported `audioSeconds`, **not word-level timestamps**; names, numbers and low-confidence text require human/frame review ("保证精准" is not claimed). Image content and OCR/VLM remain `unsupported`; subtitles/user transcripts remain first choice.
 - **Optional binaries** (`yt-dlp`, `ffmpeg`, Python + PyMuPDF) are not
   bundled. `rd_capability` reports what is missing; tools degrade with a
   status instead of crashing.

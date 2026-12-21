@@ -149,19 +149,34 @@ export async function probeCapabilities({ ctx, cfg } = {}) {
       selection: speechCatalog.selection ?? null,
     }
     : null;
+  const asrMode = cfg?.asr === 'host' ? 'host' : cfg?.asr === 'endpoint' ? 'endpoint' : 'off';
+  const localProviders = providerSummary.filter((p) => p.location === 'host-local' || p.id === 'sensevoice-local');
+  const readyLocal = localProviders.find((p) => p.preparation === 'ready');
+  const providerListText = providerSummary.length > 0
+    ? providerSummary.map((p) => {
+      const est = p.setupEstimate && typeof p.setupEstimate === 'object'
+        ? `; setup disk=${(Number(p.setupEstimate.recommendedDiskBytes) / 1048576).toFixed(0)}MiB mem=${(Number(p.setupEstimate.expectedMemoryBytes) / 1048576).toFixed(0)}MiB ${p.setupEstimate.minimumMinutes}-${p.setupEstimate.maximumMinutes}min`
+        : '';
+      return `${p.id} [${p.location ?? '?'}${p.preparation ? `; ${p.preparation}` : ''}; ${p.languages.join('/') || 'lang?'}${est}]`;
+    }).join('; ')
+    : 'none';
   caps.asrHost = {
-    status: STATUS.UNSUPPORTED,
-    missing: ['asr-not-implemented'],
+    status: asrMode === 'off' ? STATUS.UNSUPPORTED
+      : asrMode === 'endpoint' ? STATUS.UNSUPPORTED
+        : readyLocal ? STATUS.OK : localProviders.length > 0 ? STATUS.PARTIAL : STATUS.UNSUPPORTED,
+    ...(asrMode === 'off' ? { missing: ['asr-disabled'] } : {}),
+    ...(asrMode === 'endpoint' ? { missing: ['asr-endpoint-not-implemented'] } : {}),
+    ...(asrMode === 'host' && !readyLocal ? { missing: [localProviders.length > 0 ? 'host-asr-provider-not-ready' : 'no-host-local-provider'] } : {}),
+    mode: asrMode,
     ...(providerSummary.length > 0 ? { providers: providerSummary } : {}),
     ...(catalogLimits !== null ? { limits: catalogLimits } : {}),
-    hint: providerSummary.length > 0
-      ? `Host speech providers exist (${providerSummary.length}): ${providerSummary.map((p) => {
-        const est = p.setupEstimate && typeof p.setupEstimate === 'object'
-          ? `; setup disk=${(Number(p.setupEstimate.recommendedDiskBytes) / 1048576).toFixed(0)}MiB mem=${(Number(p.setupEstimate.expectedMemoryBytes) / 1048576).toFixed(0)}MiB ${p.setupEstimate.minimumMinutes}-${p.setupEstimate.maximumMinutes}min`
-          : '';
-        return `${p.id} [${p.location ?? '?'}${p.preparation ? `; ${p.preparation}` : ''}; ${p.languages.join('/') || 'lang?'}${est}]`;
-      }).join('; ')}. Transcript has no timestamps; ASR is not wired in this build; use video subtitles or provide a transcript.`
-      : 'ASR is off by default and not wired in this build; use video subtitles or provide a transcript.',
+    hint: asrMode === 'off'
+      ? `ASR is off by default. Host ASR fallback is opt-in: set asr=host; only a ready host-local provider is called (never cloud). Host providers: ${providerListText}. Segment timestamps are chunk boundaries (45s), not word-level.`
+      : asrMode === 'endpoint'
+        ? 'asr=endpoint is not implemented; use asr=host with a ready host-local provider or keep captions/user transcripts.'
+        : readyLocal
+          ? `Host ASR fallback enabled (asr=host); ready local provider ${readyLocal.id}. Machine transcript only, chunk-boundary timestamps (45s); verify names/numbers and do not treat it as word-level precision.`
+          : `Host ASR fallback is configured (asr=host) but no host-local provider is ready. Local: ${localProviders.map((p) => `${p.id} [${p.preparation ?? '?'}]`).join(', ') || 'none'}. Prepare/load the provider in DSH speech settings first; no audio is sent until it is ready.`,
   };
 
   // CDP user session: check opt-in config only (no socket probing to avoid noise).

@@ -15,10 +15,10 @@
 | `rd_retrieve` 公开层 + 宿主发现/搜索 + 可选 CDP 用户会话 | 真实平台探针验证；CDP 用 headless Edge 实机验证读取可见文本 |
 | `rd_video` probe/pack + 帧门禁 + `proves` | 真实 YouTube 视频验证（61 段字幕，覆盖 99%；2 帧抽检；无 proves 的帧不进 supports） |
 | `rd_writing` dissect/check/review/prepare | 3 篇真实 PDF TOC 验证；`prepare` 无人签主张时拒绝 |
-| Zotero 只读（`rd_library_find(source=zotero)`） | 已接；本地 API 优先 + **DB 副本只读降级**；2026-12-21 Zotero 运行态实测：API 与 DB 副本均为 3 条顶层书目/1 集合，逐字段一致；查询对齐 `qmode=everything`、日期/标签顺序已修；批注未接入 |
+| Zotero 只读（`rd_library_find(source=zotero)`） | 已接；本地 API 优先 + **DB 副本只读降级**；2026-12-21 Zotero 运行态实测：API 与 DB 副本均为 3 条顶层书目/1 集合，逐字段一致；查询对齐 `qmode=everything`、日期/标签顺序已修；**批注已接入**（API/DB 同构 1 条 highlight，live 显示） |
 | 文档单一源（skills/*.md 生成 + drift 检查） | `check-skills.mjs` 通过 |
-| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：50 文件 / 388.3 KiB（2026-12-21，含 M1.1–M1.5、Zotero 对照/批注与 M2 评测驱动的 lint/PDF 修复、CI 行尾归一化脚本） |
-| 离线测试 | 58 通过 / 0 失败（`node --test test/*.test.mjs`，2026-12-21：host contract 4 + Zotero DB/API 4 + 搜索重试 5 + GitHub token 1 + 写锁 3 + 引用核验 7 + lint/PDF 5 + 既有流程/契约） |
+| 打包检查（无密钥、无 kb/.desk、无大文件） | `check-package.mjs` 通过：52 文件 / 408.6 KiB（2026-12-21，含 M1.1–M1.5、Zotero 对照/批注、M2 评测驱动的 lint/PDF 修复、CI 行尾归一化、可选 ASR 回退） |
+| 离线测试 | 62 通过 / 0 失败（`node --test test/*.test.mjs`，2026-12-21：host contract 4 + Zotero DB/API 4 + ASR 4 + 搜索重试 5 + GitHub token 1 + 写锁 3 + 引用核验 7 + lint/PDF 5 + 既有流程/契约） |
 | Git 提交 | 6 个提交（7280aef、2394c98、b508ae2、b9c1d6e、d248da9 等） |
 
 ## 关键设计决定（实现时确定，需写进后续文档）
@@ -30,7 +30,7 @@
 5. **CDP 用户会话**：`scope=user-session` 走 `src/adapters/cdp.js`——默认拒绝，host 必须在 `cdpAllowHosts` 逐字列出；找精确 URL 标签页（或同 host 已开标签）；只执行 `Runtime.evaluate` 读取 `document.title/location.href/document.body.innerText`，不读 cookie/storage，不点击不导航。端口未开/无标签/非允许 host 分别返回 `unsupported`/`login_required`/`blocked`。
 6. **Zotero 只读**接入 `rd_library_find(source=zotero)`（不新增第 14 个工具；原 `rd_library_find` 扩展 `source` 枚举）。
 7. **`rd_video` 帧抽取实际链路**：ffmpeg 检测顺序 `PATH → imageio_ffmpeg`（`findBinaries`）；YouTube 先 `yt-dlp -g` 解析直链（格式选择器回退：`160 → 133 → 18 → worst[height<=240][vcodec!=none] → best[height<=240] → best`，因本机无 deno JS runtime 时只有部分格式可解），再 ffmpeg 抽帧。本机无系统 ffmpeg，但 imageio_ffmpeg 可用。
-8. **ASR 未接线**：宿主 `speechToText` 有 2 个 provider，但 `Transcript` 无时间戳；按蓝图原则不伪造时间戳，`rd_capability` 报 `unsupported` 并给提示；`rd_video` 只用字幕。
+8. **ASR 可选宿主本地回退（默认 off）**：宿主 `Transcript` 无时间戳；`asr=host` 时仅无字幕且 host-local provider `ready` 才按 45s 真实音频块转写，段级时间来自块边界，不伪造逐词时间，不接云、不自动下载模型；默认 off 时 `rd_video` 只用字幕。
 9. **`rd_library_find` 返回**新增 `source`（ledger/zotero）、`status`、`note` 可选字段；ledger 路径不带 status（schema 允许省略）。
 10. **YAML patch 配置**仍为 `kbDir/registerSkills/cdpPort/cdpAllowHosts/asr`；CDP 默认 `[]` 关闭。
 
@@ -170,9 +170,19 @@ node --test test/*.test.mjs
 - **验证执行**：真实 loopback HTTP 429→200 / 503→200 / daily_budget 不重试（通过）；匿名 `rd_retrieve('https://github.com/m-bain/whisperX')` 成功（status ok，official-api）；真实 token 认证因无凭据未执行；CDP 登录页未执行（9222 无监听、未配置）；`/sign` `/rule` 真实 GUI 命令需人工输入（离线 handler 测试通过；本轮 Computer Use 授权超时无法查看窗口）；详细步骤见验证文档。
 - **工具结果**：测试 **58 通过 / 0 失败**；`check-package` **50 文件 / 388.3 KiB**；schema **13 工具 / 9,944 字符**；TEMP 无 `rd-*`。
 
+## 2026-12-21 第四轮：宿主本地 ASR 回退实现 + 模型 429 事件调查
+
+依据与记录：[ASR-HOST-FALLBACK-IMPLEMENTATION-2026-12-21.md](ASR-HOST-FALLBACK-IMPLEMENTATION-2026-12-21.md)、[INCIDENT-2026-12-21-MODEL-429.md](INCIDENT-2026-12-21-MODEL-429.md)、[ADR-2026-12-21-ASR-GOAL-FIRST.md](ADR-2026-12-21-ASR-GOAL-FIRST.md)。
+
+- **用户决定**：同意 ASR 降级顺序 1–4（平台字幕 → 用户登录态/章节 → 用户提供转写 → ASR）；对无字幕视频希望"音频转文本 + 视频图像"结合以更完整；随后要求"直接继续推进插件开发"并查明运行中出现的一次 429。
+- **ASR 宿主本地回退（已实现，默认 off）**：新增 `src/adapters/asr.js`（`inspectHostSpeech` / `transcribeChunks` / `transcribeWithHostAsr`）；`rd_video` 仅在无字幕且 `cfg.asr==='host'` 且 provider `ready` 时：yt-dlp 下载 bestaudio → ffmpeg 转 16k mono PCM16 并 45s 分块 → 逐块调用宿主 `speechToText`（只选 host-local，排除 cloud）→ 生成真实块边界段级时间。输出 `transcript.source='host-asr'`、`machine:true`、`timestampPrecision='chunk-boundary-segment'`、`asr-*` flags 与 `asr` envelope；失败块显式记录、不编造时间戳；不调用 prepare、不下载模型；`asr=endpoint` 仍未实现。`rd_capability` 的 `asrHost` 反映开关状态。热重载后 live `rd_capability` 正常（ASR：off）。
+- **模型 429 调查**：解压并只读分析 DSH 当前会话 `session-80ea4131-.../session.v4.jsonl.zstd`（8,520 事件）：目标 `requestId 5d577a6e-...` 属于 DSH 宿主对 `workbuddy/deepseek-v4.1-flash` 的模型请求自动重试（`llm/retry` seq 8340，15:49:13，`retry:1/5`，`delayMs:479.19`，`failure:{code:RATE_LIMIT,status:429}`，body `type:model_busy, code:14003`），15:49:19 同 step 成功返回；**与插件搜索重试无关**，未改插件重试逻辑。同期 turn 25 step 35 曾 5 次重试耗尽，`turn/end` 以 RATE_LIMIT 结束；该会话共 18 条 `llm/retry`。
+- **工具结果**：测试 **62 通过 / 0 失败**（原 58 + ASR 4）；`check-package` **52 文件 / 408.6 KiB**；schema **13 工具 / 9,947 字符**（headroom 53）；TEMP 无 `rd-*`。
+
 ## 下一步建议（2026-12-21）
 
 1. **toolview 截图确认**：在对话里点开“已完成，用时…”折叠的 `rd_status` 行（或设置 Work details=完全展开/Verbose），确认四计数块/角色条/深度条/张力/能否开写/下一步为卡片而非文本；若失败反馈截图/控制台，我再查 client 模块加载与渲染。
 2. **Zotero**：本地 API 与 DB 副本对照已完成（2026-12-21）；待用户决定批注映射、是否加 DB 降级关闭开关。
 3. **CDP（可选）**：按 `research-desk/docs/CDP-GUIDE.md` 启动 9222 的 Edge、自行登录并留标签，把 host 写入 profile 的 `research-desk` 行 `cdpAllowHosts`；之后测 `rd_retrieve(scope=user-session)`。当前 `rd_capability` 仍报 cdp unsupported（未配置白名单/未启动）。
-4. **M1/M2 决策**：M2 评测集已获用户批准（进行中）；ASR 待用户确认小试点三问（见 ADR），确认前保持 `asr=off`；发布市场及包名仍未决定，版本策略已定为随 DSH 更新。
+4. **ASR 高精度路线**：宿主块级回退已实现（默认 off）；若要逐词/高精度，需用户同意安装 faster-whisper/WhisperX 并做小样本 CER/WER 对照（见 ADR 第 6 节）。
+5. **发布**：已推送 `origin/master`（Public，CI 最新 run 成功）；后续待用户确认是否创建 tag/Release 与放入 DSH 插件市场的时机/包名。模型 429 属宿主/模型层，偶发且自动恢复，无需改插件。

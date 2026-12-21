@@ -14,22 +14,24 @@
 - M1.4 台账写锁：`kb/.write.lock`，3s 等待后 `ledger-locked`，30s 陈旧回收，token 归属校验。
 - M1.5 `rd_search(op=verify)` 字段级核验：`verified/mismatch/partial/unknown/not-given` + 总体 `verdict`；搜索回退需标题相似度 ≥0.7；不自动改 DOI。
 - M2 评测集 v0.1（本地 PDF 不入库）：6 篇范文 + 24 篇留出 PDF（manifest 记录来源/SHA-256/许可证）、36 条中英 lint 对照、171 条章节角色草稿标注（**待人工复核**）、零依赖 `research/eval/run-eval.mjs`。
-- `rd_capability` 只读显示宿主 ASR provider 事实（`sensevoice-local`、`deepseek-asr`）；ASR 仍未接线。
+- `rd_capability` 只读显示宿主 ASR provider 事实（`sensevoice-local`、`deepseek-asr`）；并反映 `asr` 开关状态（off/host/endpoint）。
 - 根目录 README、GitHub Actions CI、发布检查清单、ASR 方案评估 ADR（未实现 ASR）。
 - 评测驱动修复：中文枚举规则补 改进/优化/完善/验证/评估/比较/分析；PDF 角色分类扩充 methods/results/related-work/back-matter 规则。
 - CI 修复：`build-skills.mjs` / `check-skills.mjs` 先归一化 CRLF→LF；新增 `.gitattributes` 强制文本 LF；GitHub Actions 升级到 checkout@v5 / setup-node@v5 并增加 CRLF 回归步骤（首轮 CI 在 Windows runner 因 autocrlf 报 `skills.gen.js is out of date`）。
+- `rd_video` 可选宿主本地 ASR 回退（`asr=host`，默认 off）：仅无字幕且 host-local provider ready 时，yt-dlp 下载音频→ffmpeg 转 16k mono PCM16 并按 45s 分块→逐块调用宿主 `speechToText`；输出机器转写标记与真实块边界时间（段级，非逐词），不接云、不自动 prepare/下载模型；失败块显式记录；`asr=endpoint` 仍未实现。新增 `test/asr.test.mjs` 4 项（详见 `research/ASR-HOST-FALLBACK-IMPLEMENTATION-2026-12-21.md`）。
 
 ### Verification
 
-- 58 offline tests pass / 0 fail；check-package 50 files / 388.3 KiB；schema 13 tools / 9,944 chars。
+- 62 offline tests pass / 0 fail；check-package 52 files / 408.6 KiB；schema 13 tools / 9,947 chars（headroom 53）。
 - Zotero 10.0.11 本地 API 与 DB 副本：3 条书目 / 1 集合 / 逐字段一致 / 1 条批注归一化一致。
 - 2026-12-21 live：plugin hot reload applied；`rd_capability`、`rd_library_find`（含批注）成功；Zotero API vs DB 副本 1 条批注归一化一致。
 - 2026-12-21 real loopback HTTP：429→200（attempts=2）、503→200（attempts=2）、daily-budget 429 不重试（attempts=1）。
 - 2026-12-21 匿名 GitHub：`rd_retrieve` 读取 `m-bain/whisperX` 成功；真实 token 认证因无凭据未执行（见 `research/VERIFICATION-ROUND2-2026-12-21.md`）。
-- 2026-12-21 GitHub：`git push -u origin master` 成功（`bigbaisha-lan/dsh-sci-bundle`，remote HEAD → master）；GitHub API 实测仓库当前为 **Public**；首轮 CI 失败原因已定位并修复（Windows autocrlf 行尾导致生成技能模块不一致）；修复提交 `22482df` 的 CI run 50754239835 **success**。
+- 2026-12-21 GitHub：`git push -u origin master` 成功（`bigbaisha-lan/dsh-sci-bundle`，remote HEAD → master）；GitHub API 实测仓库当前为 **Public**；首轮 CI 失败原因已定位并修复（Windows autocrlf 行尾导致生成技能模块不一致）；修复提交 `22482df` 的 CI run 50754239835 **success**；docs commit `2a9e957` 的 CI run 50755096873 **success**。
+- 2026-12-21 模型 429 调查：用户看到的 429 model_busy/14003 是 DSH 宿主对 workbuddy/deepseek-v4.1-flash 的模型请求自动重试（`llm/retry`），非插件搜索重试；目标 requestId 在 1 次重试后于 15:49:19 恢复；同期 turn 25 step 35 曾 5 次耗尽并以 RATE_LIMIT 结束（详见 `research/INCIDENT-2026-12-21-MODEL-429.md`）。
 
 ### Pending
 
-- 发布：本地 git 尚无 GitHub remote，环境无 `gh` 与 `GITHUB_TOKEN`；需用户提供仓库 URL 与凭据后由 `git push` 推送。
+- 发布：已推送 `origin/master`（Public）；后续待用户确认是否创建 tag/Release 及放入 DSH 插件市场的时机与包名。
 - M2 人工金标复核（171 条中 0 条已复核）。
-- ASR 决策（见 `research/ADR-2026-12-21-ASR-GOAL-FIRST.md`）；未批准前不实现。
+- ASR 宿主本地回退已实现（默认 off）；若要逐词/高精度，仍需评估 faster-whisper/WhisperX 小样本对照（见 `research/ADR-2026-12-21-ASR-GOAL-FIRST.md` 与实现记录）。

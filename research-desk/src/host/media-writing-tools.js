@@ -21,6 +21,7 @@ import {
   computeCoverage, parseSubtitles, buildArgumentCards, candidateTimes,
   findBinaries, ytdlpProbe, frameStatsAt, frameGate, ytdlpResolveStream,
 } from '../adapters/media.js';
+import { transcribeWithHostAsr } from '../adapters/asr.js';
 import { extractPdfStructure, buildSpec } from '../adapters/pdf.js';
 import { diagnoseDocument, analyseParagraph, analyseGap, splitSections } from '../core/lint.js';
 
@@ -42,7 +43,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
   registerTool(ctx, {
     name: 'rd_video',
     description:
-      'Video URL -> argument card: probe metadata/subtitles/coverage; pack frame-gated cards requiring proves. ASR off; no invented timestamps.',
+      'Video URL -> argument card: probe metadata/subtitles/coverage; pack frame-gated cards requiring proves. ASR opt-in; no invented timestamps.',
     parameters: jsonSchema({
       op: { type: 'string', enum: ['probe', 'pack'] },
       url: { type: 'string', description: 'Video URL.' },
@@ -64,14 +65,19 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
         const out = [`rd_video(${v.op}) 状态：${v.status}`];
         if (r?.title) out.push(`标题：${r.title}`, `平台：${r.platform} · 时长：${r.durationSec ?? '?'}s`);
         if (r?.transcript) {
-          out.push(`字幕：${r.transcript.available ? `${r.transcript.segments?.length ?? 0} 段` : '无'} · 覆盖 ${r.transcript.coverage === null ? '未知' : `${Math.round(r.transcript.coverage * 100)}%`}${r.transcript.captionPartial ? '（部分字幕 captionPartial）' : ''}`);
+          const label = r.transcript.source === 'host-asr' ? '机器转写（宿主 ASR，段级时间）' : '字幕';
+          out.push(`${label}：${r.transcript.available ? `${r.transcript.segments?.length ?? 0} 段` : '无'} · 覆盖 ${r.transcript.coverage === null ? '未知' : `${Math.round(r.transcript.coverage * 100)}%`}${r.transcript.captionPartial ? '（部分字幕 captionPartial）' : ''}${r.transcript.asrPartial ? '（部分转写 asrPartial）' : ''}`);
+          if (r.transcript.source === 'host-asr') out.push('注意：ASR 为机器转写，时间来自真实音频分块边界（段级，非逐词）；专名、数字与低置信内容需复核，不保证逐字精准。');
+        }
+        if (r?.asr && r.asr.requested && r.asr.requested !== 'off' && !r.asr.used) {
+          out.push(`ASR 未使用（${r.asr.requested}）：${r.asr.reason ?? r.asr.status ?? 'unavailable'}${r.asr.providerId ? `（provider=${r.asr.providerId} phase=${r.asr.phase ?? '?'}）` : ''}`);
         }
         if (r?.frames) {
           out.push(`候选帧 ${r.frames.length}：保留 ${r.frames.filter((f) => !f.skipped).length} · 跳过 ${r.frames.filter((f) => f.skipped).length}（带原因）`);
           for (const f of r.frames.slice(0, 6)) out.push(f.skipped ? `· t=${f.t}s 跳过：${f.skipReason}` : `· t=${f.t}s ${f.proves ? `证明：${f.proves}` : '（无 proves，不进 supports）'}`);
         }
         if (r?.flags) out.push(`标记：${r.flags.length > 0 ? r.flags.join(', ') : '无'}`);
-        if (r?.flags?.includes('no-transcript')) out.push('没有转录：不产出口头上的论点卡；可开启 asr 或提供字幕文件。');
+        if (r?.flags?.includes('no-transcript')) out.push('没有转录：不产出口头上的论点卡；可提供字幕文件，或配置 asr=host 并准备就绪的宿主本地 ASR provider。');
         return out.filter(Boolean).join('\n');
       }),
     },
@@ -81,11 +87,40 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
       try {
         const bins = await findBinaries();
         const yt = await ytdlpProbe(url, { ytdlpPath: bins.ytdlp });
+        const subtitleSegments = Array.isArray(yt.segments) ? yt.segments : [];
+        let segments = subtitleSegments;
+        let transcriptSource = subtitleSegments.length > 0 ? 'ytdlp' : 'none';
+        let asrInfo = { requested: cfg.asr ?? 'off', attempted: false, used: false };
+        if (subtitleSegments.length === 0 && cfg.asr === 'host') {
+          const r = await transcribeWithHostAsr({
+            speech: ctx.get?.('speechToText'),
+            url,
+            ytdlpPath: bins.ytdlp,
+            ffmpegPath: bins.ffmpeg,
+          });
+          const { segments: asrSegments, ...meta } = r;
+          asrInfo = { requested: 'host', ...meta };
+          if (r.used && Array.isArray(asrSegments) && asrSegments.length > 0) {
+            segments = asrSegments;
+            transcriptSource = 'host-asr';
+          }
+        } else if (subtitleSegments.length === 0 && cfg.asr === 'endpoint') {
+          asrInfo = { requested: 'endpoint', attempted: false, used: false, status: STATUS.UNSUPPORTED, reason: 'endpoint-not-implemented' };
+        }
         if (args.op === 'probe') {
           const platform = /youtu/u.test(url) ? 'youtube' : /bilibili|b23\.tv/u.test(url) ? 'bilibili' : 'other';
           const base = await retrieveByUrl(url, { web: ctx.get?.('web') });
           const durationSec = yt.durationSec ?? base.raw?.durationSec ?? 0;
-          const coverage = yt.segments?.length ? computeCoverage(yt.segments, durationSec) : { coverage: 0, partial: true };
+          const coverage = segments.length > 0 ? computeCoverage(segments, durationSec) : { coverage: 0, partial: true };
+          const flags = [];
+          if (segments.length === 0) flags.push('no-transcript');
+          if (transcriptSource === 'host-asr') {
+            flags.push('asr-machine-transcript', 'asr-segment-timestamps');
+            if (coverage.partial) flags.push('asr-partial');
+          } else if (segments.length > 0 && coverage.partial) {
+            flags.push('caption-partial');
+          }
+          if (cfg.asr === 'host' && !asrInfo.used) flags.push(`asr-unavailable:${asrInfo.reason ?? asrInfo.status ?? 'unknown'}`);
           return {
             op: 'probe',
             status: yt.status === STATUS.OK ? STATUS.OK : (base.capability.status === STATUS.OK ? STATUS.PARTIAL : yt.status),
@@ -94,24 +129,24 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
               platform,
               durationSec,
               transcript: {
-                available: (yt.segments?.length ?? 0) > 0,
-                source: yt.segments?.length ? 'ytdlp' : 'none',
-                segments: yt.segments ?? [],
+                available: segments.length > 0,
+                source: transcriptSource,
+                machine: transcriptSource === 'host-asr',
+                timestampPrecision: transcriptSource === 'host-asr' ? 'chunk-boundary-segment' : 'cue',
+                segments: segments.slice(0, 200),
                 coverage: coverage.coverage,
-                captionPartial: coverage.partial,
+                captionPartial: transcriptSource !== 'host-asr' ? coverage.partial : false,
+                asrPartial: transcriptSource === 'host-asr' ? coverage.partial : false,
               },
+              asr: asrInfo,
               chapters: [],
-              flags: [
-                ...(coverage.partial ? ['caption-partial'] : []),
-                ...((yt.segments?.length ?? 0) === 0 ? ['no-transcript'] : []),
-              ],
+              flags,
               bins: { ytdlp: bins.ytdlp ?? null, ffmpeg: bins.ffmpeg ?? null },
             },
           };
         }
         // op=pack
         const durationSec = yt.durationSec ?? 0;
-        const segments = yt.segments ?? [];
         const times = Array.isArray(args.frameTimes) && args.frameTimes.length > 0
           ? args.frameTimes.map(Number).filter((n) => Number.isFinite(n) && n >= 2)
           : candidateTimes({ segments, durationSec, maxCandidates: 8 });
@@ -146,6 +181,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
           frameCandidates: frames,
           provesBy: Array.isArray(args.proves) ? args.proves : [],
           claim: args.claim,
+          transcriptSource,
         });
         // When frames could not be extracted, say so explicitly (and why).
         if (!gateImplemented) {
@@ -155,7 +191,8 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
           card.frames = frames.map((f) => ({ t: f.t, skipped: true, skipReason: 'ffmpeg-unavailable-or-remote-fetch-failed' }));
           card.counts.framesCandidate = frames.length;
         }
-        return { op: 'pack', status: STATUS.OK, result: { ...card, sourceStatus: yt.status } };
+        if (cfg.asr === 'host' && !asrInfo.used) card.flags.push(`asr-unavailable:${asrInfo.reason ?? asrInfo.status ?? 'unknown'}`);
+        return { op: 'pack', status: STATUS.OK, result: { ...card, asr: asrInfo, sourceStatus: yt.status } };
       } catch (error) {
         return { op: args.op, status: STATUS.ERROR, result: { error: String(error?.message ?? error).slice(0, 300) } };
       }

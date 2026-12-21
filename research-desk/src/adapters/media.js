@@ -90,6 +90,8 @@ export function frameGate(candidate, options = {}) {
 export function buildArgumentCards(input) {
   const { url, title, platform, durationSec, segments = [], frameCandidates = [], provesBy = [] } = input;
   const coverage = computeCoverage(segments, durationSec);
+  const transcriptSource = input.transcriptSource ?? (segments.length > 0 ? 'platform-or-ytdlp' : 'none');
+  const isAsr = transcriptSource === 'host-asr';
   const frames = [];
   for (const cand of frameCandidates) {
     // Candidates may arrive already gated (accepted/skipReason) or with raw
@@ -114,9 +116,12 @@ export function buildArgumentCards(input) {
     durationSec,
     transcript: {
       available: segments.length > 0,
-      source: input.transcriptSource ?? (segments.length > 0 ? 'platform-or-ytdlp' : 'none'),
+      source: transcriptSource,
+      machine: isAsr,
+      timestampPrecision: isAsr ? 'chunk-boundary-segment' : 'cue',
       coverage: coverage.coverage,
-      captionPartial: coverage.partial,
+      captionPartial: !isAsr && coverage.partial,
+      asrPartial: isAsr && coverage.partial,
       segments: segments.slice(0, 200),
     },
     claim: claimText ? { text: claimText, evidenceKind: 'video-demonstration' } : null,
@@ -129,7 +134,8 @@ export function buildArgumentCards(input) {
       framesWithProves: usableFrames.length,
     },
     flags: [
-      ...(coverage.partial && segments.length > 0 ? ['caption-partial'] : []),
+      ...(coverage.partial && segments.length > 0 ? [isAsr ? 'asr-partial' : 'caption-partial'] : []),
+      ...(isAsr ? ['asr-machine-transcript', 'asr-segment-timestamps'] : []),
       ...(segments.length === 0 ? ['no-transcript'] : []),
       ...(usableFrames.length === 0 ? ['no-provenance-frames'] : []),
     ],
