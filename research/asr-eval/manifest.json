@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "createdAt": "2026-12-21",
+  "note": "固定清单。dev 用于 harness 调试；test 仅在 harness 写完后跑一次；两者均为本地 TTS 合成语音+已知文本（synthetic-tts-known-text），不是人工口语金标。silence 为幻觉负样本。真人语音对照待补。",
+  "splits": {
+    "dev": "harness 调试可用",
+    "test": "harness 写完才跑一次；本轮不据调参反复查看"
+  },
+  "samples": [
+    {
+      "id": "tts-zh-dev",
+      "split": "dev",
+      "audio": "corpus/audio/tts-zh-dev.wav",
+      "reference": "插件本质上是一个接收 Context 的函数。它声明自己依赖哪些服务，在 Context 上注册新的能力，并在卸载时让框架统一清理。",
+      "referenceSource": "synthetic-tts-known-text",
+      "language": "zh",
+      "durationSec": 13.9,
+      "sha256": "9c6a35de6b7642ce0ad40992a028b6f6841311f2b5cf1d310adc3fafbbaed6c8",
+      "license": "本地 Windows SAPI 合成，文本由本清单定义，无第三方权利",
+      "keyTerms": ["Context", "插件", "卸载"],
+      "voice": "Microsoft Huihui Desktop"
+    },
+    {
+      "id": "tts-zh-test",
+      "split": "test",
+      "audio": "corpus/audio/tts-zh-test.wav",
+      "reference": "版本号是二点零点零，发布时间是二零二六年十二月二十一日。只有人类可以把主张标记为已验证。",
+      "referenceSource": "synthetic-tts-known-text",
+      "language": "zh",
+      "durationSec": 10.35,
+      "sha256": "ad925c3c490dc2995cb43a849ef7936ea5d6eea876d50896ed89e7ca25e0970c",
+      "license": "本地 Windows SAPI 合成，文本由本清单定义，无第三方权利",
+      "keyTerms": ["二点零点零", "二零二六年十二月二十一日", "已验证"],
+      "voice": "Microsoft Yaoyao"
+    },
+    {
+      "id": "tts-en-dev",
+      "split": "dev",
+      "audio": "corpus/audio/tts-en-dev.wav",
+      "reference": "The argument ledger pins every claim to a passage or a timestamp, and only a human may sign off.",
+      "referenceSource": "synthetic-tts-known-text",
+      "language": "en",
+      "durationSec": 6.52,
+      "sha256": "8ed1d9c7f796716e157eeb6b4714318e22eabac926854b34f6aa349bc9d6820d",
+      "license": "本地 Windows SAPI 合成，文本由本清单定义，无第三方权利",
+      "keyTerms": ["argument ledger", "timestamp", "human"],
+      "voice": "Microsoft Zira Desktop"
+    },
+    {
+      "id": "tts-en-test",
+      "split": "test",
+      "audio": "corpus/audio/tts-en-test.wav",
+      "reference": "Faster whisper uses CTranslate2, and the measured word error rate was twelve percent on five samples.",
+      "referenceSource": "synthetic-tts-known-text",
+      "language": "en",
+      "durationSec": 7.08,
+      "sha256": "1e5c8da0c0b3ddd728571ff267c433d138c83fd98a24e1c85e6224ae8612cc64",
+      "license": "本地 Windows SAPI 合成，文本由本清单定义，无第三方权利",
+      "keyTerms": ["CTranslate2", "word error rate", "twelve percent"],
+      "voice": "Microsoft Zira Desktop"
+    },
+    {
+      "id": "silence-negative",
+      "split": "dev",
+      "audio": "corpus/audio/silence.wav",
+      "reference": "",
+      "referenceSource": "negative-control",
+      "language": "en",
+      "durationSec": 5.0,
+      "sha256": "262d1f34f300560a4c82ba8127ddea9e1d72946f187fdbd3e8f70ee096077aec",
+      "license": "本地生成（全零 PCM），无第三方权利",
+      "keyTerms": [],
+      "silence": true
+    }
+  ]
+}

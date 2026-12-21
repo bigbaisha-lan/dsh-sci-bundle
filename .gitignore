@@ -1,6 +1,10 @@
 # 依赖
 node_modules/
 
+# 隔离 venv（ASR 对照实验，绝不入库、绝不污染系统 Python）
+.venv-asr/
+.venv*/
+
 # 浏览器调试 profile（含登录态，绝不进版本库）
 _edge_profile/
 
@@ -20,6 +24,16 @@ papers/
 
 # M2 评测集 PDF 本体：只存本地，不进库、不进插件包（manifest 记录来源/哈希/许可证）
 research/eval/corpus/
+
+# ASR 对照：音频、模型权重、下载 wheels 只存本地
+research/asr-eval/corpus/
+research/asr-eval/wheels/
+research/asr-eval/models/
+
+# pip 在本目录遗留的临时解包目录（代理stalled 时产生）
+pip-unpack-*/
+__pycache__/
+*.pyc
 
 # 编辑器
 .vscode/

@@ -1,0 +1,95 @@
+{
+  "generatedAt": "2026-12-21T18:22:26+08:00",
+  "model": "C:\\Users\\Administrator\\Desktop\\插件开发\\research\\asr-eval\\models\\faster-whisper-base",
+  "device": "cpu",
+  "computeType": "int8",
+  "beamSize": 5,
+  "wordTimestampsRequested": true,
+  "split": "test",
+  "manifest": "C:\\Users\\Administrator\\Desktop\\插件开发\\research\\asr-eval\\manifest.json",
+  "manifestSha256": "90001d2e5a8a269cb1bf8907569db68f6a814637741a962c94bf2eadce0c26f4",
+  "versions": {
+    "faster_whisper": "1.2.1",
+    "jiwer": "4.0.0",
+    "python": "3.14.3"
+  },
+  "samples": [
+    {
+      "id": "tts-zh-test",
+      "split": "test",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 10.35,
+      "wallSec": 0.918,
+      "rtfx": 11.276,
+      "cer": 0.3659,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 31,
+      "referenceSource": "synthetic-tts-known-text",
+      "keyTerms": {
+        "total": 3,
+        "missed": [
+          "二点零点零",
+          "二零二六年十二月二十一日",
+          "已验证"
+        ],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "ad925c3c490dc2995cb43a849ef7936ea5d6eea876d50896ed89e7ca25e0970c",
+      "hypothesis": "版本号是2.0.0 发布时间是2026年12月21日。只有人类可以把主张标记为以验证。",
+      "reference": "版本号是二点零点零，发布时间是二零二六年十二月二十一日。只有人类可以把主张标记为已验证。"
+    },
+    {
+      "id": "tts-en-test",
+      "split": "test",
+      "status": "ok",
+      "language": "en",
+      "durationSec": 7.08,
+      "wallSec": 0.671,
+      "rtfx": 10.555,
+      "cer": 0.2143,
+      "wer": 0.375,
+      "wordTimestamps": true,
+      "words": 19,
+      "referenceSource": "synthetic-tts-known-text",
+      "keyTerms": {
+        "total": 3,
+        "missed": [
+          "CTranslate2",
+          "twelve percent"
+        ],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "1e5c8da0c0b3ddd728571ff267c433d138c83fd98a24e1c85e6224ae8612cc64",
+      "hypothesis": "Faster whisper uses c-tron slate 2, and the measured word error rate was 12% on 5 samples.",
+      "reference": "Faster whisper uses CTranslate2, and the measured word error rate was twelve percent on five samples."
+    }
+  ],
+  "aggregate": {
+    "meanCer": 0.2901,
+    "cerSamples": 2,
+    "meanWer": 0.375,
+    "werSamples": 1,
+    "medianTimingDelta": null,
+    "timingCues": 0,
+    "keyTermsTotal": 6,
+    "keyTermsMissed": 5,
+    "keyTermsSpurious": 0,
+    "hallucinations": 0
+  }
+}

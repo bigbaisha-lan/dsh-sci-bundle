@@ -1,0 +1,119 @@
+{
+  "generatedAt": "2026-12-21T18:21:29+08:00",
+  "model": "C:\\Users\\Administrator\\Desktop\\插件开发\\research\\asr-eval\\models\\faster-whisper-base",
+  "device": "cpu",
+  "computeType": "int8",
+  "beamSize": 5,
+  "wordTimestampsRequested": true,
+  "split": "dev",
+  "manifest": "C:\\Users\\Administrator\\Desktop\\插件开发\\research\\asr-eval\\manifest.json",
+  "manifestSha256": "90001d2e5a8a269cb1bf8907569db68f6a814637741a962c94bf2eadce0c26f4",
+  "versions": {
+    "faster_whisper": "1.2.1",
+    "jiwer": "unknown",
+    "python": "3.14.3"
+  },
+  "samples": [
+    {
+      "id": "tts-zh-dev",
+      "split": "dev",
+      "status": "ok",
+      "language": "zh",
+      "durationSec": 13.9,
+      "wallSec": 1.215,
+      "rtfx": 11.436,
+      "cer": 0.2931,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 46,
+      "referenceSource": "synthetic-tts-known-text",
+      "keyTerms": {
+        "total": 3,
+        "missed": [
+          "卸载"
+        ],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "9c6a35de6b7642ce0ad40992a028b6f6841311f2b5cf1d310adc3fafbbaed6c8",
+      "hypothesis": "插件本質上是一個接收Context的寒暑 他聲明自己依賴哪些服務 在Context上註冊新的能力 並在現在實際讓框架統一清理",
+      "reference": "插件本质上是一个接收 Context 的函数。它声明自己依赖哪些服务，在 Context 上注册新的能力，并在卸载时让框架统一清理。"
+    },
+    {
+      "id": "tts-en-dev",
+      "split": "dev",
+      "status": "ok",
+      "language": "en",
+      "durationSec": 6.52,
+      "wallSec": 0.699,
+      "rtfx": 9.324,
+      "cer": 0.0,
+      "wer": 0.0,
+      "wordTimestamps": true,
+      "words": 19,
+      "referenceSource": "synthetic-tts-known-text",
+      "keyTerms": {
+        "total": 3,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": false,
+      "hallucinated": false,
+      "sha256": "8ed1d9c7f796716e157eeb6b4714318e22eabac926854b34f6aa349bc9d6820d",
+      "hypothesis": "The argument ledger pins every claim to a passage or a timestamp, and only a human may sign off.",
+      "reference": "The argument ledger pins every claim to a passage or a timestamp, and only a human may sign off."
+    },
+    {
+      "id": "silence-negative",
+      "split": "dev",
+      "status": "ok",
+      "language": "en",
+      "durationSec": 5.0,
+      "wallSec": 0.56,
+      "rtfx": 8.926,
+      "cer": 1.0,
+      "wer": null,
+      "wordTimestamps": true,
+      "words": 1,
+      "referenceSource": "negative-control",
+      "keyTerms": {
+        "total": 0,
+        "missed": [],
+        "spurious": []
+      },
+      "timing": {
+        "cuesCompared": 0,
+        "medianAbsDeltaSec": null,
+        "samples": []
+      },
+      "silenceNegativeControl": true,
+      "hallucinated": true,
+      "sha256": "262d1f34f300560a4c82ba8127ddea9e1d72946f187fdbd3e8f70ee096077aec",
+      "hypothesis": "You",
+      "reference": ""
+    }
+  ],
+  "aggregate": {
+    "meanCer": 0.4310333333333333,
+    "cerSamples": 3,
+    "meanWer": 0.0,
+    "werSamples": 1,
+    "medianTimingDelta": null,
+    "timingCues": 0,
+    "keyTermsTotal": 6,
+    "keyTermsMissed": 1,
+    "keyTermsSpurious": 0,
+    "hallucinations": 1
+  }
+}
