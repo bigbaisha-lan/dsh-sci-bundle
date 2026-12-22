@@ -18,6 +18,7 @@
 - SSRF hardening: fulltext/generic web retrieval reject non-HTTP(S), userinfo, localhost/private/link-local/metadata literals and hostnames resolving to private addresses, validate each redirect, cap responses at 15 MiB.
 - Path safety: strict record ID pattern and slug validation on all ledger/search/review paths (no separators/dots); `/sign` rejects unknown decisions instead of silently treating them as `verified`.
 - Work-browser identity: marker is accepted only when PID is alive, profile dir matches, and the process command line contains the dedicated `--user-data-dir`; stale/wrong markers return `blocked`.
+- DOM-drift visibility: platform detail extraction already falls back from per-platform selectors to generic article/main/body; v3.1 now flags generic fallback as `raw.extractorFallback=true` with a capability note so a selector miss is not mistaken for full platform extraction.
 - Host credentials: `resolveKey` now calls `credentials.resolve(name)` with a string reference per current DSH API, retaining a legacy `{key}` fallback for mock compatibility.
 - `rd_video(pack)` status is `ok` only when both transcript and accepted frames exist; otherwise `partial`, or `unsupported` when both are missing (flags/degraded[] retained).
 - `failedItem` capability status now matches the outer platform error status instead of hard-coded `login_required`.
