@@ -38,8 +38,8 @@
 
 ## Test evidence (run on this machine)
 
-- `npm run check`: **121 tests, 114 pass, 0 fail, 7 skipped** (real-env tests are
-  opt-in); skills in sync; package ok (69 files, 745.2 KiB); schema budget ok
+- `npm run check`: **122 tests, 115 pass, 0 fail, 7 skipped** (real-env tests are
+  opt-in); skills in sync; package ok; schema budget ok
   (13 tools, 9,957 chars, headroom 43).
 - `RD_ASR_REAL=1 RD_MEDIA_REAL=1 node --test test/asr-real.test.mjs test/media-real.test.mjs`:
   **7/7 pass** — real faster-whisper small, AISHELL human sample, silence
@@ -92,6 +92,15 @@
   `mp.weixin.qq.com` was exercised through the real `rd_retrieve` handler with
   a mocked host and returned `engine=host-web-search-fallback`, 1 real article
   lead. A real host web_search is available in the running DSH.
+- **General lead-only search fallback**: when any platform search page is
+  login/captcha-gated or yields no items, `rd_retrieve(mode=search)` may use
+  host `web_search` restricted to that platform's domain, canonicalize and
+  keep only allowlisted result URLs, and label every item
+  `provenanceGrade=search-result-lead` with an explicit “leads only, not
+  logged-in search” note. Tested through the real handler with a mocked host
+  for X (`login_required` → fallback, status ok, 1 canonical
+  `x.com/jack/status/20` item). Unit test `named-platform search falls back...`
+  covers it; 122 tests now, 115 pass, 7 optional skipped.
 - **Live X single-post page**: dedicated work browser returned
   `https://x.com/jack/status/20` → `browser-cdp`, title `X 上的 jack (@jack)`,
   76 visible chars including the tweet text and counts. X search redirected to

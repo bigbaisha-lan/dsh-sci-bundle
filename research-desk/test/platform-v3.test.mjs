@@ -7,6 +7,7 @@ import {
 import { searchGithub, retrievePlatformUrl, openPlatformSession, retrievePlatformMedia } from '../src/adapters/platform-access.js';
 import { classifyGate, workBrowserSettings } from '../src/adapters/browser-broker.js';
 import { toNetscapeCookies } from '../src/adapters/platform-media.js';
+import { apply } from '../src/host/index.js';
 
 test('platform registry covers the 13 user-chosen platforms plus web', () => {
   assert.equal(PLATFORM_IDS.length, 14);
@@ -139,4 +140,37 @@ test('session/media helpers report honest unsupported states without side effect
   const m = await retrievePlatformMedia('https://www.zhihu.com/question/123', { platform: 'zhihu', cfg: {}, kind: 'audio' });
   // Zhihu has no yt-dlp media adapter: report unsupported, never pretend.
   assert.equal(m.status, 'unsupported');
+});
+
+test('named-platform search falls back to domain-restricted host discovery and labels leads honestly', async () => {
+  const tools = new Map();
+  const hostTools = {
+    web_search: { execute: async () => ({ sources: [
+      { url: 'https://x.com/jack/status/20?ref=abc', title: 'jack on X', snippet: 'just setting up my twttr' },
+      { url: 'https://example.com/not-x', title: 'wrong domain', snippet: 'should be filtered' },
+    ] }) },
+  };
+  const toolsService = {
+    register(d) { tools.set(d.name, d); return () => tools.delete(d.name); },
+    get(name) { return hostTools[name]; },
+  };
+  const ctx = {
+    tools: toolsService,
+    effect(fn) { if (typeof fn === 'function') fn(); },
+    get(n) {
+      if (n === 'tools') return toolsService;
+      if (n === 'commands' || n === 'skills') return { register() { return () => {}; } };
+      return undefined;
+    },
+    logger: { warn() {} },
+  };
+  apply(ctx, { registerSkills: false, proxy: '', asr: 'off' });
+  const r = await tools.get('rd_retrieve').execute({ mode: 'search', platform: 'x', scope: 'public', query: 'jack twitter', maxResults: 3 }, { agent: {} });
+  assert.equal(r.status, 'ok');
+  assert.equal(r.engine, 'host-web-search-fallback');
+  assert.equal(r.items.length, 1);
+  assert.equal(r.items[0].url, 'https://x.com/jack/status/20');
+  assert.equal(r.items[0].provenanceGrade, 'search-result-lead');
+  assert.match(r.items[0].capability.notes[0], /leads only/i);
+  assert.match(r.notes[0], /not logged-in search/i);
 });

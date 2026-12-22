@@ -66,6 +66,11 @@ Accounts and Vimeo (+ generic `web`).
   REST (optional `GITHUB_TOKEN`/`GH_TOKEN`); the others drive the platform's
   normal search page in the **dedicated work browser** over local CDP. With
   `platform` omitted it delegates to host discovery tools instead.
+  If a platform search page is login/captcha-gated or yields no items, the
+  handler may fall back to host `web_search` restricted to that platform's
+  domain (`engine=host-web-search-fallback`, `provenanceGrade=search-result-lead`).
+  That is lead-only, explicitly not a logged-in search and never evidence
+  until the item is opened.
 - `mode=url` / legacy `mode=platform`: GitHub/YouTube/Bilibili/Vimeo/X use
   stable public adapters first where sensible; browser-first platforms read
   the logged-in visible page. `scope=public` refuses the work profile for

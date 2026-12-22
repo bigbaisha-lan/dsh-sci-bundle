@@ -21,6 +21,13 @@ import {
 import { registerTool, renderText, jsonSchema } from './tool-kit.js';
 import { resolveKey, workdirFor } from './search-tools.js';
 
+const HOST_SEARCH_SITE = {
+  x: 'site:x.com', douyin: 'site:douyin.com', tiktok: 'site:tiktok.com', facebook: 'site:facebook.com',
+  xiaohongshu: 'site:xiaohongshu.com', zhihu: 'site:zhihu.com', weibo: 'site:weibo.com',
+  kuaishou: 'site:kuaishou.com', vimeo: 'site:vimeo.com', wechat: 'site:mp.weixin.qq.com',
+  youtube: 'site:youtube.com', bilibili: 'site:bilibili.com',
+};
+
 function hostToolNames(ctx, scope) {
   const tools = ctx.get?.('tools');
   const out = [];
@@ -172,22 +179,41 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
             return { mode, status: r.status, platform: 'github', engine: r.engine, items: r.items, query, urls: r.items.map((x) => x.canonicalUrl), discovery: {}, errors: r.errors ?? [], total: r.total ?? null };
           }
           r = await searchPlatformBrowser(platformId, query, { cfg, maxResults, scope });
-          // WeChat: Sogou sometimes returns an empty/JS shell. Fall back to
-          // host web discovery restricted to mp.weixin.qq.com leads (honestly labelled).
-          if (platformId === 'wechat' && ((r.items ?? []).length === 0 || r.status !== STATUS.OK) && hostToolNames(ctx, exec?.agent).includes('web_search')) {
-            try {
-              const raw = await callHostTool(ctx, 'web_search', { queries: [`site:mp.weixin.qq.com ${query}`] }, exec);
-              const leads = collectWebItems(raw).filter((x) => /^https?:\/\/mp\.weixin\.qq\.com\/s/iu.test(x.url)).slice(0, maxResults);
-              if (leads.length > 0) {
-                const fallbackItems = leads.map((x) => item({
-                  platform: 'wechat', kind: 'article', url: x.url, canonicalUrl: x.url, title: x.title || '', text: x.snippet || '', contentKind: 'text',
-                  via: { method: 'host-discovery', provider: 'web_search', engine: 'host-web-search-fallback', session: 'anonymous', query },
-                  provenanceGrade: 'search-result-lead', rights: 'platform-terms',
-                  capability: { status: STATUS.OK, missing: [], notes: ['Host web discovery fallback restricted to mp.weixin.qq.com; search leads are not evidence until read.'] },
-                }));
-                return { mode, status: STATUS.OK, platform: 'wechat', engine: 'host-web-search-fallback', items: fallbackItems, query, urls: fallbackItems.map((x) => x.url), discovery: { hostTools: hostToolNames(ctx, exec?.agent) }, notes: ['Sogou returned no usable results; used host web_search restricted to mp.weixin.qq.com.'], errors: [] };
-              }
-            } catch { /* fall through to honest browser error */ }
+          // If the platform search page is login/captcha-gated or its DOM
+          // yields nothing, fall back to host web discovery restricted to the
+          // platform's own domain. This is honestly labelled as a lead-only
+          // fallback (not a logged-in search and never evidence by itself).
+          if ((r.items ?? []).length === 0 || r.status !== STATUS.OK) {
+            const fallbackDef = getPlatform(platformId);
+            const siteFilter = HOST_SEARCH_SITE[platformId];
+            if (fallbackDef && siteFilter && hostToolNames(ctx, exec?.agent).includes('web_search')) {
+              try {
+                const raw = await callHostTool(ctx, 'web_search', { queries: [`${siteFilter} ${query}`] }, exec);
+                const seenFallback = new Set();
+                const fallbackItems = [];
+                for (const x of collectWebItems(raw)) {
+                  const canonical = fallbackDef.canonicalize ? fallbackDef.canonicalize(x.url) : null;
+                  if (!canonical || seenFallback.has(canonical)) continue;
+                  seenFallback.add(canonical);
+                  fallbackItems.push(item({
+                    platform: platformId, kind: fallbackDef.kind, url: canonical, canonicalUrl: canonical,
+                    title: x.title || '', text: x.snippet || '', contentKind: 'text',
+                    via: { method: 'host-discovery', provider: 'web_search', engine: 'host-web-search-fallback', session: 'anonymous', query },
+                    provenanceGrade: 'search-result-lead', rights: 'platform-terms',
+                    capability: { status: STATUS.OK, missing: [], notes: [`Host web_search fallback restricted to ${siteFilter}; leads only, not logged-in platform results and not evidence until read.`] },
+                  }));
+                  if (fallbackItems.length >= maxResults) break;
+                }
+                if (fallbackItems.length > 0) {
+                  return {
+                    mode, status: STATUS.OK, platform: platformId, engine: 'host-web-search-fallback', items: fallbackItems, query,
+                    urls: fallbackItems.map((x) => x.canonicalUrl ?? x.url), discovery: { hostTools: hostToolNames(ctx, exec?.agent) },
+                    notes: [`${fallbackDef.name} platform page was unavailable (${r.status}); used host web_search restricted to ${siteFilter}. These are lead-only results, not logged-in search.`],
+                    errors: [],
+                  };
+                }
+              } catch { /* fall through to honest browser error */ }
+            }
           }
           return { mode, status: r.status, platform: platformId, engine: r.engine, items: r.items ?? [], query, urls: (r.items ?? []).map((x) => x.canonicalUrl ?? x.url), discovery: {}, errors: r.errors ?? [], ...(r.diagnostics ? { diagnostics: r.diagnostics } : {}), ...(r.browser ? { browser: r.browser } : {}) };
         }
