@@ -99,6 +99,7 @@ test('public scope reports login_required for session-only platforms without lau
 
 test('classifyGate detects login, captcha, region and network blocks with honest notes', () => {
   assert.equal(classifyGate({ url: 'https://x.com/i/flow/login', title: 'Login', text: '' }).type, 'login');
+  assert.equal(classifyGate({ url: 'https://x.com/i/jf/onboarding/web?redirect_after_login=%2Fsearch&mode=login', title: 'X', text: '登录' }).type, 'login');
   assert.equal(classifyGate({ url: 'https://www.douyin.com/search/x', title: '验证码中间页', text: '' }).type, 'captcha');
   assert.equal(classifyGate({ url: 'https://www.tiktok.com/hk/about', title: 'TikTok', text: 'We regret to inform you that we have discontinued operating TikTok in Hong Kong.' }).type, 'region');
   assert.equal(classifyGate({ url: 'chrome-error://chromewebdata/', title: 'x.com', text: '拒绝访问 HTTP ERROR 403' }).type, 'network');

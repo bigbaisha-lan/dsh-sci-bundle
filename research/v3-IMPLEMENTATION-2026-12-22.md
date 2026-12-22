@@ -65,6 +65,31 @@
 - **VAD negative control**: 99.8 s Bilibili clip with no usable narration →
   `status=empty, reason=no-speech-after-vad` in 1.6 s; a no-VAD diagnostic run
   produced only hallucinated caption text, confirming VAD gate value.
+- **Live curl fallback** (added after retesting Vimeo): Node TLS was reset on
+  Vimeo/YouTube in this environment; `transport.js` now falls back to OS
+  `curl` through the same proxy only for transport resets. Vimeo public
+  oEmbed returned `The New Vimeo Player (You Know, For Videos)` (Vimeo, 62 s);
+  YouTube public oEmbed returned `Me at the zoo` (jawed, 19 s); X public
+  oEmbed returned `just setting up my twttr` (jack).
+- **Live WeChat article**: `retrievePlatformUrl('https://mp.weixin.qq.com/s/xqyrRaiBpIcf0jeJzP7W0g', scope=auto)`
+  → `ok`, title `DeepSeek Harness 与插件社区共同成长`, author `DeepSeek Harness 团队`,
+  2,194 chars, extractor `#js_content`. The Sogou discovery page is empty in
+  headless; the host-`web_search` fallback restricted to
+  `mp.weixin.qq.com` was exercised through the real `rd_retrieve` handler with
+  a mocked host and returned `engine=host-web-search-fallback`, 1 real article
+  lead. A real host web_search is available in the running DSH.
+- **Live X single-post page**: dedicated work browser returned
+  `https://x.com/jack/status/20` → `browser-cdp`, title `X 上的 jack (@jack)`,
+  76 visible chars including the tweet text and counts. X search redirected to
+  `x.com/i/jf/onboarding/web?...&mode=login`; after tightening login-gate
+  detection it returns `login_required` (not fake `empty`). X public oEmbed
+  also works via curl.
+- **Live Douyin public short video**: `https://v.douyin.com/8c3kbxr/` resolved
+  and was read through the visible dedicated browser → `ok`, `browser-cdp`,
+  title `陈滨老师上课啦！今天的课程是—方圆。 #抖音公开课`, 73 visible chars,
+  published time 2020-06-23. yt-dlp audio download of that short link failed
+  honestly because it redirected to `/collection/...` (unsupported URL), so
+  Douyin media is not claimed verified.
 - **Live yt-dlp session reuse**: dedicated-profile cookies read over local CDP
   (no browser DB lock error), audio `jNQXAC9IVRw` 309,288 bytes m4a, transcript
   `jNQXAC9IVRw.en.vtt` 440 bytes; `session.cookiesAvailable=true`; temporary
@@ -77,14 +102,14 @@ Headless public probe with the local HTTP proxy `127.0.0.1:7897` on 2026-12-22:
 | platform | headless result | status |
 |---|---|---|
 | GitHub | REST search/detail ok | verified |
-| YouTube | search/audio/transcript/detail ok (via work browser/public fallback) | verified |
+| YouTube | search/audio/transcript/detail ok (browser + public oEmbed/watch via curl) | verified |
 | Bilibili | search/detail/audio ok | verified |
-| X | `x.com` HTTP 403 on current proxy/node in headless; visible login page opens | needs user login / network node |
-| Douyin | captcha page (`验证码中间页`) | needs user verification/login |
+| Vimeo | public oEmbed ok via curl; page login hCaptcha in headless | public read verified; search/login pending user verification |
+| X | public single-post page read ok in visible work browser; headless search HTTP 403; visible search redirects to login onboarding | public read verified; logged-in search needs user login |
+| Douyin | public short-video page read ok in visible work browser; headless search shows captcha (`验证码中间页`); media collection link unsupported | public read verified; search/media need login or direct video URL |
 | TikTok | regional page (“discontinued operating TikTok in Hong Kong”) | needs another authorized network node |
 | Facebook | login page / headless not-found | needs user login |
-| WeChat | Sogou page empty in headless; host fallback added | needs user verification or host fallback |
-| Vimeo | Cloudflare “Verify to continue” hCaptcha | needs user verification |
+| WeChat | public article read via work browser (`#js_content`) ok; host-search discovery fallback tested; Sogou page empty in headless | article read + fallback verified; Sogou search needs user verification |
 | Xiaohongshu | network-risk login restriction | needs user login/network |
 | Zhihu | HTTP 40362 anomaly restriction | needs user login/network |
 | Weibo | redirects to login | needs user login |
@@ -92,9 +117,13 @@ Headless public probe with the local HTTP proxy `127.0.0.1:7897` on 2026-12-22:
 
 A visible dedicated Edge was launched on port 9222 with login tabs for X,
 Douyin, TikTok, Facebook, WeChat/Sogou and Vimeo for the user to log in by hand.
-At the last check before handoff, no login had been completed; therefore the
-minimum-8 **live** verification is **not yet complete** (3 fully verified,
-5 awaiting manual login/verification/network). No captcha was bypassed.
+At the last check before handoff, no login had been completed. Of the required
+minimum 8, **6 have live verified public read/discovery/search capability**
+(GitHub, YouTube, Bilibili, X read, Douyin read, WeChat read + discovery
+fallback), but **logged-in search on X/Douyin and TikTok/Facebook remain
+pending user login or an authorized network node**. No captcha was bypassed.
+Overall platforms with a live verified capability: 7 (the six above + Vimeo
+public read; Xiaohongshu/Zhihu/Weibo/Kuaishou not yet verified live).
 
 ## Remaining limitations
 

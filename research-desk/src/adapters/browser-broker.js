@@ -253,7 +253,7 @@ function classifyGate({ url = '', title = '', text = '' }) {
   if (/(not available in your (?:region|country)|discontinued operating|无法在当前地区|当前地区暂不提供)/iu.test(`${url}\n${title}\n${rawText.slice(0, 2500)}`) && rawText.length < 2500) {
     return { type: 'region', note: 'Platform says the service is unavailable in this network region. This is a regional restriction, not a login problem; try another authorized network or use an official API.' };
   }
-  const urlLogin = /\/(?:i\/flow\/login|login|signin|sign_in|accounts\/login|passport\/login|signin\?)/iu.test(url);
+  const urlLogin = /\/(?:i\/flow\/login|i\/jf\/onboarding|login|signin|sign_in|accounts\/login|passport\/login|signin\?)/iu.test(url) || /[?&]mode=login(?:&|$)/iu.test(url);
   const textLogin = /(?:please )?sign in to (?:continue|view)|log in to (?:continue|view)|登录后(?:查看|继续|使用)|请先登录|扫码登录|登录以继续/iu.test(short);
   if (urlLogin || (textLogin && rawText.length < 2500)) {
     return { type: 'login', note: 'Platform asks for login. Ask the user to log in in the dedicated work browser window, then retry.' };

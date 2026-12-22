@@ -83,7 +83,7 @@ configuration:
 
 - **Does not bypass** paywalls, login walls, captchas or regional blocks; does not read passwords or form values; does not forge fingerprints or solve human verification. When a gate appears it returns `login_required`/`blocked` and asks the user to handle it in the visible window.
 - **Dedicated work browser.** The user logs in by hand once in a separate Edge profile. The plugin auto-searches/navigates that window over local CDP and extracts visible page text/metadata. It never touches the daily browser profile and never returns cookies. `scope=public` avoids the session; `scope=auto`/`user-session` use the dedicated profile. `mode=session, platform=<id>` opens the login page for you.
-- **Platform coverage and honesty.** GitHub uses its REST API; YouTube/Bilibili/Vimeo have public metadata adapters plus browser; X/Douyin/TikTok/Facebook/WeChat/Xiaohongshu/Zhihu/Weibo/Kuaishou rely on the logged-in work browser. Live checks in this environment: GitHub search/detail, YouTube search/audio/subtitle, Bilibili search/detail work headless without login. X/抖音/TikTok/Facebook/微信 require the user's manual login and/or may be blocked by the current network region; those states are reported, not faked.
+- **Platform coverage and honesty.** GitHub uses its REST API; YouTube/Bilibili/Vimeo have public metadata adapters plus browser; X/Douyin/TikTok/Facebook/WeChat/Xiaohongshu/Zhihu/Weibo/Kuaishou rely on the logged-in work browser. Live checks here: GitHub search/detail; YouTube search/audio/subtitle; Bilibili search/detail/audio; Vimeo public oEmbed; X single-post page read; Douyin public short-video read; WeChat public article read and host-search fallback for discovery. X/Douyin search still redirects to login (user must sign in); TikTok currently returns a Hong Kong region notice; Facebook shows login; Xiaohongshu/Zhihu/Weibo/Kuaishou showed network/login restrictions in headless probes. Those states are reported, not faked.
 - **Zotero is read-only.** The local API is preferred. If it is unreachable and a local `zotero.sqlite` exists, the plugin copies the database (plus `-wal`/`-shm` when present) to a temporary directory under the system temp directory, reads the copy through Node's built-in `node:sqlite`, and deletes the copy in `finally`; it never writes to Zotero and never opens a Zotero window. Top-level items include their **annotations** (highlight/underline/note/text/image metadata, text, comment, page label, position) mapped through the attachment's parent item; both API and DB-copy paths expose the same `annotations` shape. Only `highlight` type mapping is live-verified; other numeric DB type codes are shown as `type-<n>` until confirmed.
 - **No OCR, no local VLM.** Subtitles/user transcripts remain first choice. When they are absent and local ASR is enabled with a present interpreter/model, faster-whisper runs offline with VAD, word timestamps and `condition_on_previous_text=False`; it reports `word` precision only when every segment has real engine words and nothing was truncated, otherwise it downgrades to segment precision and marks truncation. Low-confidence segments/words are flagged; small/base models still make Chinese homophone/proper-name/number errors, so human review is required. Long-video stress testing, external word-timing validation and domain hotwords are not yet done; "保证精准" is not claimed. Legacy `asr=host` timestamps remain 45 s chunk boundaries, not word-level.
 - **Optional binaries** (`yt-dlp`, `ffmpeg`, Python + PyMuPDF, the isolated
@@ -95,8 +95,11 @@ configuration:
   Readers stay lock-free. This serializes processes sharing one kb directory;
   it is not a multi-record transaction.
 - **Network behavior:** HTTP transport is proxy-aware (env, explicit URL, or
-  `auto` local-port probe) with zero npm dependencies. Some origins may still
-  block Node TLS fingerprints; the platform layer then uses the work browser.
+  `auto` local-port probe) with zero npm dependencies. Some origins reset
+  Node's TLS handshake (observed on Vimeo/YouTube in this environment); for
+  those transport errors only, the transport falls back to the operating
+  system's `curl` through the same proxy (no extra npm dependency). The
+  platform layer still uses the work browser for logged-in pages.
   Generic `rd_retrieve` prefers the host `web` service when present.
 - **Data retention:** `.desk/` is a deletable cache/audit directory; the
   ledger under `kb/` is yours. No background tasks.

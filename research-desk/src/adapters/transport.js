@@ -15,10 +15,14 @@
  *
  * @module @research-desk/adapters/transport
  */
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
 import tls from 'node:tls';
 import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import zlib from 'node:zlib';
 
 const MAX_REDIRECTS = 5;
@@ -271,6 +275,97 @@ function rawRequestOnce(target, { method = 'GET', headers = {}, body, timeoutMs,
 }
 
 /**
+ * Some origins (observed with Vimeo/YouTube on this network) reset Node's TLS
+ * handshake but accept the OS curl client through the same proxy. Fall back to
+ * a local curl process only for transport errors, never for HTTP errors.
+ * Returns null when curl is unavailable; otherwise the same raw response shape.
+ */
+function curlRequestOnce(target, { method = 'GET', headers = {}, body, timeoutMs, signal, proxyUrl, maxBytes = 8 * 1024 * 1024 }) {
+  return new Promise((resolve, reject) => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-curl-'));
+    const headerFile = path.join(tmp, 'headers.txt');
+    const bodyFile = path.join(tmp, 'body.bin');
+    const requestFile = path.join(tmp, 'request.bin');
+    const cleanup = () => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ } };
+    const u = new URL(target);
+    const args = [
+      '-sS', '-L', '--compressed', '--max-redirs', '5', '--max-time', String(Math.max(1, Math.ceil(timeoutMs / 1000))),
+      '-D', headerFile, '-o', bodyFile,
+      '-w', '\n__RD_META__%{http_code} %{url_effective}\n',
+    ];
+    if (proxyUrl) args.push('--proxy', proxyUrl);
+    for (const [k, v] of Object.entries(headers)) {
+      if (/^(accept-encoding|content-length|host)$/iu.test(k) || v === undefined) continue;
+      args.push('-H', `${k}: ${v}`);
+    }
+    if (method !== 'GET') args.push('-X', method);
+    if (body !== undefined) {
+      const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
+      fs.writeFileSync(requestFile, buf);
+      args.push('--data-binary', `@${requestFile}`);
+    }
+    args.push('--', target);
+    let child;
+    try {
+      child = spawn('curl', args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    } catch (error) {
+      cleanup();
+      reject(error);
+      return;
+    }
+    const out = []; const err = [];
+    let settled = false;
+    let onAbort = null;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      if (onAbort) signal?.removeEventListener('abort', onAbort);
+      cleanup();
+      fn(value);
+    };
+    onAbort = () => { try { child.kill(); } catch { /* ignore */ } finish(reject, new Error('aborted')); };
+    if (signal?.aborted) { onAbort(); return; }
+    signal?.addEventListener('abort', onAbort, { once: true });
+    child.stdout.on('data', (d) => { if (out.length < 64 && out.reduce((n, x) => n + x.length, 0) < 65536) out.push(d); });
+    child.stderr.on('data', (d) => { if (err.length < 32) err.push(d); });
+    child.once('error', (error) => finish(reject, error?.code === 'ENOENT' ? new Error('curl-unavailable') : error));
+    child.once('close', (code) => {
+      if (settled) return;
+      try {
+        const meta = Buffer.concat(out).toString('utf8');
+        const marker = meta.lastIndexOf('__RD_META__');
+        if (code !== 0 || marker < 0) {
+          const msg = Buffer.concat(err).toString('utf8').slice(-300);
+          if (code === 63 || /maximum file size|too large/iu.test(msg)) return finish(reject, new Error('response-too-large'));
+          return finish(reject, new Error(`curl-failed(${code}): ${msg.replace(/\s+/gu, ' ').slice(0, 200)}`));
+        }
+        const tail = meta.slice(marker + '__RD_META__'.length).trim().split(/\s+/u);
+        const statusCode = Number(tail[0]) || 0;
+        const finalUrl = tail.slice(1).join(' ') || target;
+        const rawHeaders = fs.existsSync(headerFile) ? fs.readFileSync(headerFile, 'utf8') : '';
+        const blocks = rawHeaders.split(/\r?\n\r?\n/u).filter((b) => /^HTTP\//u.test(b.trim()));
+        const last = blocks.at(-1) ?? '';
+        const hdrs = {};
+        for (const line of last.split(/\r?\n/u).slice(1)) {
+          const i = line.indexOf(':');
+          if (i > 0) hdrs[line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim();
+        }
+        let rawBuffer = fs.existsSync(bodyFile) ? fs.readFileSync(bodyFile) : Buffer.alloc(0);
+        if (maxBytes && rawBuffer.length > maxBytes) return finish(reject, new Error('response-too-large'));
+        if (hdrs['content-encoding'] && !/identity/iu.test(hdrs['content-encoding'])) {
+          // curl --compressed normally decodes, but handle a server-declared encoding defensively.
+          const decoded = decodeBody(rawBuffer, hdrs['content-encoding']);
+          if (decoded !== rawBuffer) { rawBuffer = decoded; delete hdrs['content-encoding']; }
+        }
+        finish(resolve, { statusCode, headers: hdrs, rawBuffer, location: hdrs.location });
+      } catch (error) {
+        finish(reject, error);
+      }
+    });
+  });
+}
+
+/**
  * Perform an HTTP request (with proxy fallback) and return the raw envelope:
  * {statusCode, headers, text, buffer, finalUrl} or throw on network error.
  */
@@ -293,7 +388,24 @@ export async function transportRequest(url, options = {}) {
         timeoutMs, signal, proxyUrl: selectedProxy, maxBytes,
       });
     } catch (error) {
-      if (selectedProxy === '' && proxyUrl === undefined && !signal?.aborted) {
+      const message = String(error?.message ?? error);
+      const canCurlFallback = !signal?.aborted && /ECONNRESET|socket hang up|EPIPE|ECONNREFUSED|ENOTFOUND|tls-/u.test(message)
+        && message !== 'timeout' && message !== 'tls-timeout';
+      if (canCurlFallback) {
+        try {
+          res = await curlRequestOnce(currentUrl, {
+            method: currentMethod, headers: currentHeaders, body: currentBody,
+            timeoutMs, signal, proxyUrl: selectedProxy, maxBytes,
+          });
+        } catch (curlError) {
+          if (String(curlError?.message ?? '').startsWith('curl-unavailable')) {
+            // fall through to the regular direct-proxy fallback / original error
+          } else {
+            throw curlError;
+          }
+        }
+      }
+      if (res === undefined && selectedProxy === '' && proxyUrl === undefined && !signal?.aborted) {
         // Direct attempt failed: if auto probing is allowed, try a detected local proxy once.
         const fallbackProxy = proxySetting === '' ? await resolveProxyUrl({ allowAuto: false }) : '';
         if (fallbackProxy === '') throw error;
@@ -301,10 +413,11 @@ export async function transportRequest(url, options = {}) {
           method: currentMethod, headers: currentHeaders, body: currentBody,
           timeoutMs, signal, proxyUrl: fallbackProxy, maxBytes,
         });
-      } else {
+      } else if (res === undefined) {
         throw error;
       }
     }
+    if (res === undefined) throw new Error('transport-no-response');
     const status = res.statusCode;
     if ([301, 302, 303, 307, 308].includes(status) && res.location) {
       if (redirects >= maxRedirects) throw new Error('too-many-redirects');
@@ -324,7 +437,7 @@ export async function transportRequest(url, options = {}) {
       continue;
     }
     const text = res.rawBuffer.toString('utf8');
-    return { statusCode: status, headers: res.headers, text, buffer: res.rawBuffer, finalUrl: currentUrl, proxy: redactProxy(selectedProxy) };
+    return { statusCode: status, headers: res.headers, text, buffer: res.rawBuffer, finalUrl: res.finalUrl ?? currentUrl, proxy: redactProxy(selectedProxy) };
   }
 }
 
