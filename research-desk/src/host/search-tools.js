@@ -167,6 +167,29 @@ async function writeSearchCache(workdir, snapshot) {
   const last = path.join(dir, 'last.json');
   if (Array.isArray(snapshot.records) && snapshot.records.length > 0) await writeFileAtomic(last, body);
   else if (!(await fs.access(last).then(() => true, () => false))) await writeFileAtomic(last, body);
+  // Per-query snapshots are disposable caches (op=import reads only last.json).
+  // Keep the newest few for short-term debugging, prune older ones and any
+  // stale atomic-write temp files so every search leaves the cache bounded.
+  try {
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    const queryFiles = [];
+    for (const e of entries) {
+      if (!e.isFile()) continue;
+      const full = path.join(dir, e.name);
+      if (e.name.endsWith('.json') && e.name !== 'last.json') {
+        try { queryFiles.push({ full, mtimeMs: (await fs.stat(full)).mtimeMs }); } catch { /* raced */ }
+      } else if (e.name.endsWith('.tmp')) {
+        try {
+          const st = await fs.stat(full);
+          if (Date.now() - st.mtimeMs > 60 * 60 * 1000) await fs.unlink(full);
+        } catch { /* raced or unreadable */ }
+      }
+    }
+    queryFiles.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const old of queryFiles.slice(10)) {
+      try { await fs.unlink(old.full); } catch { /* raced */ }
+    }
+  } catch { /* cache pruning is best-effort; never fail the search */ }
   return file;
 }
 

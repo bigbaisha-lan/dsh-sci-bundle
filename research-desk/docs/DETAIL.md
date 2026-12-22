@@ -91,6 +91,14 @@ Accounts and Vimeo (+ generic `web`).
   returned, logged or sent elsewhere.
 - `mode=discovery` lists platforms and available host search tools.
 
+Cache hygiene: per-query search snapshots (`searches/<queryId>.json`) are
+kept only for the newest 10 (`last.json` is retained for import); stale
+atomic `.tmp` files older than one hour are removed. `rd_retrieve(mode=media)`
+removes yt-dlp's internal `.info.json` sidecar after reading it. ASR audio
+temp dirs, yt-dlp cookie temp files and transient browser tabs are cleaned in
+`finally`; downloaded media/transcript files remain as requested outputs in
+`.desk/retrieval/media/`.
+
 The dedicated browser profile defaults to
 `<DSH_HOME>/argument-ledger/work-browser`; the daily Edge profile is never
 used. Config: `browserAccess`, `browserAutoLaunch`, `browserProfileDir`,

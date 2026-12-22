@@ -7,9 +7,10 @@
  *     content{kind, text?, segments?, truncated, chars}, raw?, rights?,
  *     provenanceGrade, capability{status, reason?, missing?, notes?} }
  *
- * Anonymous public layer only. User-session (CDP) is not implemented here:
- * the adapter reports `login_required` with a hint so nothing pretends to have
- * read a gated page. Credentials/cookies are never read or logged.
+ * This module is the anonymous/public adapter layer only. Logged-in work-browser
+ * access lives in `platform-access.js` / `browser-broker.js`; when a public
+ * adapter cannot read a gated page it reports `login_required`/`blocked` with a
+ * hint. Credentials/cookies are never read or logged here.
  *
  * @module @research-desk/adapters/retrieve
  */
@@ -308,7 +309,7 @@ export async function retrieveX(url, options = {}) {
       status: STATUS.LOGIN_REQUIRED,
       reason: 'x-search-or-profile',
       missing: [],
-      notes: ['Only single-post oEmbed is public; X search, timelines and profiles need a logged-in user session (not implemented by default).'],
+      notes: ['Public oEmbed covers single posts only; X search/timelines/profiles need the dedicated logged-in work browser (rd_retrieve mode=search platform=x or scope=user-session).'],
     });
   }
   const postUrl = `https://twitter.com/i/status/${idMatch[1]}`;

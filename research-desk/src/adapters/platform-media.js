@@ -144,6 +144,15 @@ export async function downloadPlatformMedia(url, { platform, cfg = {}, kind = 'v
     // Avoid downloading the full media list of automatic formats: yt-dlp may produce several subtitle files; fine.
   }
   const startedAt = Date.now();
+  const cleanupFreshSidecars = () => {
+    try {
+      for (const name of fs.readdirSync(outDir)) {
+        if (!/\.(?:info\.json|part|ytdl)$/u.test(name)) continue;
+        const f = path.join(outDir, name);
+        if (fs.statSync(f).mtimeMs >= startedAt - 1000) fs.unlinkSync(f);
+      }
+    } catch { /* best effort */ }
+  };
   let result;
   try {
     result = await run(ytdlp, args, { timeoutMs: Number(cfg.mediaTimeoutMs) > 0 ? Number(cfg.mediaTimeoutMs) : 300000 });
@@ -151,6 +160,9 @@ export async function downloadPlatformMedia(url, { platform, cfg = {}, kind = 'v
     if (cookieFile) { try { await fsp.unlink(cookieFile); } catch { /* ignore */ } }
   }
   if (result.code !== 0) {
+    // Remove this run's internal metadata/partial leftovers; keep previously
+    // completed media files and report the failure honestly.
+    cleanupFreshSidecars();
     const status = result.timedOut ? STATUS.TIMEOUT : STATUS.ERROR;
     let stderr = sanitizeYtStderr(result.stderr, cookieFile);
     if (/invalid Netscape format cookies file/iu.test(stderr)) stderr = 'yt-dlp could not parse the temporary session file.';
@@ -166,6 +178,9 @@ export async function downloadPlatformMedia(url, { platform, cfg = {}, kind = 'v
   const infoFiles = fresh.filter((f) => f.endsWith('.info.json'));
   let info = null;
   for (const f of infoFiles) { try { info = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* ignore */ } }
+  // info.json/part/ytdl are internal yt-dlp sidecars; their useful fields are
+  // returned below, so remove them instead of leaving cache junk next to media.
+  cleanupFreshSidecars();
   const subtitleExts = new Set(['.vtt', '.srt', '.json3', '.ass', '.lrc', '.srv3', '.srv2', '.srv1', '.ttml']);
   const files = fresh.filter((f) => !f.endsWith('.info.json') && !f.endsWith('.part') && !/\.ytdl$/u.test(f)).map((f) => {
     const st = fs.statSync(f); const ext = path.extname(f).toLowerCase();

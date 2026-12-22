@@ -197,3 +197,42 @@ media failed. No captcha was bypassed.
   multi-ten-minute videos; word timestamps lack external alignment validation;
   no domain hotwords/persistent worker/model cache yet.
 - Writing lint remains deterministic heuristics; `no-rule-hit` is not proof.
+
+## Cache hygiene and self-review (post-completion, 2026-12-22 evening)
+
+- **Cleaned by hand**: removed workspace `.desk/rd-video/frames` and
+  `.desk/retrieval/media` test outputs (4 Bilibili audio/info files, YouTube
+  test audio/info/subtitle, test frames); removed 9 leftover `pip-*` temp
+  directories from the previous ASR environment setup; removed 10 `%TEMP%`
+  test directories (`rd-audit-*`, `rd-pdftest-*`, `edge-proxy-test-*`).
+  No `research-desk/.desk` artifacts or `%TEMP%/rd-*` test directories remain
+  after the final check. `research/usage-audit/` is untracked, was not created
+  by this implementation, and was left untouched.
+- **Kept intentionally**: `.venv-asr` + `faster-whisper-small` (runtime ASR),
+  `faster-whisper-base` (benchmark comparison reference), `_keys.local.env`
+  (local keys/ASR paths, never printed), the dedicated work-browser profile
+  (needed for the user's manual logins; no cookie is exported to the model).
+- **Automatic cleanup added**:
+  - `writeSearchCache` now keeps only the newest 10 per-query snapshots in
+    `.desk/searches/` (all older `*.json` pruned), always retains `last.json`
+    for `op=import`, and removes stale `.tmp` atomic-write files older than
+    1 hour. Best-effort; never fails a search. New test:
+    `per-query search cache stays bounded while last.json remains importable`
+    (13 searches → ≤10 files, last still imports).
+  - `rd_retrieve(mode=media)` removes yt-dlp's internal `.info.json` / `.part` /
+    `.ytdl` sidecars produced by the current run on both success and failure;
+    downloaded media/subtitle outputs remain as requested user deliverables.
+    Live-verified on Bilibili `BV1LiUfzYEUT` in a temp workdir: status ok,
+    1,097,407-byte m4a, outDir contained only the m4a (no `.info.json`).
+  - Existing cleanup retained: yt-dlp cookies temp files deleted in `finally`,
+    ASR temp audio dir deleted in `finally`, ASR HTTP/temp files cleaned,
+    each browser search/detail tab closed after harvest.
+- **Current environment note**: after the user switched the proxy node,
+  YouTube oEmbed still works (`ok`, 200), but a live yt-dlp audio retry now
+  returns `No video formats found!` on this node. YouTube media had worked
+  on the previous node; this is a network/site-side change, not a code
+  regression. Bilibili media still succeeded on the new node.
+- **Final checks after cleanup**: `npm run check` → **123 tests, 116 pass, 0 fail,
+  7 optional skipped**; package ok (69 files, 765.5 KiB); schema ok (13 tools,
+  9,957 chars); skills in sync; `git diff --check` clean. `git status` shows
+  only our modified files plus untracked `research/usage-audit/`.

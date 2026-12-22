@@ -383,3 +383,22 @@ test('reviewInit remains importable and computePrisma flags legacy entries witho
   assert.equal(snap.counts.partialLinesExcluded, 1);
   assert.match(snap.note, /partial/);
 });
+
+test('per-query search cache stays bounded while last.json remains importable', async (t) => {
+  const { workdir, call } = await setup(t);
+  mockFetch(t, searchHandler());
+  for (let i = 0; i < 13; i += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const r = await call('rd_search', { op: 'search', query: `great paper ${i}`, sources: ['openalex', 'europepmc'] });
+    assert.equal(r.status, 'ok');
+  }
+  const dir = path.join(workdir, '.desk', 'searches');
+  const files = (await fs.readdir(dir)).filter((name) => name.endsWith('.json') && name !== 'last.json');
+  assert.ok(files.length <= 10, `expected <=10 per-query cache files, got ${files.length}`);
+  assert.ok(files.length >= 5, 'newest query caches should remain');
+  const last = JSON.parse(await fs.readFile(path.join(dir, 'last.json'), 'utf8'));
+  assert.equal(last.query, 'great paper 12');
+  const imp = await call('rd_search', { op: 'import', identifiers: [last.records[0].hitId] });
+  assert.equal(imp.filtered.queryId, last.queryId);
+  assert.equal(imp.records.length, 1);
+});
