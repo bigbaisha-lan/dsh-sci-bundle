@@ -11,8 +11,26 @@
         # v2 retrieval: user-session CDP is opt-in per host.
         cdpPort: 9222
         cdpAllowHosts: []
-        # v3 transcription: "off" (default) | "host" | "endpoint".
-        asr: off
+        # v3 transcription: "off" | "host" | "faster-whisper" | "endpoint".
+        # faster-whisper is an OPTIONAL local backend: paths empty -> read env/local env
+        # (RD_ASR_PYTHON / RD_ASR_MODEL). Missing interpreter/model degrades honestly; never downloads.
+        asr: faster-whisper
+        asrPythonPath: ''
+        asrModelPath: ''
+        asrLanguage: auto
+        asrTimeoutMs: 1800000
         # Zotero data directory for the read-only DB-copy fallback.
         # Empty = $ZOTERO_DATA_DIR or ~/Zotero; only used when the local API is unreachable.
         zoteroDataDir: ''
+        # v3: HTTP proxy for API/search requests: '' = env only, 'auto' = env or common local proxy ports, or explicit http(s):// URL.
+        proxy: auto
+        # v3: dedicated work browser for logged-in platforms (separate Edge profile; user logs in by hand).
+        browserAccess: true
+        browserAutoLaunch: true
+        # Empty = <DSH_HOME>/argument-ledger/work-browser; never use the daily browser profile.
+        browserProfileDir: ''
+        browserPath: ''
+        browserHeadless: false
+        # yt-dlp may reuse the dedicated work browser session for local media downloads; cookies are never returned/logged.
+        reuseWorkBrowserSessionForMedia: true
+        mediaTimeoutMs: 300000

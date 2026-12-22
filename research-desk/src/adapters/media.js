@@ -9,10 +9,60 @@
  */
 
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { STATUS } from '../contracts/index.js';
+import { resolveProxyUrl } from './transport.js';
+
+export const TRANSCRIPT_SEGMENT_LIMIT = 200;
+export const TRANSCRIPT_WORD_LIMIT = 2000;
+export const MACHINE_TRANSCRIPT_SOURCES = Object.freeze(['host-asr', 'faster-whisper-local']);
+
+/** Whether a transcript source came from a local/machine ASR backend. */
+export function isMachineTranscriptSource(source) {
+  return MACHINE_TRANSCRIPT_SOURCES.includes(source);
+}
+
+/** Deterministic, viewable JPEG destination for an extracted frame. */
+export function frameArtifactPath(workdir, url, t) {
+  const key = createHash('sha1').update(String(url ?? '')).digest('hex').slice(0, 16);
+  const seconds = Number.isFinite(Number(t)) && Number(t) >= 0 ? Number(t).toFixed(3) : '0.000';
+  return path.resolve(String(workdir ?? process.cwd()), '.desk', 'rd-video', 'frames', key, `frame-${seconds}.jpg`);
+}
+
+/** Normalize yt-dlp/caller chapter objects without inventing timestamps. */
+export function normalizeChapters(chapters) {
+  if (!Array.isArray(chapters)) return [];
+  const out = [];
+  for (const item of chapters) {
+    if (item === null || typeof item !== 'object') continue;
+    const start = Number(item.tStart ?? item.start ?? item.start_time);
+    if (!Number.isFinite(start) || start < 0) continue;
+    const end = Number(item.tEnd ?? item.end ?? item.end_time);
+    const title = String(item.title ?? item.text ?? '').trim() || `Chapter ${out.length + 1}`;
+    out.push({
+      title,
+      tStart: start,
+      ...(Number.isFinite(end) && end >= start ? { tEnd: end } : {}),
+    });
+  }
+  return out;
+}
+
+function normalizePrerequisites(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter((x) => typeof x === 'string' && x.trim() !== '').map((x) => x.trim());
+}
+
+/** Derive truthful word-level completeness from actual engine words. */
+export function deriveWordTimestamps(segments) {
+  if (!Array.isArray(segments) || segments.length === 0) return 'none';
+  const withWords = segments.filter((s) => Array.isArray(s.words) && s.words.length > 0).length;
+  if (withWords === 0) return 'none';
+  return withWords === segments.length ? 'complete' : 'partial';
+}
 
 /* ==========================================================================
  * Pure functions
@@ -83,15 +133,114 @@ export function frameGate(candidate, options = {}) {
 }
 
 /**
- * Build an argument card from subtitle segments + enough info to cite.
- * A card without a human or VLM `proves` is kept as a raw frame, never as
- * support. Returns counts and the card list (no invented timestamps).
+ * Build the transcript view shared by probe and pack. Only actual engine words
+ * earn word-level markers; truncation downgrades the returned view to partial
+ * so callers cannot mistake a capped prefix for a complete word transcript.
  */
-export function buildArgumentCards(input) {
-  const { url, title, platform, durationSec, segments = [], frameCandidates = [], provesBy = [] } = input;
-  const coverage = computeCoverage(segments, durationSec);
+export function buildTranscriptView({
+  segments = [], durationSec, transcriptSource, asr = null, engineWordTimestamps, asrPartial, dedupe = null,
+} = {}) {
+  const rawSegments = (Array.isArray(segments) ? segments : [])
+    .filter((s) => s !== null && typeof s === 'object' && typeof s.text === 'string' && s.text.trim() !== '');
+  const coverage = computeCoverage(rawSegments, durationSec);
+  const source = transcriptSource ?? (rawSegments.length > 0 ? 'platform-or-ytdlp' : 'none');
+  const machine = isMachineTranscriptSource(source);
+  const rawWordStatus = machine ? (engineWordTimestamps ?? deriveWordTimestamps(rawSegments)) : 'none';
+  const wordsTotal = machine
+    ? rawSegments.reduce((sum, s) => sum + (Array.isArray(s.words) ? s.words.length : 0), 0)
+    : 0;
+  const segmentsTruncated = rawSegments.length > TRANSCRIPT_SEGMENT_LIMIT;
+
+  let wordsReturned = 0;
+  let wordsTruncated = false;
+  const displaySegments = rawSegments.slice(0, TRANSCRIPT_SEGMENT_LIMIT).map((segment) => {
+    const copy = { ...segment };
+    if (Array.isArray(segment.words) && segment.words.length > 0) {
+      const remaining = TRANSCRIPT_WORD_LIMIT - wordsReturned;
+      if (remaining <= 0) {
+        wordsTruncated = true;
+        delete copy.words;
+      } else if (segment.words.length > remaining) {
+        copy.words = segment.words.slice(0, remaining).map((w) => ({ ...w }));
+        wordsReturned += remaining;
+        wordsTruncated = true;
+      } else {
+        copy.words = segment.words.map((w) => ({ ...w }));
+        wordsReturned += segment.words.length;
+      }
+    }
+    return copy;
+  });
+  if (wordsReturned < wordsTotal) wordsTruncated = true;
+  const truncated = segmentsTruncated || wordsTruncated;
+
+  let wordTimestamps = 'none';
+  if (machine) {
+    if (rawWordStatus === 'complete') wordTimestamps = truncated ? 'partial' : 'complete';
+    else if (rawWordStatus === 'partial') wordTimestamps = 'partial';
+  }
+  let timestampPrecision = 'cue';
+  if (machine) {
+    if (source === 'host-asr') timestampPrecision = 'chunk-boundary-segment';
+    else timestampPrecision = wordTimestamps === 'complete' ? 'word' : 'segment';
+  }
+  const backendPartial = asrPartial === true || asr?.status === STATUS.PARTIAL || (Array.isArray(asr?.failures) && asr.failures.length > 0);
+  const machinePartial = source === 'host-asr' ? (backendPartial || coverage.partial) : backendPartial;
+  const lowConfidenceCount = rawSegments.filter((s) => s.confidence === 'low').length;
+  const dedupeInfo = dedupe && typeof dedupe === 'object' ? dedupe : (asr?.dedupe && typeof asr.dedupe === 'object' ? asr.dedupe : null);
+
+  return {
+    available: rawSegments.length > 0,
+    source,
+    machine,
+    ...(machine && asr?.backend ? { backend: asr.backend } : {}),
+    timestampPrecision,
+    ...(machine ? { wordTimestamps } : {}),
+    coverage: coverage.coverage,
+    captionPartial: !machine && coverage.partial,
+    asrPartial: machine && machinePartial,
+    ...(asr?.language ? { language: asr.language } : {}),
+    ...(Number.isFinite(Number(asr?.languageProbability)) ? { languageProbability: Number(asr.languageProbability) } : {}),
+    segmentsTotal: rawSegments.length,
+    segmentsReturned: displaySegments.length,
+    wordsTotal,
+    wordsReturned,
+    wordsTruncated,
+    truncated,
+    ...(machine ? { lowConfidenceSegments: lowConfidenceCount } : {}),
+    ...(dedupeInfo && machine ? { dedupe: dedupeInfo } : {}),
+    segments: displaySegments,
+  };
+}
+
+function proofByOf(value) {
+  const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (normalized === 'human' || normalized === 'vlm') return normalized;
+  return 'model';
+}
+
+/**
+ * Build an argument card from subtitle/ASR segments + enough info to cite.
+ * No transcript -> no claim, supports or steps. A frame only enters supports
+ * with a `proves` statement; `proves` defaults to `model` provenance and never
+ * impersonates a human review. Frames keep their saved, viewable `framePath`.
+ */
+export function buildArgumentCards(input = {}) {
+  const {
+    url, title, platform, durationSec, segments = [], frameCandidates = [], provesBy = [],
+    chapters = [], prerequisites = [], asr = null,
+  } = input;
   const transcriptSource = input.transcriptSource ?? (segments.length > 0 ? 'platform-or-ytdlp' : 'none');
-  const isAsr = transcriptSource === 'host-asr';
+  const transcript = buildTranscriptView({
+    segments,
+    durationSec,
+    transcriptSource,
+    asr,
+    engineWordTimestamps: input.engineWordTimestamps,
+    asrPartial: input.asrPartial,
+    dedupe: input.dedupe,
+  });
+  const hasTranscript = transcript.available;
   const frames = [];
   for (const cand of frameCandidates) {
     // Candidates may arrive already gated (accepted/skipReason) or with raw
@@ -99,47 +248,85 @@ export function buildArgumentCards(input) {
     const gate = typeof cand.accepted === 'boolean'
       ? { accepted: cand.accepted, skipReason: cand.accepted ? null : (cand.skipReason ?? 'rejected') }
       : frameGate(cand);
+    const framePath = typeof cand.framePath === 'string' && cand.framePath.trim() !== '' ? cand.framePath : null;
     if (!gate.accepted) {
-      frames.push({ t: cand.t, skipped: true, skipReason: gate.skipReason });
+      frames.push({ t: cand.t, skipped: true, skipReason: gate.skipReason, ...(framePath ? { framePath } : {}) });
       continue;
     }
-    const proof = provesBy.find((p) => Math.abs(Number(p.t) - Number(cand.t)) <= 1 && typeof p.proves === 'string' && p.proves.trim() !== '');
-    frames.push({ t: cand.t, skipped: false, ...(proof ? { proves: proof.proves.trim(), provesBy: proof.by ?? 'human' } : {}) });
+    const proof = provesBy.find((p) => p && Math.abs(Number(p.t) - Number(cand.t)) <= 1 && typeof p.proves === 'string' && p.proves.trim() !== '');
+    frames.push({
+      t: cand.t,
+      skipped: false,
+      ...(framePath ? { framePath } : {}),
+      ...(proof ? { proves: proof.proves.trim(), provesBy: proofByOf(proof.by) } : {}),
+    });
   }
-  const usableFrames = frames.filter((f) => !f.skipped && typeof f.proves === 'string');
-  const claimText = input.claim ?? '';
-  const supports = usableFrames.map((f) => ({ tStart: f.t, tEnd: f.t, frameRef: `${url}@${f.t}`, proves: f.proves }));
+  const usableFrames = hasTranscript
+    ? frames.filter((f) => !f.skipped && typeof f.proves === 'string')
+    : [];
+  const claimText = typeof input.claim === 'string' ? input.claim.trim() : '';
+  const claim = hasTranscript && claimText !== '' ? { text: claimText, evidenceKind: 'video-demonstration' } : null;
+  const supports = usableFrames.map((f) => ({
+    tStart: f.t,
+    tEnd: f.t,
+    frameRef: `${url}@${f.t}`,
+    ...(f.framePath ? { framePath: f.framePath } : {}),
+    proves: f.proves,
+    provesBy: f.provesBy,
+  }));
+  const steps = supports.map((s, index) => ({
+    order: index + 1,
+    tStart: s.tStart,
+    tEnd: s.tEnd,
+    text: s.proves,
+    frameRef: s.frameRef,
+    ...(s.framePath ? { framePath: s.framePath } : {}),
+    provesBy: s.provesBy,
+  }));
+
+  const flags = [];
+  if (hasTranscript && transcript.machine) {
+    flags.push('asr-machine-transcript');
+    flags.push(transcript.timestampPrecision === 'word' ? 'asr-word-timestamps' : 'asr-segment-timestamps');
+    if (transcript.wordTimestamps === 'partial') flags.push('asr-word-timestamps-partial');
+    if (transcript.asrPartial) flags.push('asr-partial');
+    if (transcript.lowConfidenceSegments > 0) flags.push('asr-low-confidence');
+    if (transcript.dedupe && (transcript.dedupe.segmentsRemoved > 0 || transcript.dedupe.segmentsPatternTrimmed > 0)) flags.push('asr-deduplicated');
+    if (transcript.truncated) flags.push('asr-transcript-truncated');
+  } else if (hasTranscript && transcript.captionPartial) {
+    flags.push('caption-partial');
+  }
+  if (!hasTranscript) {
+    flags.push('no-transcript');
+    if (claimText !== '') flags.push('claim-suppressed-no-transcript');
+  }
+  if (usableFrames.length === 0) flags.push('no-provenance-frames');
+  if (usableFrames.some((f) => f.provesBy === 'model')) flags.push('proves-model-asserted');
+
   return {
     platform,
     url,
     title,
     durationSec,
-    transcript: {
-      available: segments.length > 0,
-      source: transcriptSource,
-      machine: isAsr,
-      timestampPrecision: isAsr ? 'chunk-boundary-segment' : 'cue',
-      coverage: coverage.coverage,
-      captionPartial: !isAsr && coverage.partial,
-      asrPartial: isAsr && coverage.partial,
-      segments: segments.slice(0, 200),
-    },
-    claim: claimText ? { text: claimText, evidenceKind: 'video-demonstration' } : null,
+    chapters: normalizeChapters(chapters),
+    transcript,
+    claim,
     supports,
+    steps,
+    prerequisites: normalizePrerequisites(prerequisites),
     frames,
     counts: {
-      segments: segments.length,
+      segments: transcript.segmentsTotal,
+      words: transcript.wordsTotal,
+      wordsReturned: transcript.wordsReturned,
       framesCandidate: frameCandidates.length,
       framesSkipped: frames.filter((f) => f.skipped).length,
       framesWithProves: usableFrames.length,
+      steps: steps.length,
     },
-    flags: [
-      ...(coverage.partial && segments.length > 0 ? [isAsr ? 'asr-partial' : 'caption-partial'] : []),
-      ...(isAsr ? ['asr-machine-transcript', 'asr-segment-timestamps'] : []),
-      ...(segments.length === 0 ? ['no-transcript'] : []),
-      ...(usableFrames.length === 0 ? ['no-provenance-frames'] : []),
-    ],
-    note: '不造总分；没有 proves 的帧只作为 raw frame，不进 supports。',
+    flags,
+    credibilityFlags: [...flags],
+    note: '不造总分；没有转录时不产生 claim/supports/steps；没有 proves 的帧只作为 raw frame，不进 supports；provesBy 缺省为 model，不冒充人工。',
   };
 }
 
@@ -204,13 +391,15 @@ export async function findBinaries() {
 /** Resolve a direct media URL for a page URL (yt-dlp -g) before probing frames. */
 export async function ytdlpResolveStream(url, { ytdlpPath, timeoutMs = 40000 } = {}) {
   if (!ytdlpPath) return { status: STATUS.UNSUPPORTED, missing: ['yt-dlp'] };
+  const proxy = await resolveProxyUrl().catch(() => '');
+  const env = { ...process.env, ...(proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy } : {}) };
   // Pick a low-resolution video-bearing format first; on this YouTube
   // deployment only explicit video-only formats resolve without a JS runtime,
   // so fall back through a short list and accept the first direct URL.
-  const selectors = ['160', '133', '18', 'worst[height<=240][vcodec!=none]', 'best[height<=240]', 'best'];
+  const selectors = ['160', '133', '18', 'worst[height<=240][vcodec!=none]', 'worst[height<=360][vcodec!=none]', 'worst[height<=480][vcodec!=none]', 'worstvideo', 'best[height<=240]', 'best[height<=360]', 'best[height<=480]', 'best'];
   let lastDetail = '';
   for (const selector of selectors) {
-    const r = await run(ytdlpPath, ['--no-playlist', '--no-warnings', '-f', selector, '-g', url], { timeoutMs });
+    const r = await run(ytdlpPath, ['--no-playlist', '--no-warnings', '-f', selector, '-g', url], { timeoutMs, env });
     if (r.code === 0) {
       const streamUrl = r.stdout.split(/\r?\n/u).map((x) => x.trim()).find((x) => /^https?:\/\//iu.test(x)) ?? '';
       if (streamUrl !== '') return { status: STATUS.OK, url: streamUrl };
@@ -231,6 +420,8 @@ export async function ytdlpResolveStream(url, { ytdlpPath, timeoutMs = 40000 } =
 /** Optional yt-dlp metadata+auto subtitles probe. Returns envelope-like result. */
 export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000, cookiesFile } = {}) {
   if (!ytdlpPath) return { status: STATUS.UNSUPPORTED, missing: ['yt-dlp'], note: 'yt-dlp not found' };
+  const proxy = await resolveProxyUrl().catch(() => '');
+  const env = { ...process.env, ...(proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy } : {}) };
   const args = ['--dump-single-json', '--skip-download', '--no-warnings', '--write-auto-subs', '--write-subs', '--sub-format', 'vtt', '--sub-langs', 'zh.*,en.*', '-o', '%(id)s.%(ext)s', url];
   // Path: use a temp dir; remove after reading.
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-yt-'));
@@ -238,7 +429,7 @@ export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000, cookiesFil
   if (cookiesFile) argsWithOut.push('--cookies', cookiesFile);
   try {
     // First pass: metadata JSON only (fast).
-    const metaRes = await run(ytdlpPath, ['--dump-single-json', '--skip-download', '--no-warnings', url], { timeoutMs });
+    const metaRes = await run(ytdlpPath, ['--dump-single-json', '--skip-download', '--no-warnings', url], { timeoutMs, env });
     if (metaRes.code !== 0) {
       const blocked = /sign in|login|cookies|bot/i.test(metaRes.stderr + metaRes.stdout);
       return { status: blocked ? STATUS.BLOCKED : STATUS.ERROR, reason: blocked ? 'bot-or-login' : 'ytdlp-meta-failed', detail: (metaRes.stderr || metaRes.stdout).slice(0, 300) };
@@ -250,7 +441,7 @@ export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000, cookiesFil
     let segments = [];
     let usedLang = null;
     if (Object.keys(subs).length > 0) {
-      const subRes = await run(ytdlpPath, ['--skip-download', '--no-warnings', '--write-subs', '--write-auto-subs', '--sub-format', 'vtt', '--sub-langs', Object.keys(subs).slice(0, 3).join(','), '-o', path.join(tmpDir, '%(id)s.%(ext)s'), url], { timeoutMs });
+      const subRes = await run(ytdlpPath, ['--skip-download', '--no-warnings', '--write-subs', '--write-auto-subs', '--sub-format', 'vtt', '--sub-langs', Object.keys(subs).slice(0, 3).join(','), '-o', path.join(tmpDir, '%(id)s.%(ext)s'), url], { timeoutMs, env });
       if (subRes.code === 0) {
         const files = fs.readdirSync(tmpDir).filter((f) => f.endsWith('.vtt'));
         for (const f of files) {
@@ -269,6 +460,7 @@ export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000, cookiesFil
       subtitleLanguages: Object.keys(subs),
       segments,
       subtitleLanguage: usedLang,
+      chapters: normalizeChapters(data.chapters ?? []),
     };
   } finally {
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
@@ -302,35 +494,79 @@ export function computeGrayStats(buffer, width = 160, height = 90) {
   return { std: Number(std.toFixed(2)), centerStd: Number(Math.sqrt(csq / ccount).toFixed(2)) };
 }
 
-export async function frameStatsAt(ffmpegPath, source, t, { timeoutMs = 15000 } = {}) {
-  if (!ffmpegPath) return { ok: false, status: STATUS.UNSUPPORTED, missing: ['ffmpeg'] };
+function runFrameProcess(ffmpegPath, args, { timeoutMs = 15000 } = {}) {
   return new Promise((resolve) => {
-    const width = 160;
-    const height = 90;
     let child;
     try {
-      child = spawn(ffmpegPath, ['-v', 'error', '-ss', String(t), '-i', source, '-frames:v', '1', '-vf', `scale=${width}:${height},format=gray`, '-f', 'rawvideo', 'pipe:1'], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      child = spawn(ffmpegPath, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     } catch (error) {
-      resolve({ ok: false, status: STATUS.ERROR, detail: String(error?.message ?? error) });
+      resolve({ code: -1, stdout: Buffer.alloc(0), stderr: String(error?.message ?? error) });
       return;
     }
     const chunks = [];
-    let len = 0;
     let err = '';
-    const timer = setTimeout(() => { try { child.kill(); } catch { /* ignore */ } }, timeoutMs);
-    child.stdout.on('data', (d) => { if (len < width * height) { chunks.push(d); len += d.length; } });
-    child.stderr.on('data', (d) => { if (err.length < 2000) err += d.toString('utf8'); });
-    child.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, status: STATUS.ERROR, detail: String(e?.message ?? e) }); });
-    child.on('close', (code) => {
+    let settled = false;
+    const finish = (payload) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      if (code !== 0 || len < width * height) {
-        resolve({ ok: false, status: STATUS.ERROR, detail: err.slice(0, 200) || `ffmpeg exit ${code}` });
-        return;
-      }
-      const stats = computeGrayStats(Buffer.concat(chunks).subarray(0, width * height), width, height);
-      resolve({ ok: true, t, ...stats });
-    });
+      resolve(payload);
+    };
+    const timer = setTimeout(() => { try { child.kill(); } catch { /* ignore */ } }, timeoutMs);
+    child.stdout.on('data', (d) => chunks.push(d));
+    child.stderr.on('data', (d) => { if (err.length < 2000) err += d.toString('utf8'); });
+    child.on('error', (e) => finish({ code: -1, stdout: Buffer.concat(chunks), stderr: String(e?.message ?? e) }));
+    child.on('close', (code) => finish({ code: code ?? -1, stdout: Buffer.concat(chunks), stderr: err }));
   });
+}
+
+/**
+ * Extract one frame's grayscale stats. When `framePath` is provided, also save
+ * a viewable JPEG there; stats-only callers keep the old return shape.
+ */
+export async function frameStatsAt(ffmpegPath, source, t, { timeoutMs = 15000, framePath = null, referer = '' } = {}) {
+  if (!ffmpegPath) return { ok: false, status: STATUS.UNSUPPORTED, missing: ['ffmpeg'] };
+  const width = 160;
+  const height = 90;
+  const proxy = await resolveProxyUrl().catch(() => '');
+  const proxyArgs = proxy ? ['-http_proxy', proxy] : [];
+  const headerArgs = /^https?:/iu.test(String(source))
+    ? ['-user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', ...(referer ? ['-referer', referer] : [])]
+    : [];
+  const statsRun = await runFrameProcess(ffmpegPath, [
+    '-v', 'error', ...proxyArgs, ...headerArgs, '-ss', String(t), '-i', source, '-frames:v', '1',
+    '-vf', `scale=${width}:${height},format=gray`, '-f', 'rawvideo', 'pipe:1',
+  ], { timeoutMs });
+  if (statsRun.code !== 0 || statsRun.stdout.length < width * height) {
+    return {
+      ok: false,
+      status: STATUS.ERROR,
+      detail: statsRun.stderr.slice(0, 200) || `ffmpeg exit ${statsRun.code}`,
+    };
+  }
+  const stats = computeGrayStats(statsRun.stdout.subarray(0, width * height), width, height);
+  if (framePath === null) return { ok: true, t, ...stats };
+
+  try {
+    fs.mkdirSync(path.dirname(framePath), { recursive: true });
+    try { fs.rmSync(framePath, { force: true }); } catch { /* overwrite below */ }
+  } catch (error) {
+    return { ok: false, status: STATUS.ERROR, detail: `frame-dir-failed: ${String(error?.message ?? error).slice(0, 160)}` };
+  }
+  const saveRun = await runFrameProcess(ffmpegPath, [
+    '-hide_banner', '-loglevel', 'error', ...proxyArgs, ...headerArgs, '-y', '-ss', String(t), '-i', source,
+    '-frames:v', '1', '-vf', 'scale=960:-2', '-q:v', '2', framePath,
+  ], { timeoutMs });
+  let saved = false;
+  try { saved = saveRun.code === 0 && fs.existsSync(framePath) && fs.statSync(framePath).size > 0; } catch { saved = false; }
+  if (!saved) {
+    return {
+      ok: false,
+      status: STATUS.ERROR,
+      detail: saveRun.stderr.slice(0, 200) || `frame-save-failed: ffmpeg exit ${saveRun.code}`,
+    };
+  }
+  return { ok: true, t, ...stats, framePath };
 }
 
 /** Candidate times: around chapter/turn boundaries with a minimum gap. */

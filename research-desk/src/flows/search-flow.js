@@ -42,6 +42,42 @@ function bigrams(text) {
 }
 
 /**
+ * Canonical identity of a SearchHit across sources/queries. Strong identifiers
+ * win; otherwise fall back to `source:sourceId`. This is the key persisted in
+ * the search log (`retrieved_ids` / `deduped_ids` / `kept_ids`) so PRISMA
+ * counts can be recomputed from ID sets instead of summed per-source totals.
+ */
+export function canonicalHitKey(hit) {
+  if (hit === null || typeof hit !== 'object') return '';
+  if (hit.doi) return `doi:${String(hit.doi).toLowerCase()}`;
+  if (hit.arxivId) return `arxiv:${hit.arxivId}`;
+  if (hit.pmid) return `pmid:${hit.pmid}`;
+  if (hit.pmcid) return `pmcid:${String(hit.pmcid).toLowerCase()}`;
+  return `${hit.source ?? ''}:${hit.sourceId || hit.doi || String(hit.title ?? '').slice(0, 40)}`;
+}
+
+/** Stable per-result handle returned to the caller (`source:sourceId`). */
+export function hitIdOf(hit) {
+  return `${hit.source ?? ''}:${hit.sourceId || hit.doi || String(hit.title ?? '').slice(0, 40)}`;
+}
+
+/** Compact metadata record kept in the log so screening/import can resolve it later. */
+export function hitRecordSummary(hit) {
+  return {
+    hitId: hitIdOf(hit),
+    key: canonicalHitKey(hit),
+    source: hit.source ?? '',
+    sourceId: hit.sourceId ?? '',
+    doi: hit.doi ?? null,
+    arxivId: hit.arxivId ?? null,
+    pmid: hit.pmid ?? null,
+    pmcid: hit.pmcid ?? null,
+    title: String(hit.title ?? '').slice(0, 300),
+    year: hit.year ?? null,
+  };
+}
+
+/**
  * Deduplicate hits across sources.
  * 1. Strong identifiers: DOI, arXiv id, PMID, PMCID (when at least 2 sources agree on the same id, merge).
  * 2. Title normalisation + year within ±1 + same first author → "suspected duplicate" kept separate.
@@ -118,6 +154,7 @@ export function filterHits(hits, options = {}) {
     return {
       kept: hits,
       removed: { total: 0, byReason: {} },
+      removedItems: [],
       filter: { ruleVersion: FILTER_RULE_VERSION, enabled: false, samples: [] },
     };
   }
@@ -161,6 +198,12 @@ export function filterHits(hits, options = {}) {
   return {
     kept,
     removed: { total: removed.length, byReason },
+    removedItems: removed.map((r) => ({
+      hitId: hitIdOf(r.hit),
+      key: canonicalHitKey(r.hit),
+      source: r.hit.source ?? '',
+      reason: r.reason,
+    })),
     filter: { ruleVersion: FILTER_RULE_VERSION, enabled: true, samples },
   };
 }
@@ -191,25 +234,60 @@ export function logEntriesFor({ envelopes, query, options = {}, retrievedAt, que
     filters: options.filter ?? null,
     ruleVersion: FILTER_RULE_VERSION,
   }));
-  return envelopes.map((env, i) => ({
-    id: `${queryId ?? shortHash(query + ts)}-${i}`,
-    ts,
-    source: env.source,
-    endpoint: env.endpoint,
-    query_raw: query,
-    strategy_hash: strategyHash,
-    filters: options.filter ?? null,
-    page: 1,
-    cursor: null,
-    status: env.status,
-    reason: env.reason ?? null,
-    partial: env.partial === true || env.status !== 'ok',
-    cost: env.cost ?? null,
-    budget_remaining: env.budgetRemaining ?? null,
-    http_status: env.httpStatus ?? null,
-    rate_limit: env.rateLimit ?? null,
-    result_count: env.hits.length,
-  }));
+  const deduped = options.deduped ?? null;
+  const filtered = options.filtered ?? null;
+  const contributes = (hit, source) => hit.source === source
+    || (Array.isArray(hit.mergedFrom) && hit.mergedFrom.some((m) => m.source === source));
+  const unique = (list) => [...new Set(list.filter((x) => typeof x === 'string' && x !== ''))];
+  return envelopes.map((env, i) => {
+    const rawHits = Array.isArray(env.hits) ? env.hits : [];
+    const retrievedIds = unique(rawHits.map(canonicalHitKey));
+    const records = rawHits.map(hitRecordSummary);
+    // Deduped / kept / removed sets are attributable to each source: a merged
+    // record is attributed to every source that contributed to it.
+    const dedupedIds = deduped === null ? null
+      : unique(deduped.hits.filter((h) => contributes(h, env.source)).map(canonicalHitKey));
+    const keptIds = filtered === null ? null
+      : unique(filtered.kept.filter((h) => contributes(h, env.source)).map(canonicalHitKey));
+    const removedIds = filtered === null ? null
+      : unique((filtered.removedItems ?? [])
+        .filter((r) => contributes(r.hit ?? r, env.source))
+        .map((r) => r.key));
+    const removedByReason = {};
+    if (filtered !== null && removedIds !== null) {
+      for (const r of filtered.removedItems ?? []) {
+        if (!contributes(r.hit ?? r, env.source)) continue;
+        const reason = String(r.reason ?? 'unknown').split(':')[0];
+        removedByReason[reason] = (removedByReason[reason] ?? 0) + 1;
+      }
+    }
+    return {
+      id: `${queryId ?? shortHash(query + ts)}-${i}`,
+      query_id: queryId ?? null,
+      ts,
+      source: env.source,
+      endpoint: env.endpoint,
+      query_raw: query,
+      strategy_hash: strategyHash,
+      filters: options.filter ?? null,
+      page: options.page ?? 1,
+      cursor: null,
+      status: env.status,
+      reason: env.reason ?? null,
+      partial: env.partial === true || env.status !== 'ok',
+      cost: env.cost ?? null,
+      budget_remaining: env.budgetRemaining ?? null,
+      http_status: env.httpStatus ?? null,
+      rate_limit: env.rateLimit ?? null,
+      result_count: rawHits.length,
+      // Repro-friendly IDs (raw per-source hits + post-dedupe/post-filter sets).
+      retrieved_ids: retrievedIds,
+      records,
+      ...(dedupedIds !== null ? { deduped_ids: dedupedIds, deduped_count: dedupedIds.length } : {}),
+      ...(keptIds !== null ? { kept_ids: keptIds, kept_count: keptIds.length } : {}),
+      ...(removedIds !== null ? { removed_ids: removedIds, removed_count: removedIds.length, removed_by_reason: removedByReason } : {}),
+    };
+  });
 }
 
 /** Append log entries to the review log (or the default `.desk/search_log.json`). */

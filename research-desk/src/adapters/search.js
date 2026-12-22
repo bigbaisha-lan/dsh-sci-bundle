@@ -70,6 +70,7 @@ export async function searchOpenAlex(query, options = {}) {
   const limit = Math.min(options.limit ?? 10, 50);
   const params = new URLSearchParams({ search: query, per_page: String(limit) });
   if (options.yearFrom) params.set('filter', `from_publication_date:${options.yearFrom}-01-01`);
+  if (Number.isInteger(options.page) && options.page > 1) params.set('page', String(options.page));
   if (options.apiKey) params.set('api_key', options.apiKey);
   const endpoint = ENDPOINTS.openalex;
   const env = baseEnvelope('openalex', query, endpoint);
@@ -125,6 +126,7 @@ export async function searchCrossref(query, options = {}) {
   const limit = Math.min(options.limit ?? 10, 50);
   const params = new URLSearchParams({ query, rows: String(limit), mailto: 'research-desk@example.invalid' });
   if (options.yearFrom) params.set('filter', `from-pub-date:${options.yearFrom}-01-01`);
+  if (Number.isInteger(options.page) && options.page > 1) params.set('offset', String((options.page - 1) * limit));
   const endpoint = ENDPOINTS.crossref;
   const env = baseEnvelope('crossref', query, endpoint);
   const res = await fetchTextWithRetry(`${endpoint}?${params.toString()}`, { timeoutMs: options.timeoutMs ?? 15000, signal: options.signal, ...retryOptions(options) });
@@ -161,7 +163,8 @@ export async function searchCrossref(query, options = {}) {
 
 export async function searchArxiv(query, options = {}) {
   const limit = Math.min(options.limit ?? 10, 50);
-  const params = new URLSearchParams({ search_query: `all:${query}`, start: '0', max_results: String(limit) });
+  const start = Number.isInteger(options.page) && options.page > 1 ? (options.page - 1) * limit : 0;
+  const params = new URLSearchParams({ search_query: `all:${query}`, start: String(start), max_results: String(limit) });
   const endpoint = ENDPOINTS.arxiv;
   const env = baseEnvelope('arxiv', query, endpoint);
   const res = await fetchTextWithRetry(`${endpoint}?${params.toString()}`, { timeoutMs: options.timeoutMs ?? 15000, signal: options.signal, ...retryOptions(options) });
@@ -202,6 +205,7 @@ export async function searchArxiv(query, options = {}) {
 export async function searchEuropePmc(query, options = {}) {
   const limit = Math.min(options.limit ?? 10, 50);
   const params = new URLSearchParams({ query, format: 'json', pageSize: String(limit), resultType: 'core' });
+  if (Number.isInteger(options.page) && options.page > 1) params.set('page', String(options.page));
   const endpoint = ENDPOINTS.europepmc;
   const env = baseEnvelope('europepmc', query, endpoint);
   const res = await fetchTextWithRetry(`${endpoint}?${params.toString()}`, { timeoutMs: options.timeoutMs ?? 15000, signal: options.signal, ...retryOptions(options) });
@@ -221,7 +225,9 @@ export async function searchEuropePmc(query, options = {}) {
   for (const it of list) {
     env.hits.push(makeHit({
       source: 'europepmc',
-      sourceId: it.source ?? it.id ?? '',
+      // Europe PMC `source` is the database code (MED/PPR/PMC...), NOT a
+      // record id; using it would collapse every hit to the same handle.
+      sourceId: it.id ?? it.source ?? '',
       doi: normalizeDoi(it.doi) || undefined,
       pmid: it.pmid ?? undefined,
       pmcid: it.pmcid ?? undefined,

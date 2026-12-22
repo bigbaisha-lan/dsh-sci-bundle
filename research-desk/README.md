@@ -19,22 +19,28 @@ readable, diffable, portable.
   `verified | mismatch | partial | unknown | not-given` plus an overall
   `verified | mismatch | inconclusive` verdict. It never auto-fixes a DOI and
   rejects low-similarity search hits (title similarity < 0.7).
-- **General-purpose retrieval** — `rd_retrieve` (public GitHub, YouTube
-  oEmbed/watch page, Bilibili view, X single-post oEmbed, generic web page);
-  reuses host discovery tools and never writes the ledger.
+- **Platform retrieval (v3)** — `rd_retrieve` searches/reads 13 platforms
+  (GitHub, YouTube, Bilibili, X, Douyin, TikTok, Xiaohongshu, Zhihu, Weibo,
+  Kuaishou, Facebook, WeChat Official Accounts, Vimeo) using stable public
+  APIs where available and a **dedicated work browser** (separate Edge
+  profile) for logged-in pages. `mode=session` opens the platform login page;
+  `mode=media` downloads audio/video/subtitles with optional local `yt-dlp`
+  reusing the dedicated profile's session. It never writes the ledger.
 - **Video argument cards** — `rd_video` (subtitles, coverage, frame gate,
-  `proves`). Optional host-local ASR fallback is **off by default** (`asr=host`
-  enables it only when no subtitles are present and a ready host-local provider
-  exists; never cloud; chunk-boundary timestamps only — see Limits).
-- **Writing checks** — `rd_writing` (dissect sample PDFs, prepare drafting,
-  review/check argument structure in Chinese or English).
+  `proves`, saved frame paths, chapters). A real local **faster-whisper**
+  backend (`asr=faster-whisper`, alias `local`) provides word timestamps and
+  confidence flags when subtitles are absent; the legacy host fallback
+  (`asr=host`) remains. Models are never downloaded automatically.
+- **Writing checks** — `rd_writing` (real section-body rhythm statistics from
+  dissect, real grouped drafting tasks from prepare, sentence-level argument
+  lint in Chinese or English).
 - **Capability report** — `rd_capability`.
 
 13 tools total. Zero runtime npm dependencies.
 
 ## Install
 
-The package is a DSH bundle (`argument-ledger-bundle`, version 2.0.0).
+The package is a DSH bundle (`argument-ledger-bundle`, version 3.0.0).
 Install the directory with DSH's Plugin Manager (Plugins → Add plugin) or
 `plugin_manager install_bundle` pointing at this directory. `engines.dsh` is
 `^0.3.0-rc.2` (top-level). The bundle adds one row (`research-desk`) with
@@ -44,7 +50,19 @@ configuration:
 |---|---|---|
 | `kbDir` | `''` | ledger directory; empty = `<session working directory>/kb`. Refuses paths inside the plugin package. |
 | `registerSkills` | `true` | register the four bundled skills. |
-| `asr` | `off` | `off \| host \| endpoint`; `off` unless explicitly enabled. `host` calls only a **ready host-local** speech provider for videos with no subtitles, after downloading audio and splitting into 45 s WAV chunks; `endpoint` is not implemented yet. Never sends audio to a cloud provider. |
+| `asr` | `faster-whisper` (bundle patch) | `off \| host \| faster-whisper \| local \| endpoint`. `faster-whisper`/`local` call the optional local Python worker; `host` calls a ready host-local provider; `endpoint` is not implemented. Never sends audio to a cloud provider. |
+| `asrPythonPath` | `''` | Python interpreter for the local worker. Empty → env/local env `RD_ASR_PYTHON`. |
+| `asrModelPath` | `''` | Local CTranslate2/faster-whisper model directory. Empty → `RD_ASR_MODEL`. Missing model is reported, never downloaded. |
+| `asrLanguage` | `auto` | `auto` or ISO code such as `zh`/`en`. Explicit `zh` adds a Simplified-Chinese prompt. |
+| `asrTimeoutMs` | `1800000` | Wall-clock timeout per transcription. |
+| `proxy` | `auto` (bundle patch) | HTTP proxy for API/search requests: `''` follows env only, `auto` also probes common local ports, or explicit `http(s)://...`. Browser/yt-dlp use the same resolved proxy. |
+| `browserAccess` | `true` | Enable the dedicated work-browser platform layer. Disable for public-API-only use. |
+| `browserAutoLaunch` | `true` | Auto-start the dedicated Edge when a platform task needs it. |
+| `browserProfileDir` | `''` | Work profile directory; empty = `<DSH_HOME>/argument-ledger/work-browser`. Never the daily profile. |
+| `browserPath` | `''` | Optional explicit browser executable path. |
+| `browserHeadless` | `false` | Headed by default so the user can log in and see the page. |
+| `reuseWorkBrowserSessionForMedia` | `true` | Local yt-dlp may reuse the dedicated work browser session (read over local CDP, used only in a short-lived temp file, then deleted). |
+| `mediaTimeoutMs` | `300000` | Timeout for one yt-dlp media/transcript download. |
 | `cdpPort` | `9222` | local DevTools endpoint for opt-in user-session retrieval. |
 | `cdpAllowHosts` | `[]` | exact hosts allowed for user-session reading; empty = disabled. |
 | `zoteroDataDir` | `''` | Zotero data directory for the read-only SQLite copy fallback; empty = `$ZOTERO_DATA_DIR` or `~/Zotero`. Only used when the local API is unreachable. |
@@ -63,21 +81,23 @@ configuration:
 
 ## Limits and honesty
 
-- **Does not bypass** paywalls, login walls or captchas; does not read cookies,
-  passwords or form values; does not forge fingerprints or mimic humans.
-- **Public adapters + opt-in user-session reading.** User-session retrieval reads only visible text from a page you open yourself in an Edge launched with `--remote-debugging-port`, and only for hosts in `cdpAllowHosts`; it never reads cookies or navigates. X search/timelines, Douyin, TikTok, YouTube subtitles and Bilibili login endpoints need a user session or an authorized API and otherwise return `login_required`.
+- **Does not bypass** paywalls, login walls, captchas or regional blocks; does not read passwords or form values; does not forge fingerprints or solve human verification. When a gate appears it returns `login_required`/`blocked` and asks the user to handle it in the visible window.
+- **Dedicated work browser.** The user logs in by hand once in a separate Edge profile. The plugin auto-searches/navigates that window over local CDP and extracts visible page text/metadata. It never touches the daily browser profile and never returns cookies. `scope=public` avoids the session; `scope=auto`/`user-session` use the dedicated profile. `mode=session, platform=<id>` opens the login page for you.
+- **Platform coverage and honesty.** GitHub uses its REST API; YouTube/Bilibili/Vimeo have public metadata adapters plus browser; X/Douyin/TikTok/Facebook/WeChat/Xiaohongshu/Zhihu/Weibo/Kuaishou rely on the logged-in work browser. Live checks in this environment: GitHub search/detail, YouTube search/audio/subtitle, Bilibili search/detail work headless without login. X/抖音/TikTok/Facebook/微信 require the user's manual login and/or may be blocked by the current network region; those states are reported, not faked.
 - **Zotero is read-only.** The local API is preferred. If it is unreachable and a local `zotero.sqlite` exists, the plugin copies the database (plus `-wal`/`-shm` when present) to a temporary directory under the system temp directory, reads the copy through Node's built-in `node:sqlite`, and deletes the copy in `finally`; it never writes to Zotero and never opens a Zotero window. Top-level items include their **annotations** (highlight/underline/note/text/image metadata, text, comment, page label, position) mapped through the attachment's parent item; both API and DB-copy paths expose the same `annotations` shape. Only `highlight` type mapping is live-verified; other numeric DB type codes are shown as `type-<n>` until confirmed.
-- **No OCR, no local VLM; ASR is optional and limited.** Host-local ASR fallback exists only for `asr=host` and only when the provider is already `ready` (the plugin never triggers model preparation/download). Transcript is marked machine-generated; its `tStart`/`tEnd` come from real 45 s audio chunk boundaries + provider-reported `audioSeconds`, **not word-level timestamps**; names, numbers and low-confidence text require human/frame review ("保证精准" is not claimed). Image content and OCR/VLM remain `unsupported`; subtitles/user transcripts remain first choice.
-- **Optional binaries** (`yt-dlp`, `ffmpeg`, Python + PyMuPDF) are not
+- **No OCR, no local VLM.** Subtitles/user transcripts remain first choice. When they are absent and local ASR is enabled with a present interpreter/model, faster-whisper runs offline with VAD, word timestamps and `condition_on_previous_text=False`; it reports `word` precision only when every segment has real engine words and nothing was truncated, otherwise it downgrades to segment precision and marks truncation. Low-confidence segments/words are flagged; small/base models still make Chinese homophone/proper-name/number errors, so human review is required. Long-video stress testing, external word-timing validation and domain hotwords are not yet done; "保证精准" is not claimed. Legacy `asr=host` timestamps remain 45 s chunk boundaries, not word-level.
+- **Optional binaries** (`yt-dlp`, `ffmpeg`, Python + PyMuPDF, the isolated
+  faster-whisper venv/model) are not
   bundled. `rd_capability` reports what is missing; tools degrade with a
   status instead of crashing.
 - **Ledger write lock.** Writers take a short-lived exclusive `kb/.write.lock`
   (wait up to 3 s, then `ledger-locked`; a lock older than 30 s is reclaimed).
   Readers stay lock-free. This serializes processes sharing one kb directory;
   it is not a multi-record transaction.
-- **Network behavior:** search adapters use Node `fetch` (which does not read
-  the system proxy); `rd_retrieve`'s generic web mode prefers the host `web`
-  service when present.
+- **Network behavior:** HTTP transport is proxy-aware (env, explicit URL, or
+  `auto` local-port probe) with zero npm dependencies. Some origins may still
+  block Node TLS fingerprints; the platform layer then uses the work browser.
+  Generic `rd_retrieve` prefers the host `web` service when present.
 - **Data retention:** `.desk/` is a deletable cache/audit directory; the
   ledger under `kb/` is yours. No background tasks.
 
@@ -96,7 +116,7 @@ logs under `.desk/` in your working directory. It does not send telemetry.
 | `rd_search` | search/import/journal/journal_derive/fulltext/verify |
 | `rd_snowball` | forward/backward citations |
 | `rd_review` | init/log/screen/extract/status/figure |
-| `rd_retrieve` | public URL / platform retrieval; `mode=search` discovers via host tools; `mode=discovery` reports host tools |
+| `rd_retrieve` | 13-platform search/read; `mode=session` opens login; `mode=media` downloads audio/video/transcripts; `mode=discovery` lists platforms and host discovery tools |
 | `rd_video` | probe/pack argument cards |
 | `rd_writing` | dissect/prepare/review/check |
 | `rd_capability` | capability probes |

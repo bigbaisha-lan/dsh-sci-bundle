@@ -1,7 +1,7 @@
 {
   "name": "argument-ledger-bundle",
-  "version": "2.0.0",
-  "description": "Argument Ledger: an evidence ledger for argument-driven writing. Every claim is pinned to a passage or timestamp, every gap is argued in three legs, and only a human may sign off. Ships a small fixed tool surface for ledgering, literature search, retrieval, video argument cards, and writing checks.",
+  "version": "3.0.0",
+  "description": "Argument Ledger v3: evidence ledger for argument-driven writing with reproducible search/PRISMA, 13-platform retrieval through a dedicated logged-in work browser, optional yt-dlp media, local faster-whisper ASR, video argument cards, and writing checks.",
   "type": "module",
   "license": "MIT",
   "author": "Argument Ledger contributors",

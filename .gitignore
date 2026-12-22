@@ -34,6 +34,7 @@ research/asr-eval/models/
 pip-unpack-*/
 __pycache__/
 *.pyc
+.desk-browser-test/
 
 # 编辑器
 .vscode/

@@ -14,6 +14,8 @@
  */
 
 import { promises as fs } from 'node:fs';
+import { execFile } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,13 +27,16 @@ import {
   filterHits,
   appendSearchLog,
   readSearchLog,
+  logEntriesFor,
+  hitIdOf,
+  canonicalHitKey,
+  hitRecordSummary,
   FILTER_RULE_VERSION,
 } from '../flows/search-flow.js';
 import {
   reviewInit,
   reviewScreen,
   computePrisma,
-  readPrisma,
   prismaSvg,
   SCREEN_REASONS,
 } from '../flows/review-flow.js';
@@ -39,6 +44,8 @@ import { registerTool, renderText, jsonSchema } from './tool-kit.js';
 
 const HOST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_ROOT = path.resolve(HOST_DIR, '..', '..');
+const FULLTEXT_MAX_CHARS = 30000;
+const SEARCH_CACHE_DIR = 'searches';
 
 /* ==========================================================================
  * Credentials (names only; values never returned)
@@ -112,8 +119,9 @@ function summarizeEnvelope(env) {
 }
 
 /** Convert a SearchHit into an rd_source_add input, without writing the ledger. */
-function hitToSourceInput(hit) {
+function hitToSourceInput(hit, options = {}) {
   const kind = hit.type === 'video' ? 'video' : 'paper';
+  const authors = Array.isArray(hit.authors) ? hit.authors : [];
   return {
     kind,
     title: hit.title || hit.sourceId || 'Untitled',
@@ -126,13 +134,63 @@ function hitToSourceInput(hit) {
       ...(kind === 'video' ? { platform: 'unknown' } : {}),
     },
     meta: {
-      ...(hit.authors.length > 0 ? { authors: hit.authors } : {}),
+      ...(authors.length > 0 ? { authors } : {}),
       ...(hit.year ? { year: hit.year } : {}),
       ...(hit.venue ? { venue: hit.venue } : {}),
       ...(hit.abstract ? { abstract: hit.abstract } : {}),
     },
-    provenance: { how: 'search' },
+    provenance: { how: 'search', ...(options.queryId ? { queryId: options.queryId } : {}) },
   };
+}
+
+/* ==========================================================================
+ * Last-search cache (what rd_search(op=import) reads)
+ * ========================================================================== */
+
+async function writeFileAtomic(file, text) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  await fs.writeFile(tmp, text, 'utf8');
+  await fs.rename(tmp, file);
+}
+
+/**
+ * Persist one search/snowball snapshot: a per-query file plus `last.json`
+ * when the snapshot actually contains records (a failed or empty query must
+ * not destroy the previous usable search).
+ */
+async function writeSearchCache(workdir, snapshot) {
+  const dir = path.join(workdir, '.desk', SEARCH_CACHE_DIR);
+  const body = `${JSON.stringify(snapshot, null, 2)}\n`;
+  const file = path.join(dir, `${snapshot.queryId}.json`);
+  await writeFileAtomic(file, body);
+  const last = path.join(dir, 'last.json');
+  if (Array.isArray(snapshot.records) && snapshot.records.length > 0) await writeFileAtomic(last, body);
+  else if (!(await fs.access(last).then(() => true, () => false))) await writeFileAtomic(last, body);
+  return file;
+}
+
+async function readLastSearchCache(workdir) {
+  try {
+    const raw = await fs.readFile(path.join(workdir, '.desk', SEARCH_CACHE_DIR, 'last.json'), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== 'object' || !Array.isArray(parsed.records)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** Find a cached record by hitId / sourceId / DOI / arXiv id / PMID / PMCID / canonical key. */
+function resolveCachedRecord(cache, identifier) {
+  const needle = String(identifier ?? '').trim();
+  if (needle === '') return null;
+  const lower = needle.toLowerCase();
+  for (const rec of cache.records ?? []) {
+    const aliases = [hitIdOf(rec), rec.sourceId, rec.doi, rec.arxivId, rec.pmid, rec.pmcid, canonicalHitKey(rec)];
+    if (aliases.some((a) => a !== undefined && a !== null && String(a) !== '' && (String(a) === needle || String(a).toLowerCase() === lower))) return rec;
+  }
+  return null;
 }
 
 /* ==========================================================================
@@ -159,6 +217,7 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
         description: 'Default all four.',
       },
       limit: { type: 'number', description: 'Per source, 1-50; default 10.' },
+      page: { type: 'number', description: 'Page per source (1-based, default 1).' },
       yearFrom: { type: 'number', description: 'Min year.' },
       topic: { type: 'string', description: 'Topic terms; mismatches filtered.' },
       applyFilter: { type: 'boolean', description: 'Visible filter, default true.' },
@@ -188,6 +247,8 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
         partial: { type: 'boolean' },
         budgetRemaining: { type: 'number' },
         log: { type: 'string' },
+        queryId: { type: 'string' },
+        cache: { type: 'string' },
         notes: { type: 'array' },
       }),
       render: renderText((v) => {
@@ -223,6 +284,7 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
         }
         if (v.budgetRemaining !== undefined && v.budgetRemaining !== null) out.push(`剩余额度：${v.budgetRemaining}`);
         if (v.log) out.push(`检索日志：${v.log}`);
+        if (v.queryId) out.push(`检索 id：${v.queryId}`);
         if (v.notes && v.notes.length > 0) out.push(...v.notes);
         return out.join('\n');
       }),
@@ -284,8 +346,15 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
     execute: async (args, exec) => {
       const workdir = workdirFor(ctx, exec?.agent);
       const limit = Math.min(Math.max(1, Number(args.limit) || 20), 50);
-      const key = await resolveKey(ctx, 'OPENALEX_API_KEY', workdir);
       const seed = String(args.seed ?? '').trim();
+      const direction = String(args.direction ?? '');
+      if (direction !== 'forward' && direction !== 'backward') {
+        return { status: STATUS.ERROR, seed, direction, records: [], failures: [{ source: 'input', status: STATUS.ERROR, reason: 'direction must be forward or backward' }] };
+      }
+      if (seed === '') {
+        return { status: STATUS.ERROR, seed, direction, records: [], failures: [{ source: 'input', status: STATUS.ERROR, reason: 'seed is required' }] };
+      }
+      const key = await resolveKey(ctx, 'OPENALEX_API_KEY', workdir);
       let openAlexId = seed;
       if (/^10\./u.test(seed) || /^arxiv:/iu.test(seed) || /^\d{4}\.\d{4,5}/u.test(seed)) {
         const resolved = /^\d{4}\.\d{4,5}/u.test(seed) ? `https://doi.org/10.48550/arxiv.${seed}` : (normalizeDoi(seed) || seed);
@@ -293,19 +362,20 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
         const data = parseJson(r.text);
         openAlexId = data?.id ? String(data.id).replace('https://openalex.org/', '') : '';
       }
-      if (openAlexId === '') {
-        return { status: STATUS.EMPTY, seed, direction: args.direction, records: [], failures: [{ source: 'openalex', status: STATUS.EMPTY, reason: 'seed-not-found' }] };
-      }
-      const params = new URLSearchParams({ per_page: String(limit) });
-      if (key) params.set('api_key', key.value);
-      if (args.direction === 'forward') params.set('filter', `cites:${openAlexId}`);
-      const url = args.direction === 'forward'
-        ? `https://api.openalex.org/works?${params.toString()}`
-        : `https://api.openalex.org/works/${openAlexId}?${key ? `api_key=${key.value}` : ''}`;
       let records = [];
       let envStatus = STATUS.OK;
       const failures = [];
-      if (args.direction === 'backward') {
+      if (openAlexId === '') {
+        envStatus = STATUS.EMPTY;
+        failures.push({ source: 'openalex', status: STATUS.EMPTY, reason: 'seed-not-found' });
+      } else {
+      const params = new URLSearchParams({ per_page: String(limit) });
+      if (key) params.set('api_key', key.value);
+      if (direction === 'forward') params.set('filter', `cites:${openAlexId}`);
+      const url = direction === 'forward'
+        ? `https://api.openalex.org/works?${params.toString()}`
+        : `https://api.openalex.org/works/${openAlexId}?${key ? `api_key=${key.value}` : ''}`;
+      if (direction === 'backward') {
         const r = await fetchText(url, { timeoutMs: 12000 });
         if (r.status !== STATUS.OK) {
           envStatus = r.status;
@@ -353,38 +423,63 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
             year: w.publication_year ?? undefined,
             venue: w.primary_location?.source?.display_name ?? undefined,
             type: w.type ?? undefined,
-            citedBy: w.cited_by_count ?? undefined,
+              citedBy: w.cited_by_count ?? undefined,
           }));
         }
       }
-      let log;
-      if (args.reviewSlug) {
-        const written = await appendSearchLog(workdir, args.reviewSlug, [{
-          id: `snowball-${shortHash(seed + args.direction)}-${Date.now()}`,
-          ts: new Date().toISOString(),
-          source: 'openalex-snowball',
-          endpoint: args.direction === 'forward' ? 'works?filter=cites:' : 'works/{id}.referenced_works',
-          query_raw: `${args.direction} ${seed}`,
-          strategy_hash: shortHash(`${seed}|${args.direction}|${limit}`),
-          filters: null,
-          page: 1,
-          cursor: null,
-          status: envStatus,
-          reason: failures[0]?.reason ?? null,
-          partial: envStatus !== STATUS.OK,
-          cost: null,
-          budget_remaining: null,
-          result_count: records.length,
-        }]);
-        log = written.file;
       }
+      records = records.map((r) => ({ ...r, hitId: hitIdOf(r) }));
+      const qid = `snow-${Date.now().toString(36)}-${shortHash(`${seed}|${direction}`)}`;
+      const ts = new Date().toISOString();
+      const keys = [...new Set(records.map(canonicalHitKey))];
+      // Snowball results always land in the search log (default
+      // .desk/search_log.json when no reviewSlug) with IDs and metadata so
+      // PRISMA can recompute and rd_search(op=import) can resolve them.
+      const written = await appendSearchLog(workdir, args.reviewSlug, [{
+        id: qid,
+        query_id: qid,
+        ts,
+        source: 'openalex-snowball',
+        endpoint: direction === 'forward' ? 'works?filter=cites:' : 'works/{id}.referenced_works',
+        query_raw: `${direction} ${seed}`,
+        strategy_hash: shortHash(`${seed}|${direction}|${limit}`),
+        filters: null,
+        page: 1,
+        cursor: null,
+        status: envStatus,
+        reason: failures[0]?.reason ?? null,
+        partial: envStatus !== STATUS.OK,
+        cost: null,
+        budget_remaining: null,
+        result_count: records.length,
+        retrieved_ids: keys,
+        records: records.map(hitRecordSummary),
+        deduped_ids: keys,
+        deduped_count: keys.length,
+        kept_ids: keys,
+        kept_count: keys.length,
+        removed_ids: [],
+        removed_count: 0,
+        removed_by_reason: {},
+      }]);
+      const cacheFile = await writeSearchCache(workdir, {
+        schemaVersion: 1,
+        kind: 'snowball',
+        queryId: qid,
+        ts,
+        query: `${direction} ${seed}`,
+        args: { seed, direction, limit, reviewSlug: args.reviewSlug ?? null },
+        records,
+      });
       return {
         status: envStatus,
         seed,
-        direction: args.direction,
+        direction,
         records,
         failures,
-        ...(log ? { log } : {}),
+        log: written.file,
+        queryId: qid,
+        cache: cacheFile,
       };
     },
   });
@@ -491,12 +586,13 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
           return { op, status: STATUS.OK, result: snapshot };
         }
         if (op === 'figure') {
-          const snapshot = (await readPrisma(workdir, String(args.slug ?? ''))) ?? (await computePrisma(workdir, String(args.slug ?? '')));
+          // Always recompute from the logs/decisions; never serve a stale cached prisma.json.
+          const snapshot = await computePrisma(workdir, String(args.slug ?? ''));
           return { op, status: STATUS.OK, result: { counts: snapshot.counts, note: snapshot.note }, svg: prismaSvg(snapshot) };
         }
         return { op, status: STATUS.ERROR, result: { error: `unknown op ${op}` } };
       } catch (error) {
-        return { op, status: STATUS.ERROR, result: { error: String(error?.message ?? error).slice(0, 300) } };
+        return { op, status: STATUS.ERROR, result: { error: String(error?.message ?? error).slice(0, 300), code: error?.code ?? null } };
       }
     },
   });
@@ -516,10 +612,14 @@ async function doSearch(ctx, args, exec, workdir) {
     notes.push('未找到 OPENALEX_API_KEY：OpenAlex 使用共享额度（约 $0.10/天），可能很快 429；申请免费 key 可获 $1/天。');
   }
   const limit = Math.min(Math.max(1, Number(args.limit) || 10), 50);
+  const pageNum = Number(args.page);
+  const page = Number.isFinite(pageNum) && pageNum >= 1 ? Math.floor(pageNum) : 1;
   const sources = Array.isArray(args.sources) && args.sources.length > 0 ? args.sources : [...CORE_SOURCES];
+  const queryId = `q-${Date.now().toString(36)}-${shortHash(query)}-${Math.random().toString(36).slice(2, 8)}`;
   const { sources: envelopes } = await runSearch(query, {
     sources,
     limit,
+    page,
     yearFrom: args.yearFrom,
     apiKey: key?.value,
     timeoutMs: 15000,
@@ -536,32 +636,48 @@ async function doSearch(ctx, args, exec, workdir) {
     topic: typeof args.topic === 'string' && args.topic.trim() !== '' ? args.topic.trim() : undefined,
   });
 
-  // Attach log entries. Partial envelopes still log with partial=true.
-  const logEntries = envelopes.map((env, i) => ({
-    id: `search-${shortHash(query)}-${i}`,
-    ts: new Date().toISOString(),
-    source: env.source,
-    endpoint: env.endpoint,
-    query_raw: query,
-    strategy_hash: shortHash(JSON.stringify({ query, sources, yearFrom: args.yearFrom ?? null })),
-    filters: { enabled: args.applyFilter !== false, ruleVersion: FILTER_RULE_VERSION, topic: args.topic ?? null },
-    page: 1,
-    cursor: null,
-    status: env.status,
-    reason: env.reason ?? null,
-    partial: env.partial === true || env.status !== STATUS.OK,
-    cost: null,
-    budget_remaining: env.budgetRemaining ?? null,
-    result_count: env.hits.length,
-  }));
+  // Log entries carry raw IDs + deduped / kept / removed ID sets (partial
+  // envelopes still log with partial=true), so PRISMA can recompute from IDs.
+  const logEntries = logEntriesFor({
+    envelopes,
+    query,
+    queryId,
+    retrievedAt: new Date().toISOString(),
+    options: {
+      sources,
+      yearFrom: args.yearFrom ?? null,
+      page,
+      filter: { enabled: args.applyFilter !== false, ruleVersion: FILTER_RULE_VERSION, topic: args.topic ?? null },
+      deduped,
+      filtered,
+    },
+  });
   const written = await appendSearchLog(workdir, args.reviewSlug, logEntries);
 
   const budget = envelopes.map((e) => e.budgetRemaining).find((x) => typeof x === 'number');
   const records = filtered.kept.map((hit) => ({
     ...hit,
     // stable per-result import handle: source:sourceId
-    hitId: `${hit.source}:${hit.sourceId || hit.doi || hit.title.slice(0, 40)}`,
+    hitId: hitIdOf(hit),
   }));
+  // Cache the exact result list so rd_search(op=import) can return real
+  // metadata later (never re-typed or guessed from the hitId string).
+  const cache = await writeSearchCache(workdir, {
+    schemaVersion: 1,
+    kind: 'search',
+    queryId,
+    ts: new Date().toISOString(),
+    query,
+    args: {
+      sources, limit, page,
+      yearFrom: args.yearFrom ?? null,
+      topic: typeof args.topic === 'string' ? args.topic : null,
+      applyFilter: args.applyFilter !== false,
+      reviewSlug: args.reviewSlug ?? null,
+    },
+    records,
+    filtered: { removed: filtered.removed, filter: filtered.filter, suspectedDuplicates: deduped.suspectedPairs },
+  });
   return {
     op: 'search',
     status: partial ? STATUS.PARTIAL : STATUS.OK,
@@ -573,42 +689,65 @@ async function doSearch(ctx, args, exec, workdir) {
     },
     failures,
     partial,
+    queryId,
     ...(budget !== undefined ? { budgetRemaining: budget } : {}),
     log: written.file,
+    cache,
     notes,
   };
 }
 
 async function doImport(ctx, args, exec, workdir) {
-  // op=import returns rd_source_add inputs for the chosen records from the
-  // last search when identifiers are provided. It does NOT write the ledger.
-  const list = Array.isArray(args.identifiers) ? args.identifiers : [];
+  // op=import resolves the requested hitIds against the cached result list of
+  // the last search (or snowball) and returns real rd_source_add inputs.
+  // It does NOT write the ledger and does not need a ledger at all.
+  const list = (Array.isArray(args.identifiers) ? args.identifiers : [])
+    .filter((id) => typeof id === 'string' && id.trim() !== '');
   if (list.length === 0) {
     return { op: 'import', status: STATUS.EMPTY, records: [], filtered: {}, failures: [], partial: false, notes: ['identifiers 为空：先把 rd_search 结果的 hitId 传进来。'] };
   }
-  const opened = await withLedger(exec?.agent, async (ledger) => {
-    const out = [];
-    for (const id of list) {
-      const [source, ...rest] = String(id).split(':');
-      const sourceId = rest.join(':');
-      const inputs = {
-        kind: 'paper',
-        title: sourceId || id,
-        identifiers: { ...(sourceId.startsWith('10.') ? { doi: sourceId } : {}), ...(/^\d{4}\.\d{4,5}/u.test(sourceId) ? { arxiv: sourceId } : {}) },
-        provenance: { how: 'search' },
-      };
-      out.push({ hitId: id, source, sourceInput: hitToSourceInput({ source, sourceId, title: sourceId, authors: [], type: 'article' }) });
+  const cache = await readLastSearchCache(workdir);
+  if (cache === null) {
+    return {
+      op: 'import',
+      status: STATUS.EMPTY,
+      records: [],
+      filtered: {},
+      failures: [{ source: 'cache', status: STATUS.EMPTY, reason: 'no-cached-search' }],
+      partial: false,
+      notes: ['缓存里没有上一次检索结果：先调用 rd_search(op=search)（或 rd_snowball），再传它返回的 hitId。'],
+    };
+  }
+  const out = [];
+  const failures = [];
+  const seen = new Set();
+  for (const raw of list) {
+    const id = String(raw).trim();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const hit = resolveCachedRecord(cache, id);
+    if (hit === null) {
+      failures.push({ source: 'cache', status: STATUS.EMPTY, reason: 'not-in-cached-search', hitId: id });
+      continue;
     }
-    return out;
-  });
+    out.push({
+      hitId: hitIdOf(hit),
+      source: hit.source ?? '',
+      sourceInput: hitToSourceInput(hit, { queryId: cache.queryId }),
+    });
+  }
+  const status = out.length === 0 ? STATUS.EMPTY : failures.length > 0 ? STATUS.PARTIAL : STATUS.OK;
   return {
     op: 'import',
-    status: opened.result.length > 0 ? STATUS.OK : STATUS.EMPTY,
-    records: opened.result,
-    filtered: {},
-    failures: [],
-    partial: false,
-    notes: ['op=import 只返回可传给 rd_source_add 的输入（未写台账）；确认后由你调用 rd_source_add。'],
+    status,
+    records: out,
+    filtered: { queryId: cache.queryId, cachedAt: cache.ts ?? null, requested: list.length, resolved: out.length, unresolved: failures.length },
+    failures,
+    partial: failures.length > 0,
+    notes: [
+      `从缓存检索 ${cache.queryId} 解析 ${out.length}/${list.length} 条真实元数据（未写台账）；确认后把 sourceInput 传给 rd_source_add（已带 provenance.how=search, queryId=${cache.queryId}）。`,
+      ...(failures.length > 0 ? ['未在缓存检索里找到的 id 列在 failures，不回退到猜测元数据。'] : []),
+    ],
   };
 }
 
@@ -676,41 +815,292 @@ async function doJournalDerive(ctx, args, workdir) {
   };
 }
 
+/* ------------------------- fulltext fetch + extraction ------------------------- */
+
+const HTML_ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: '…', mdash: '—', ndash: '–',
+  lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', copy: '©', reg: '®', trade: '™',
+};
+
+function decodeEntities(text) {
+  return String(text ?? '').replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]+);/giu, (match, body) => {
+    if (body[0] === '#') {
+      const code = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
+      try { return Number.isFinite(code) ? String.fromCodePoint(code) : match; } catch { return match; }
+    }
+    const value = HTML_ENTITIES[body.toLowerCase()];
+    return value ?? match;
+  });
+}
+
+/** HTML / JATS XML -> readable plain text (keeps paragraph breaks, drops script/style/nav). */
+export function markupToText(input) {
+  let s = String(input ?? '');
+  s = s.replace(/<!--[\s\S]*?-->/gu, ' ');
+  s = s.replace(/<(script|style|noscript|svg|template|nav|footer)\b[^>]*>[\s\S]*?<\/\1\s*>/giu, ' ');
+  s = s.replace(/<\/(?:p|div|section|article|li|tr|h[1-6]|title|abstract|figcaption|blockquote|dd|dt|table|thead|tbody|ul|ol)>/giu, '\n');
+  s = s.replace(/<br\s*\/?>/giu, '\n');
+  s = s.replace(/<[^>]+>/gu, ' ');
+  s = decodeEntities(s);
+  return s.split(/\r?\n/u)
+    .map((line) => line.replace(/[ \t\f\v]+/gu, ' ').trim())
+    .filter((line) => line !== '')
+    .join('\n')
+    .trim();
+}
+
+const PDF_TEXT_SCRIPT = `
+import sys, json
+try:
+    import fitz
+except Exception:
+    print(json.dumps({"ok": False, "reason": "pymupdf-unavailable"}))
+    sys.exit(0)
+try:
+    doc = fitz.open(sys.argv[1])
+    text = "\\n".join(page.get_text("text") for page in doc)
+    print(json.dumps({"ok": True, "pages": len(doc), "text": text}, ensure_ascii=False))
+except Exception as e:
+    print(json.dumps({"ok": False, "reason": "pdf-open-failed", "detail": str(e)[:200]}))
+`;
+
+async function findPythonBinary() {
+  const candidates = process.platform === 'win32' ? ['python', 'py', 'python3'] : ['python3', 'python'];
+  for (const candidate of candidates) {
+    const ok = await new Promise((resolve) => {
+      try {
+        execFile(candidate, ['-c', 'import sys; print(sys.version.split()[0])'], { timeout: 4000, windowsHide: true }, (error) => resolve(error === null));
+      } catch { resolve(false); }
+    });
+    if (ok) return candidate;
+  }
+  return null;
+}
+
+/** Optional PDF text extraction through Python + PyMuPDF (same optional capability as dissect). */
+async function extractPdfText(buffer) {
+  if (!buffer || buffer.length < 5) return { ok: false, reason: 'not-a-pdf' };
+  const py = await findPythonBinary();
+  if (py === null) return { ok: false, reason: 'python-unavailable' };
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'rd-ft-'));
+  try {
+    const pdfPath = path.join(dir, 'paper.pdf');
+    const scriptPath = path.join(dir, 'extract.py');
+    await fs.writeFile(pdfPath, buffer);
+    await fs.writeFile(scriptPath, PDF_TEXT_SCRIPT, 'utf8');
+    const out = await new Promise((resolve) => {
+      execFile(py, [scriptPath, pdfPath], {
+        timeout: 30000, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', windowsHide: true,
+        env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' },
+      }, (error, stdout, stderr) => resolve({ error, stdout, stderr }));
+    });
+    if (out.error) return { ok: false, reason: 'pdf-extract-failed', detail: String(out.stderr || out.error.message || out.error).slice(0, 200) };
+    const last = String(out.stdout).trim().split(/\r?\n/u).pop() ?? '';
+    let data;
+    try { data = JSON.parse(last); } catch { return { ok: false, reason: 'invalid-json' }; }
+    if (!data.ok) return { ok: false, reason: data.reason ?? 'pdf-extract-failed', detail: data.detail };
+    return { ok: true, text: String(data.text ?? ''), pages: data.pages ?? null };
+  } finally {
+    try { await fs.rm(dir, { recursive: true, force: true }); } catch { /* ignore */ }
+  }
+}
+
+async function fetchFulltextResource(url, { timeoutMs = 20000 } = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'user-agent': 'ResearchDesk/2.0 (+academic evidence ledger; mailto:research-desk@example.invalid)',
+        accept: 'text/html,application/xhtml+xml,application/xml,application/pdf,*/*',
+      },
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    const contentType = String(res.headers?.get?.('content-type') ?? '').split(';')[0].trim().toLowerCase();
+    if (res.status < 200 || res.status >= 400) return { ok: false, status: res.status, contentType, reason: `http_${res.status}` };
+    // Read bytes first: PDFs are often served as application/octet-stream or
+    // from URLs without a .pdf suffix, and decoding them as UTF-8 would corrupt them.
+    const buffer = Buffer.from(await res.arrayBuffer());
+    const isPdf = buffer.subarray(0, 5).toString('latin1') === '%PDF-';
+    if (isPdf) return { ok: true, status: res.status, contentType, isPdf, buffer, text: '' };
+    const declaredPdf = contentType === 'application/pdf' || /\.pdf(?:[?#]|$)/iu.test(url);
+    if (declaredPdf) return { ok: true, status: res.status, contentType, isPdf: false, buffer: null, text: '', reason: 'declared-pdf-but-not-pdf-bytes' };
+    return { ok: true, status: res.status, contentType, isPdf: false, buffer: null, text: buffer.toString('utf8') };
+  } catch (error) {
+    return {
+      ok: false, status: 0,
+      reason: /abort|timeout/iu.test(String(error?.message ?? error)) ? 'timeout' : 'network',
+      detail: String(error?.message ?? error).slice(0, 200),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function extractResourceText(resource) {
+  if (resource.isPdf) {
+    const pdf = await extractPdfText(resource.buffer ?? Buffer.alloc(0));
+    if (!pdf.ok) return { ok: false, reason: pdf.reason ?? 'pdf-extract-failed', detail: pdf.detail };
+    return { ok: true, kind: 'pdf', text: pdf.text, pages: pdf.pages ?? null };
+  }
+  const text = markupToText(resource.text ?? '');
+  const kind = String(resource.contentType ?? '').includes('xml') ? 'xml' : 'html';
+  return { ok: text.length > 0, kind, text, pages: null };
+}
+
+async function tryFetchFulltext(url, label, failures) {
+  const res = await fetchFulltextResource(url);
+  if (!res.ok) {
+    const status = res.status === 0 ? (res.reason === 'timeout' ? STATUS.TIMEOUT : STATUS.ERROR) : STATUS.ERROR;
+    failures.push({ source: label, url, status, reason: res.reason ?? `http_${res.status}` });
+    return null;
+  }
+  const ex = await extractResourceText(res);
+  if (!ex.ok || ex.text.trim().length < 200) {
+    failures.push({ source: label, url, status: ex.ok ? STATUS.EMPTY : STATUS.UNSUPPORTED, reason: ex.reason ?? 'empty-or-too-short-text' });
+    return null;
+  }
+  return {
+    url, source: label, contentType: res.contentType || null,
+    ...(ex.pages ? { pages: ex.pages } : {}),
+    chars: ex.text.length, text: ex.text,
+  };
+}
+
 async function doFulltext(ctx, args, exec, workdir) {
   const doi = normalizeDoi(args.doi);
-  const url = typeof args.url === 'string' && args.url !== '' ? args.url : '';
+  const url = typeof args.url === 'string' && args.url.trim() !== '' ? args.url.trim() : '';
   if (doi === '' && url === '') return { op: 'fulltext', status: STATUS.ERROR, records: [], filtered: {}, failures: [{ source: 'input', status: STATUS.ERROR, reason: 'doi or url is required' }], partial: true, notes: [] };
-  const target = doi !== ''
-    ? `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=DOI:${encodeURIComponent(doi)}&format=json&resultType=core`
-    : '';
-  if (target !== '') {
-    const r = await fetchText(target, { timeoutMs: 15000 });
-    if (r.status === STATUS.OK) {
-      const data = parseJson(r.text);
-      const it = data?.resultList?.result?.[0];
-      if (it?.pmcid) {
-        const xmlUrl = `https://www.ebi.ac.uk/europepmc/webservices/rest/${it.pmcid}/fullTextXML`;
-        const xr = await fetchText(xmlUrl, { timeoutMs: 20000 });
-        if (xr.status === STATUS.OK && xr.text.trim() !== '') {
-          const text = xr.text.replace(/<[^>]+>/gu, ' ').replace(/\s+/gu, ' ').trim();
-          return {
-            op: 'fulltext',
-            status: STATUS.OK,
-            records: [{ doi, pmcid: it.pmcid, source: 'europepmc-jats', chars: text.length, text: text.slice(0, 30000) }],
-            filtered: {},
-            failures: [],
-            partial: false,
-            notes: ['正文来自 Europe PMC JATS XML（去标签后的纯文本，最多 30000 字符）。'],
-          };
-        }
-        return { op: 'fulltext', status: xr.status, records: [], filtered: {}, failures: [{ source: 'europepmc-fulltext', status: xr.status, reason: xr.reason ?? null }], partial: true, notes: [] };
-      }
-      return { op: 'fulltext', status: STATUS.EMPTY, records: [], filtered: {}, failures: [], partial: false, notes: ['该 DOI 在 Europe PMC 没有 PMC 全文记录；可用宿主 paper_read 或按 URL 取回。'] };
+  const failures = [];
+  const notes = [];
+
+  // ---- direct URL: actually fetch and extract the body (HTML / XML / PDF).
+  if (doi === '') {
+    const res = await fetchFulltextResource(url);
+    if (!res.ok) {
+      const status = res.status === 0 ? (res.reason === 'timeout' ? STATUS.TIMEOUT : STATUS.ERROR) : STATUS.ERROR;
+      return {
+        op: 'fulltext', status, records: [], filtered: { url },
+        failures: [{ source: 'direct-url', url, status, reason: res.reason ?? `http_${res.status}` }],
+        partial: true,
+        notes: ['按 URL 取全文失败；不把 URL 元数据当作正文返回。'],
+      };
     }
-    return { op: 'fulltext', status: r.status, records: [], filtered: {}, failures: [{ source: 'europepmc', status: r.status, reason: r.reason ?? null }], partial: true, notes: [] };
+    const ex = await extractResourceText(res);
+    if (!ex.ok) {
+      return {
+        op: 'fulltext', status: STATUS.UNSUPPORTED, records: [], filtered: { url },
+        failures: [{ source: 'direct-url', url, status: STATUS.UNSUPPORTED, reason: ex.reason ?? 'no-extractable-text' }],
+        partial: true,
+        notes: ['该 URL 返回的内容无法抽取正文（可能是动态页面、扫描 PDF 或缺少 Python/PyMuPDF）。'],
+      };
+    }
+    const truncated = ex.text.length > FULLTEXT_MAX_CHARS;
+    return {
+      op: 'fulltext',
+      status: STATUS.OK,
+      records: [{
+        url,
+        source: ex.kind === 'pdf' ? 'direct-url-pdf' : 'direct-url',
+        contentType: res.contentType || null,
+        ...(ex.pages ? { pages: ex.pages } : {}),
+        chars: ex.text.length,
+        text: ex.text.slice(0, FULLTEXT_MAX_CHARS),
+      }],
+      filtered: { url, charsReturned: Math.min(ex.text.length, FULLTEXT_MAX_CHARS), truncated },
+      failures: [],
+      partial: false,
+      notes: [`正文来自直接 URL（${ex.kind}，去标签纯文本，最多 ${FULLTEXT_MAX_CHARS} 字符）。`],
+    };
   }
-  // direct URL: return metadata only; fetching page content is rd_retrieve/web_fetch's job.
-  return { op: 'fulltext', status: STATUS.OK, records: [{ url, source: 'direct-url' }], filtered: {}, failures: [], partial: false, notes: ['按 URL 取回请用 rd_retrieve(mode=url) 或宿主 web_fetch。'] };
+
+  // ---- DOI: Europe PMC (JATS) first.
+  let record = null;
+  const target = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=DOI:${encodeURIComponent(doi)}&format=json&resultType=core`;
+  const r = await fetchText(target, { timeoutMs: 15000 });
+  if (r.status === STATUS.OK) {
+    const data = parseJson(r.text);
+    const it = data?.resultList?.result?.[0];
+    if (it?.pmcid) {
+      const xmlUrl = `https://www.ebi.ac.uk/europepmc/webservices/rest/${it.pmcid}/fullTextXML`;
+      const xr = await fetchText(xmlUrl, { timeoutMs: 20000 });
+      if (xr.status === STATUS.OK && xr.text.trim() !== '') {
+        const text = markupToText(xr.text);
+        if (text.length > 0) record = { doi, pmcid: it.pmcid, via: 'europepmc', source: 'europepmc-jats', url: xmlUrl, chars: text.length, text };
+        else failures.push({ source: 'europepmc-fulltext', status: STATUS.EMPTY, reason: 'empty-jats-text' });
+      } else {
+        failures.push({ source: 'europepmc-fulltext', status: xr.status, reason: xr.reason ?? null });
+      }
+    } else {
+      failures.push({ source: 'europepmc', status: STATUS.EMPTY, reason: 'no-pmcid' });
+    }
+  } else {
+    failures.push({ source: 'europepmc', status: r.status, reason: r.reason ?? null });
+  }
+
+  // ---- DOI fallback: OpenAlex oa_url / best OA location / arXiv HTML & PDF.
+  if (record === null) {
+    const key = await resolveKey(ctx, 'OPENALEX_API_KEY', workdir);
+    const oaUrl = `https://api.openalex.org/works/https://doi.org/${encodeURIComponent(doi)}${key ? `?api_key=${key.value}` : ''}`;
+    const oa = await fetchText(oaUrl, { timeoutMs: 15000 });
+    if (oa.status === STATUS.OK) {
+      const w = parseJson(oa.text);
+      const candidates = [];
+      const push = (u, label) => {
+        if (typeof u !== 'string' || !/^https?:\/\//iu.test(u)) return;
+        if (!candidates.some((c) => c.url === u)) candidates.push({ url: u, label });
+      };
+      push(w?.open_access?.oa_url, 'openalex-oa');
+      push(w?.best_oa_location?.landing_page_url, 'openalex-landing');
+      push(w?.best_oa_location?.pdf_url, 'openalex-pdf');
+      let arxivId = null;
+      for (const v of Object.values(w?.ids ?? {})) {
+        const m = /arxiv\.org\/abs\/([^/?#]+)/iu.exec(String(v));
+        if (m) { arxivId = m[1]; break; }
+      }
+      if (arxivId === null) {
+        for (const loc of [...(w?.locations ?? []), w?.best_oa_location, w?.primary_location]) {
+          const v = String(loc?.landing_page_url ?? loc?.pdf_url ?? '');
+          const m = /arxiv\.org\/(?:abs|pdf)\/([^/?#]+?)(?:\.pdf)?(?:[?#]|$)/iu.exec(v);
+          if (m) { arxivId = m[1]; break; }
+        }
+      }
+      if (arxivId !== null) {
+        push(`https://arxiv.org/html/${arxivId}`, 'arxiv-html');
+        push(`https://ar5iv.labs.arxiv.org/html/${arxivId}`, 'ar5iv-html');
+        push(`https://arxiv.org/pdf/${arxivId}`, 'arxiv-pdf');
+      }
+      if (candidates.length === 0) failures.push({ source: 'openalex', status: STATUS.EMPTY, reason: 'no-oa-url' });
+      for (const cand of candidates) {
+        const got = await tryFetchFulltext(cand.url, cand.label, failures);
+        if (got !== null) { record = { doi, oaUrl: cand.url, via: 'oa-fallback', ...got }; break; }
+      }
+    } else {
+      failures.push({ source: 'openalex', status: oa.status, reason: oa.reason ?? null });
+    }
+  }
+
+  if (record === null) {
+    return {
+      op: 'fulltext', status: STATUS.EMPTY, records: [], filtered: { doi }, failures, partial: false,
+      notes: ['未找到可取的开放获取正文（Europe PMC 无 PMCID，OpenAlex/arXiv 回退均失败）；不把元数据当正文返回。'],
+    };
+  }
+  const truncated = record.text.length > FULLTEXT_MAX_CHARS;
+  notes.push(record.source === 'europepmc-jats'
+    ? `正文来自 Europe PMC JATS XML（去标签后的纯文本，最多 ${FULLTEXT_MAX_CHARS} 字符）。`
+    : `正文来自开放获取回退（${record.source}${record.oaUrl ? `，url=${record.oaUrl}` : ''}）；纯文本，最多 ${FULLTEXT_MAX_CHARS} 字符。`);
+  return {
+    op: 'fulltext',
+    status: STATUS.OK,
+    records: [{ ...record, text: record.text.slice(0, FULLTEXT_MAX_CHARS) }],
+    filtered: { doi, charsReturned: Math.min(record.text.length, FULLTEXT_MAX_CHARS), truncated, via: record.via ?? 'europepmc' },
+    failures,
+    partial: false,
+    notes,
+  };
 }
 
 /** Normalize a title for comparison: case/punctuation/diacritics-insensitive. */

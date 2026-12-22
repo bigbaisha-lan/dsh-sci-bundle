@@ -114,8 +114,35 @@ export async function openLedger(root) {
     listClaims: (filter) => listRecords(kbRoot, 'claim', filter),
     listGaps: (filter) => listRecords(kbRoot, 'gap', filter),
     addSource: (input) => addRecord(kbRoot, 'source', makeSource(input), 'add'),
-    addPassage: (input) => addRecord(kbRoot, 'passage', makePassage(input), 'add'),
-    addClaim: (input) => addRecord(kbRoot, 'claim', makeClaim({ ...input, authority: 'model', status: input?.status === 'unsupported' || input?.status === 'disputed' ? input.status : 'proposed' }), 'add'),
+    addPassage: (input) => {
+      const record = makePassage(input);
+      return addRecord(kbRoot, 'passage', record, 'add', async () => {
+        if (await readRecord(kbRoot, 'source', record.sourceId) === null) {
+          throw new ContractError(
+            `passage.sourceId points at a source that does not exist: ${record.sourceId}`,
+            ERROR_CODES.DANGLING_REF,
+            { sourceId: record.sourceId },
+          );
+        }
+      });
+    },
+    addClaim: (input) => {
+      const record = makeClaim({
+        ...input,
+        authority: 'model',
+        status: input?.status === 'unsupported' || input?.status === 'disputed' ? input.status : 'proposed',
+      });
+      return addRecord(kbRoot, 'claim', record, 'add', async () => {
+        const missing = await missingPassageIds(kbRoot, record.evidence);
+        if (missing.length > 0) {
+          throw new ContractError(
+            `claim cites evidence passages that do not exist: ${missing.join(', ')}`,
+            ERROR_CODES.DANGLING_REF,
+            { passageIds: missing },
+          );
+        }
+      });
+    },
     addGap: (input) => addRecord(kbRoot, 'gap', makeGap({ ...input, authority: 'model', createdBy: 'model', ruling: 'pending' }), 'add'),
     load: () => loadAll(kbRoot),
     health: () => loadAll(kbRoot).then((l) => ledgerHealth(l)),
@@ -165,8 +192,9 @@ async function readMeta(kbRoot) {
  * Record IO
  * ========================================================================== */
 
-async function addRecord(kbRoot, kind, record, eventName) {
+async function addRecord(kbRoot, kind, record, eventName, validate = null) {
   return withWriteLock(kbRoot, async () => {
+    if (typeof validate === 'function') await validate();
     const dir = path.join(kbRoot, DIRS[kind]);
     const file = path.join(dir, `${record.id}.json`);
     try {
@@ -205,6 +233,14 @@ async function readRecord(kbRoot, kind, id) {
       ERROR_CODES.CONTRACT_VIOLATION,
     );
   }
+}
+
+async function missingPassageIds(kbRoot, evidence) {
+  const missing = [];
+  for (const edge of Array.isArray(evidence) ? evidence : []) {
+    if (await readRecord(kbRoot, 'passage', edge.passageId) === null) missing.push(edge.passageId);
+  }
+  return [...new Set(missing)];
 }
 
 async function writeRecord(kbRoot, kind, record) {
@@ -304,16 +340,30 @@ async function readEvents(kbRoot) {
  * Idempotent passage upsert
  * ========================================================================== */
 
-/** Same content + same source = same passage; same content + different source stays separate. */
-export async function upsertPassage(ledger, input) {
-  const content = typeof input?.content === 'string' ? input.content : '';
-  if (content.trim() !== '') {
-    const target = hashContent(content);
-    const all = await ledger.listPassages({ sourceId: input.sourceId });
-    const same = all.find((p) => p.contentHash === target);
-    if (same !== undefined) return { passage: same, created: false };
+/** Stable locator key preserving every cleaned locator field. */
+export function locatorKey(locator) {
+  if (locator === null || typeof locator !== 'object') return '';
+  if (locator.kind === 'page') {
+    return `page:${locator.page}${locator.endPage !== undefined ? `:${locator.endPage}` : ''}`;
   }
-  const { record } = await ledger.addPassage(input);
+  if (locator.kind === 'timestamp') {
+    return `timestamp:${locator.tStart}${locator.tEnd !== undefined ? `:${locator.tEnd}` : ''}`;
+  }
+  if (locator.kind === 'charRange') return `charRange:${locator.start}:${locator.end}`;
+  return '';
+}
+
+/**
+ * Same content + same source + same locator = same passage. Repeating a quote
+ * on another page/timestamp/character range is a distinct evidence unit.
+ */
+export async function upsertPassage(ledger, input) {
+  const normalized = makePassage(input);
+  const all = await ledger.listPassages({ sourceId: normalized.sourceId });
+  const targetLocator = locatorKey(normalized.locator);
+  const same = all.find((p) => p.contentHash === normalized.contentHash && locatorKey(p.locator) === targetLocator);
+  if (same !== undefined) return { passage: same, created: false };
+  const { record } = await ledger.addPassage(normalized);
   return { passage: record, created: true };
 }
 
@@ -352,6 +402,16 @@ export async function signClaim(kbRoot, claimId, by, meta = {}) {
         'a verified claim must carry at least one evidence passage',
         ERROR_CODES.NO_EVIDENCE,
       );
+    }
+    if (decision === 'verified') {
+      const missing = await missingPassageIds(kbRoot, existing.evidence);
+      if (missing.length > 0) {
+        throw new ContractError(
+          `cannot verify claim ${claimId}: evidence passages do not exist: ${missing.join(', ')}`,
+          ERROR_CODES.DANGLING_REF,
+          { passageIds: missing },
+        );
+      }
     }
     const updated = {
       ...existing,

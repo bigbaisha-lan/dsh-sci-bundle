@@ -11,11 +11,13 @@
  * @module argument-ledger-bundle
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
   GAP_TYPES,
+  PROVENANCE_HOW,
   SOURCE_KINDS,
   SOURCE_ROLES,
   STATUS,
@@ -30,11 +32,28 @@ import { registerTool, renderText, jsonSchema } from './tool-kit.js';
 import { registerSearchTools } from './search-tools.js';
 import { registerRetrieveTools } from './retrieve-tools.js';
 import { registerMediaWritingTools } from './media-writing-tools.js';
+import { setProxySetting } from '../adapters/transport.js';
 
 /** Hard dependencies only. Optional services are read with ctx.get(). */
 export const inject = ['tools'];
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** Read a non-secret local runtime setting from env or the gitignored local env file. */
+function localRuntimeSetting(name) {
+  if (typeof process.env[name] === 'string' && process.env[name].trim() !== '') return process.env[name].trim();
+  for (const file of [path.join(process.cwd(), '_keys.local.env'), path.join(PACKAGE_ROOT, '..', '_keys.local.env'), path.join(PACKAGE_ROOT, '_keys.local.env')]) {
+    try {
+      for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/u)) {
+        const i = line.indexOf('=');
+        if (i < 0 || line.slice(0, i).trim() !== name) continue;
+        const value = line.slice(i + 1).trim().replace(/^["']|["']$/gu, '');
+        if (value !== '') return value;
+      }
+    } catch { /* next candidate */ }
+  }
+  return '';
+}
 
 /**
  * Apply the plugin.
@@ -45,11 +64,29 @@ export function apply(ctx, config = {}) {
   const cfg = {
     kbDir: typeof config?.kbDir === 'string' ? config.kbDir.trim() : '',
     registerSkills: config?.registerSkills !== false,
-    asr: ['off', 'host', 'endpoint'].includes(config?.asr) ? config.asr : 'off',
+    asr: (() => {
+      const raw = ['off', 'host', 'endpoint', 'faster-whisper', 'local'].includes(config?.asr) ? config.asr : 'off';
+      return raw === 'local' ? 'faster-whisper' : raw;
+    })(),
+    asrPythonPath: (typeof config?.asrPythonPath === 'string' && config.asrPythonPath.trim() !== '' ? config.asrPythonPath.trim() : localRuntimeSetting('RD_ASR_PYTHON')),
+    asrModelPath: (typeof config?.asrModelPath === 'string' && config.asrModelPath.trim() !== '' ? config.asrModelPath.trim() : localRuntimeSetting('RD_ASR_MODEL')),
+    asrLanguage: typeof config?.asrLanguage === 'string' && config.asrLanguage.trim() !== '' ? config.asrLanguage.trim() : 'auto',
+    asrTimeoutMs: Number.isFinite(Number(config?.asrTimeoutMs)) && Number(config.asrTimeoutMs) > 0 ? Number(config.asrTimeoutMs) : 30 * 60 * 1000,
     cdpPort: Number.isInteger(config?.cdpPort) && config.cdpPort > 0 ? config.cdpPort : 9222,
     cdpAllowHosts: Array.isArray(config?.cdpAllowHosts) ? config.cdpAllowHosts.filter((h) => typeof h === 'string' && h !== '') : [],
     zoteroDataDir: typeof config?.zoteroDataDir === 'string' ? config.zoteroDataDir.trim() : '',
+    proxy: typeof config?.proxy === 'string' ? config.proxy.trim() : '',
+    browserAccess: config?.browserAccess !== false,
+    browserAutoLaunch: config?.browserAutoLaunch !== false,
+    browserProfileDir: typeof config?.browserProfileDir === 'string' ? config.browserProfileDir.trim() : '',
+    browserPath: typeof config?.browserPath === 'string' ? config.browserPath.trim() : '',
+    browserHeadless: config?.browserHeadless === true,
+    reuseWorkBrowserSessionForMedia: config?.reuseWorkBrowserSessionForMedia !== false,
+    mediaTimeoutMs: Number.isFinite(Number(config?.mediaTimeoutMs)) ? Number(config.mediaTimeoutMs) : 300000,
   };
+  // HTTP transport follows env by default; the bundle patch sets proxy:'auto' to
+  // also probe common local proxy ports (or an explicit URL can be configured).
+  try { setProxySetting(cfg.proxy); } catch { /* ignore */ }
 
   /** Resolve the kb directory for one agent (session cwd/kb unless configured). */
   const kbDirFor = (agent) => {
@@ -107,20 +144,19 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
   registerTool(ctx, {
     name: 'rd_source_add',
     description:
-      'Record a ledger source; returns id. video needs identifiers.platform; role = argument role.',
+      'Record source; returns id. video requires identifiers.platform.',
     parameters: jsonSchema({
-      kind: { type: 'string', enum: [...SOURCE_KINDS], description: 'paper|video|web|note.' },
-      title: { type: 'string', description: 'Ledger title.' },
+      kind: { type: 'string', enum: [...SOURCE_KINDS] },
+      title: { type: 'string', description: 'Title.' },
       identifiers: {
         type: 'object',
-        description: 'IDs; platform for video.',
         properties: {
           doi: { type: 'string' },
           arxiv: { type: 'string' },
           pmid: { type: 'string' },
           pmcid: { type: 'string' },
           url: { type: 'string' },
-          platform: { type: 'string', description: 'Platform (video).' },
+          platform: { type: 'string' },
           nativeId: { type: 'string' },
           durationSec: { type: 'number' },
         },
@@ -139,11 +175,19 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
       role: {
         type: 'string',
         enum: [...SOURCE_ROLES],
-        description: 'Argument role.'
+      },
+      provenance: {
+        type: 'object',
+        description: 'How it entered.',
+        properties: {
+          how: { type: 'string', enum: [...PROVENANCE_HOW] },
+          queryId: { type: 'string' },
+          zoteroItemKey: { type: 'string' },
+          zoteroAnnotationKey: { type: 'string' },
+        },
       },
       classification: {
         type: 'object',
-        description: 'One per section.',
         properties: {
           byTheme: { type: 'string' },
           byTheory: { type: 'string' },
@@ -162,7 +206,7 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
       render: renderText((v) => `记录成功：${v.title}（${v.kind}）\n来源 id：${v.sourceId}`),
     },
     execute: async (args, exec) => withLedger(exec?.agent, async (ledger) => {
-      const { record } = await ledger.addSource(args);
+      const { record } = await ledger.addSource({ ...args, provenance: args.provenance });
       return { sourceId: record.id, kind: record.kind, title: record.title };
     }).then((x) => x.result),
   });
@@ -170,9 +214,9 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
   registerTool(ctx, {
     name: 'rd_passage_add',
     description:
-      'Quote a passage pinned to page/timestamp/charRange; same text+source dedupes. Returns id.',
+      'Quote with locator; dedupe source+locator+text.',
     parameters: jsonSchema({
-      sourceId: { type: 'string', description: 'From rd_source_add.' },
+      sourceId: { type: 'string', description: 'Source id.' },
       locator: {
         type: 'object',
         properties: {
@@ -186,7 +230,7 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
         },
         required: ['kind'],
       },
-      content: { type: 'string', description: 'Verbatim quote.' },
+      content: { type: 'string', description: 'Quote.' },
       frameRefs: {
         type: 'array',
         items: { type: 'string' },
@@ -224,7 +268,7 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
   registerTool(ctx, {
     name: 'rd_claim_add',
     description:
-      'Record a falsifiable claim bound to passages (supports|refutes|limits); proposed until a human signs. Empty evidence -> unsupported.',
+      'Record claim with evidence refs; proposed until human signs.',
     parameters: jsonSchema({
       text: { type: 'string', description: 'Falsifiable sentence.' },
       evidence: {
@@ -340,16 +384,17 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
   registerTool(ctx, {
     name: 'rd_library_find',
     description:
-      'Ledger search (BM25 + Chinese bigrams); ranked hits with ids, kind, label, score.',
+      'Ledger search (BM25 + Chinese bigrams); source=zotero is read-only.',
     parameters: jsonSchema({
-      query: { type: 'string', description: 'Keywords (en/zh).' },
+      query: { type: 'string', description: 'Keywords.' },
       kinds: {
         type: 'array',
         items: { type: 'string', enum: ['source', 'passage', 'claim', 'gap'] },
         description: 'Kinds.'
       },
       limit: { type: 'number', description: '1-50; default 8.' },
-      source: { type: 'string', enum: ['ledger', 'zotero'], description: 'ledger (default) | zotero (read-only).' },
+      start: { type: 'number', description: 'Offset.' },
+      source: { type: 'string', enum: ['ledger', 'zotero'], description: 'ledger|zotero.' },
     }, ['query']),
     output: {
       schema: jsonSchema({
@@ -359,12 +404,17 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
         source: { type: 'string' },
         status: { type: 'string' },
         note: { type: 'string' },
+        start: { type: 'number' },
+        truncated: { type: 'boolean' },
+        annotationsTruncated: { type: 'boolean' },
+        attachmentsTruncated: { type: 'boolean' },
+        nextStart: { type: 'number' },
       }),
       render: renderText((v) => {
         if (v.source === 'zotero') {
           if (v.status !== 'ok') return `Zotero 读取失败：${v.status}${v.note ? `\n${v.note}` : ''}`;
           if (v.hits.length === 0) return `Zotero 没有命中「${v.query}」${v.note ? `\n${v.note}` : ''}`;
-          const lines = [`Zotero 命中 ${v.total} 条（只读，未入账；入账用 rd_source_add，provenance zotero + key）：`];
+          const lines = [`Zotero 命中 ${v.total} 条${v.start ? `（从 ${v.start} 起）` : ''}（只读，未入账；入账用 rd_source_add，provenance zotero + key）：`];
           for (const h of v.hits) {
             lines.push(`· ${h.key}  ${h.title}${h.date ? `  (${h.date})` : ''}  [${h.itemType}]${h.doi ? `  doi:${h.doi}` : ''}`);
             const anns = Array.isArray(h.annotations) ? h.annotations : [];
@@ -379,6 +429,9 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
               if (anns.length > 3) lines.push(`  … 另有 ${anns.length - 3} 条批注未显示`);
             }
           }
+          if (v.truncated) lines.push(`… 结果已截断${Number.isInteger(v.nextStart) ? `；下一页 start=${v.nextStart}` : ''}`);
+          if (v.annotationsTruncated) lines.push('… 批注索引未拉全，批注可能缺失。');
+          if (v.attachmentsTruncated) lines.push('… 附件索引未拉全，附件关联可能缺失。');
           lines.push(v.note ?? '');
           return lines.filter(Boolean).join('\n');
         }
@@ -392,15 +445,32 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
     execute: async (args, exec) => {
       if (args.source === 'zotero') {
         try {
-          const r = await readZotero({ query: args.query, limit: Math.min(Math.max(1, Number(args.limit) || 8), 50), dataDir: cfg.zoteroDataDir });
+          const limit = Math.min(Math.max(1, Number(args.limit) || 8), 50);
+          const start = Number.isFinite(Number(args.start)) && Number(args.start) > 0 ? Math.floor(Number(args.start)) : 0;
+          const r = await readZotero({ query: args.query, limit, start, dataDir: cfg.zoteroDataDir });
           if (r.status !== STATUS.OK) {
-            return { query: args.query, total: 0, hits: [], source: 'zotero', status: r.status, note: r.note ?? r.reason ?? '' };
+            return { query: args.query, total: 0, hits: [], source: 'zotero', status: r.status, note: r.note ?? r.reason ?? '', start, truncated: false };
           }
-          const q = String(args.query ?? '').toLowerCase();
-          const hits = r.items.filter((it) => q === '' || `${it.title} ${(it.creators ?? []).join(' ')} ${it.venue ?? ''} ${it.abstractNote ?? ''}`.toLowerCase().includes(q));
-          return { query: args.query, total: hits.length, hits, source: 'zotero', status: STATUS.OK, note: r.note ?? '' };
+          // readZotero already applied Zotero's qmode=everything server-side (or
+          // the tokenized DB-copy matcher). Do not re-filter here: annotations
+          // and tags are valid hits and are absent from the old local haystack.
+          const hits = Array.isArray(r.items) ? r.items : [];
+          const total = Number.isInteger(r.total) ? r.total : hits.length;
+          return {
+            query: args.query,
+            total,
+            hits,
+            source: 'zotero',
+            status: STATUS.OK,
+            note: r.note ?? '',
+            start: Number.isInteger(r.start) ? r.start : start,
+            truncated: r.truncated === true,
+            ...(r.nextStart !== undefined ? { nextStart: r.nextStart } : {}),
+            ...(r.annotationsTruncated === true ? { annotationsTruncated: true } : {}),
+            ...(r.attachmentsTruncated === true ? { attachmentsTruncated: true } : {}),
+          };
         } catch (error) {
-          return { query: args.query, total: 0, hits: [], source: 'zotero', status: STATUS.ERROR, note: String(error?.message ?? error).slice(0, 200) };
+          return { query: args.query, total: 0, hits: [], source: 'zotero', status: STATUS.ERROR, note: String(error?.message ?? error).slice(0, 200), truncated: false };
         }
       }
       const opened = await withLedger(exec?.agent, async (ledger) => ledger.find(args.query, {

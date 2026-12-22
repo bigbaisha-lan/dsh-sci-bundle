@@ -11,11 +11,11 @@ description: 做可复现的文献检索与筛选：用 rd_search 查 OpenAlex/C
 
 调用 `rd_search`：
 
-- `op=search`：4 源检索（OpenAlex 主、Crossref、arXiv、Europe PMC），自动去重（保留 `mergedFrom`）、应用可见过滤。
+- `op=search`：4 源检索（OpenAlex 主、Crossref、arXiv、Europe PMC；可选 `page` 显式翻页，不是自动穷尽），自动去重（保留 `mergedFrom`）、应用可见过滤；日志写 `queryId` 与 `retrieved_ids/deduped_ids/kept_ids/removed_ids`。
 - `op=journal`：按 ISSN 逐刊查覆盖情况；`op=journal_derive`：期刊发现（须人审）。
-- `op=fulltext`：按 DOI/URL 取开放获取全文（JATS/HTML）。
+- `op=fulltext`：按 DOI/URL 取开放获取全文（JATS/HTML/PDF 文本）；DOI 无 PMCID 时回退 OpenAlex OA/arXiv，返回每条失败原因与正文截断标记。
 - `op=verify`：字段级引用核验（标题/作者/年份/DOI 比对，永不自动补 DOI）。
-- `op=import`：把选中的结果规范化为 `rd_source_add` 输入（不直接写台账，由你确认后入库）。
+- `op=import`：从上次成功检索缓存（`queryId`）把选中的结果规范化为 `rd_source_add` 输入（真实题名/作者/年份/DOI 等 + provenance；不直接写台账）。未知 id 进 `failures`，不会猜元数据。
 
 **注意**：OpenAlex 无 key 时共享额度每天约 $0.10，很快用完。`rd_search` 会返回 `budgetRemaining`；如果返回 `rate_limited` 或 `auth_required`，如实告诉用户，建议申请免费 key，不要换查询反复硬撞。
 
@@ -26,12 +26,12 @@ description: 做可复现的文献检索与筛选：用 rd_search 查 OpenAlex/C
 用 `rd_review`：
 
 - `op=init`：建立综述（slug）。
-- `op=screen`：记录每条记录的纳入/排除决定；**排除必须写理由**（类型不符/主题不符/重复/不可得/其他）。
+- `op=screen`：记录每条记录的纳入/排除决定；`recordId` 必须是检索日志中真实存在的 ID（可用 hitId/sourceId/DOI 等别名），否则拒绝；**排除必须写理由**（类型不符/主题不符/重复/不可得/其他）。
 - `op=extract`：记录提取的要点（可选）。
 - `op=status`：从日志重算各阶段计数（识别→去重→标题摘要筛查→全文→纳入）。
-- `op=figure`：生成 PRISMA 流程图（SVG）与森林图数据。
+- `op=figure`：每次从当前日志/决定重新计算 PRISMA 并生成流程图（SVG），不读旧 `prisma.json` 快照。
 
-计数永远从日志重算，不要手写数字。过滤可见：输出要交代"原始 N → 保留 M，每类删了多少，样本若干，规则版本"。
+计数永远从 ID 集合重算，不要手写数字。过滤可见：输出要交代"原始 N → 去重/过滤后保留 M，每类删了多少，样本若干，规则版本"；没有 ID 的旧日志会明说不可复算，不伪报 0。
 
 ## 3. 引文扩展
 

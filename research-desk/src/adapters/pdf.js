@@ -13,6 +13,7 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { STATUS } from '../contracts/index.js';
+import { splitSentences, isChinese, sentenceHasJudgement, isEnumerationSentence, analyseGap } from '../core/lint.js';
 
 const PY = `
 import sys, json
@@ -23,9 +24,10 @@ except Exception as e:
     sys.exit(0)
 path = sys.argv[1]
 doc = fitz.open(path)
-toc = [{"level": l, "title": " ".join(t.strip().split()), "page": p} for l, t, p in doc.get_toc(simple=True)]
-pages = []
+raw_toc = [{"level": l, "title": " ".join(t.strip().split()), "page": p} for l, t, p in doc.get_toc(simple=True)]
+page_texts = []
 headings = []
+pageinfo = []
 for i, page in enumerate(doc):
     d = page.get_text("dict")
     lines = []
@@ -36,15 +38,32 @@ for i, page in enumerate(doc):
                 continue
             sizes = [round(s.get("size", 0), 1) for s in ln.get("spans", []) if s.get("text", "").strip()]
             lines.append({"text": txt, "size": max(sizes) if sizes else 0, "y": round(ln.get("bbox", [0,0,0,0])[1], 1)})
-    page_has_toc = any(h["page"] == i + 1 for h in toc)
+    page_has_toc = any(h["page"] == i + 1 for h in raw_toc)
     page15 = [l for l in lines[:30]]
     sizes = sorted({l["size"] for l in page15}, reverse=True)
     top = sizes[0] if sizes else 0
     for l in page15:
         if l["size"] >= top and top >= 13 and len(l["text"]) <= 200 and not l["text"].endswith("."):
             headings.append({"page": i + 1, "title": " ".join(l["text"].split()), "size": l["size"]})
-    pages.append({"page": i + 1, "chars": page.get_text("text").strip().__len__(), "lines": page15[:6]})
-print(json.dumps({"status":"ok","pages":len(doc),"toc":toc,"headings":headings,"pageInfo":pages}, ensure_ascii=False))
+    pageinfo.append({"page": i + 1, "chars": page.get_text("text").strip().__len__(), "lines": page15[:6]})
+    page_texts.append(page.get_text("text"))
+
+def with_body(entries):
+    out = []
+    for idx, e in enumerate(entries):
+        start = int(e["page"])
+        end = int(entries[idx + 1]["page"]) if idx + 1 < len(entries) else len(page_texts) + 1
+        # Consecutive entries partition the pages: [start, nextStart). Entries
+        # sharing a page with the next entry get an empty body (parent nodes).
+        text = "\\n".join(page_texts[max(0, start - 1):max(0, end - 1)]) if end > start else ""
+        item = dict(e)
+        item["body"] = text
+        out.append(item)
+    return out
+
+toc = with_body(raw_toc)
+headings = with_body(headings)
+print(json.dumps({"status":"ok","pages":len(doc),"toc":toc,"headings":headings,"pageInfo":pageinfo}, ensure_ascii=False))
 `;
 
 function runPython(py, args, timeoutMs = 30000) {
@@ -52,7 +71,7 @@ function runPython(py, args, timeoutMs = 30000) {
     // Windows Python's stdout is often GBK even when Node asks for UTF-8; force
     // UTF-8 so non-ASCII headings/titles survive JSON round-trips.
     const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' };
-    execFile(py, args, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, encoding: 'utf8', windowsHide: true, env }, (error, stdout, stderr) => {
+    execFile(py, args, { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', windowsHide: true, env }, (error, stdout, stderr) => {
       if (error) resolve({ ok: false, error: String(stderr || error.message || error).slice(0, 400) });
       else resolve({ ok: true, stdout, stderr });
     });
@@ -134,21 +153,207 @@ export function classifyHeading(title) {
   return 'other';
 }
 
+/* ============================================================================
+ * Structure spec statistics (pure functions over page bodies extracted by PY)
+ * ============================================================================
+ * For every section with body text we measure:
+ *   sentenceCount            how much prose the section carries
+ *   judgementCount / Ratio   sentences carrying a judgement (see core/lint.js)
+ *   judgementGaps / MeanGap  rhythm: sentence-distance between consecutive
+ *                            judgement sentences (lower = tighter cadence)
+ *   enumerationCount / Ratio "Author (Year) studied ..." sentences (lint.js)
+ *   softGapCount / hardGapCount + sentence samples (gap templates)
+ * The role is still a heading-keyword heuristic; the numbers never form a score.
+ */
+
+const round3 = (x) => (Number.isFinite(x) ? Number(x.toFixed(3)) : null);
+const round2 = (x) => (Number.isFinite(x) ? Number(x.toFixed(2)) : null);
+
+function meanOf(values) {
+  const nums = (values ?? []).filter((x) => typeof x === 'number' && Number.isFinite(x));
+  return nums.length > 0 ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+}
+
+function stdOf(values) {
+  const nums = (values ?? []).filter((x) => typeof x === 'number' && Number.isFinite(x));
+  if (nums.length === 0) return null;
+  const m = meanOf(nums);
+  return Math.sqrt(nums.reduce((a, b) => a + ((b - m) ** 2), 0) / nums.length);
+}
+
+function normalizeHeadingText(s) {
+  return String(s ?? '').toLowerCase()
+    .replace(/^\s*(?:\d+(?:\.\d+)*|[ivxlcdm]+)[\.\)]?\s+/u, '')
+    .replace(/\s+/gu, ' ')
+    .trim();
+}
+
+/** Remove a leading/early heading line that duplicates the section title. */
+export function cleanSectionBody(body, title) {
+  let text = String(body ?? '').replace(/\r\n?/gu, '\n').trim();
+  if (text === '') return '';
+  const lines = text.split('\n');
+  const target = normalizeHeadingText(title);
+  if (target !== '') {
+    for (let i = 0; i < Math.min(lines.length, 8); i += 1) {
+      const n = normalizeHeadingText(lines[i]);
+      if (n !== '' && (n === target || n.endsWith(` ${target}`) || target.endsWith(` ${n}`))) {
+        text = lines.slice(i + 1).join('\n').trim();
+        break;
+      }
+    }
+  }
+  return text;
+}
+
+/** Sentence-level structure statistics for one section body (pure). */
+export function analyseSectionText(text) {
+  const body = String(text ?? '').trim();
+  const sentences = splitSentences(body);
+  const lang = isChinese(body) ? 'zh' : 'en';
+  const judgementIdx = [];
+  const enumIdx = [];
+  const softSamples = [];
+  const hardSamples = [];
+  let softCount = 0;
+  let hardCount = 0;
+  for (let i = 0; i < sentences.length; i += 1) {
+    const s = sentences[i];
+    const judged = sentenceHasJudgement(s, lang);
+    if (judged) judgementIdx.push(i);
+    if (!judged && isEnumerationSentence(s, lang)) enumIdx.push(i);
+    const gap = analyseGap(s);
+    const softLabels = gap.findings.filter((f) => f.rule === 'soft-gap').map((f) => String(f.evidence).replace(/^matched soft pattern: /u, ''));
+    if (softLabels.length > 0) {
+      softCount += 1;
+      if (softSamples.length < 5) softSamples.push({ sentenceIndex: i + 1, text: s.slice(0, 160), hardness: 'soft', labels: [...new Set(softLabels)] });
+    }
+    if (gap.hardness === 'hard') {
+      hardCount += 1;
+      if (hardSamples.length < 5) hardSamples.push({ sentenceIndex: i + 1, text: s.slice(0, 160), hardness: 'hard' });
+    }
+  }
+  const gaps = [];
+  for (let k = 1; k < judgementIdx.length; k += 1) gaps.push(judgementIdx[k] - judgementIdx[k - 1]);
+  return {
+    sentenceCount: sentences.length,
+    sentenceChars: body.length,
+    judgementCount: judgementIdx.length,
+    judgementRatio: sentences.length > 0 ? round3(judgementIdx.length / sentences.length) : 0,
+    judgementSentenceIndexes: judgementIdx.map((i) => i + 1),
+    judgementGaps: gaps,
+    judgementMeanGap: gaps.length > 0 ? round2(meanOf(gaps)) : null,
+    enumerationCount: enumIdx.length,
+    enumerationRatio: sentences.length > 0 ? round3(enumIdx.length / sentences.length) : 0,
+    enumerationSentenceIndexes: enumIdx.map((i) => i + 1),
+    softGapCount: softCount,
+    hardGapCount: hardCount,
+    softGapSamples: softSamples,
+    hardGapSamples: hardSamples,
+  };
+}
+
 /** Build a structure spec from extracted samples (pure, no files). */
 export function buildSpec(samples) {
   const usable = samples.filter((s) => s.status === STATUS.OK);
   const sections = [];
   for (const sample of usable) {
     const list = sample.tocAvailable
-      ? sample.toc.map((t) => ({ title: t.title, level: t.level, page: t.page }))
-      : sample.headings.map((h) => ({ title: h.title, level: 1, page: h.page }));
-    for (const item of list) sections.push({ sample: sample.file, ...item, role: classifyHeading(item.title) });
+      ? sample.toc.map((t) => ({ title: t.title, level: t.level, page: t.page, body: t.body }))
+      : sample.headings.map((h) => ({ title: h.title, level: 1, page: h.page, body: h.body }));
+    for (const item of list) {
+      const body = cleanSectionBody(item.body ?? '', item.title);
+      const stats = analyseSectionText(body);
+      const backMatter = /reference|acknowledg|appendix|appendices|supplement|availability|conflict|ethic/iu.test(String(item.title ?? ''));
+      sections.push({
+        sample: sample.file,
+        title: item.title,
+        level: item.level,
+        page: item.page,
+        role: classifyHeading(item.title),
+        backMatter,
+        hasBody: stats.sentenceCount > 0,
+        ...stats,
+      });
+    }
   }
+
+  const withBody = sections.filter((s) => s.hasBody);
+  // Rhythm statistics describe prose sections; references/appendices would
+  // otherwise dominate sentence counts and judgement gaps.
+  const proseSections = withBody.filter((s) => !s.backMatter);
+  const allGaps = proseSections.flatMap((s) => s.judgementGaps);
+  const rhythm = proseSections.length === 0 ? null : {
+    sectionsWithBody: proseSections.length,
+    sentenceCount: {
+      min: Math.min(...proseSections.map((s) => s.sentenceCount)),
+      max: Math.max(...proseSections.map((s) => s.sentenceCount)),
+      mean: round2(meanOf(proseSections.map((s) => s.sentenceCount))),
+    },
+    judgementRatio: {
+      min: round3(Math.min(...proseSections.map((s) => s.judgementRatio))),
+      max: round3(Math.max(...proseSections.map((s) => s.judgementRatio))),
+      mean: round3(meanOf(proseSections.map((s) => s.judgementRatio))),
+    },
+    enumerationRatio: {
+      min: round3(Math.min(...proseSections.map((s) => s.enumerationRatio))),
+      max: round3(Math.max(...proseSections.map((s) => s.enumerationRatio))),
+      mean: round3(meanOf(proseSections.map((s) => s.enumerationRatio))),
+    },
+    // Rhythm: sentence distance between consecutive judgement sentences.
+    judgementGapMean: allGaps.length > 0 ? round2(meanOf(allGaps)) : null,
+    judgementGapMin: allGaps.length > 0 ? Math.min(...allGaps) : null,
+    judgementGapMax: allGaps.length > 0 ? Math.max(...allGaps) : null,
+    judgementGapCount: allGaps.length,
+    // Variation across sections (how much the cadence changes from section to section).
+    variability: {
+      sentenceCountStd: round2(stdOf(proseSections.map((s) => s.sentenceCount))),
+      judgementRatioStd: round3(stdOf(proseSections.map((s) => s.judgementRatio))),
+      enumerationRatioStd: round3(stdOf(proseSections.map((s) => s.enumerationRatio))),
+    },
+    softGapSentences: proseSections.reduce((a, s) => a + s.softGapCount, 0),
+    hardGapSentences: proseSections.reduce((a, s) => a + s.hardGapCount, 0),
+  };
+
+  const roleStats = {};
+  for (const s of proseSections) {
+    const r = roleStats[s.role] ?? (roleStats[s.role] = { sections: 0, sentences: 0, judgementCount: 0, enumerationCount: 0, softGapCount: 0, hardGapCount: 0 });
+    r.sections += 1;
+    r.sentences += s.sentenceCount;
+    r.judgementCount += s.judgementCount;
+    r.enumerationCount += s.enumerationCount;
+    r.softGapCount += s.softGapCount;
+    r.hardGapCount += s.hardGapCount;
+  }
+  for (const r of Object.values(roleStats)) {
+    r.sentencesMean = round2(r.sentences / Math.max(1, r.sections));
+    r.judgementRatio = round3(r.judgementCount / Math.max(1, r.sentences));
+    r.enumerationRatio = round3(r.enumerationCount / Math.max(1, r.sentences));
+  }
+
+  const softGapSamples = [];
+  const hardGapSamples = [];
+  for (const s of sections) {
+    for (const x of s.softGapSamples) {
+      if (softGapSamples.length < 12) softGapSamples.push({ ...x, section: s.title, role: s.role, sample: s.sample });
+    }
+    for (const x of s.hardGapSamples) {
+      if (hardGapSamples.length < 12) hardGapSamples.push({ ...x, section: s.title, role: s.role, sample: s.sample });
+    }
+  }
+
   return {
     samplesUsed: usable.length,
     samplesFailed: samples.length - usable.length,
     sections,
     roleCounts: sections.reduce((m, s) => { m[s.role] = (m[s.role] ?? 0) + 1; return m; }, {}),
+    rhythm,
+    roleStats,
+    gapTemplates: { softGapSamples, hardGapSamples },
     note: usable.length < 5 ? `仅 ${usable.length} 篇成功解析（要求 5–10 篇）；规格仅作参考，不可当作结论。` : '基于 5 篇以上范文的 TOC 结构。',
+    statsNote: proseSections.length === 0
+      ? '未取到章节正文（可能只有 TOC 标题、PDF 无书签且字号标题未识别，或 PDF 解析不可用）；结构统计为空。'
+      : `结构统计基于 ${proseSections.length} 个有正文的章节（已排除参考文献/附录等后置部分）；节奏 = 相邻判断句的句距（句数差），判断比例/罗列比例按句计。规则启发式，不是论证质量评分。`,
+    limitations: '章节角色由标题关键词启发式分类；正文按句切分，表格、公式与参考文献可能混入句子计数，仅供参考，需人回看原文。',
   };
 }

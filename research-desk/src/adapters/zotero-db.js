@@ -75,6 +75,12 @@ function toPositiveInt(value, fallback, max) {
   return Math.min(Math.floor(n), max);
 }
 
+function toNonNegativeInt(value, fallback = 0) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  return Math.floor(n);
+}
+
 function joinCreators(rows) {
   return (Array.isArray(rows) ? rows : [])
     .map((c) => {
@@ -110,13 +116,62 @@ function mapItem(db, row) {
     collections,
     abstractNote: typeof f.abstractNote === 'string' ? f.abstractNote.slice(0, 4000) : undefined,
     annotations: [],
+    annotationsTotal: 0,
   };
 }
 
-function matchesQuery(item, query) {
-  if (query === '') return true;
-  const haystack = `${item.title} ${item.creators.join(' ')} ${item.venue} ${item.abstractNote ?? ''}`.toLowerCase();
-  return haystack.includes(query);
+const CJK = /[\u3400-\u9fff\uf900-\ufaff]/u;
+
+/**
+ * Split Latin words and CJK runs into AND-search tokens. Multi-character CJK
+ * runs use bigrams (plus a single character for one-character runs), so a
+ * multi-word or Chinese query requires every token to occur somewhere across
+ * the item's searchable text, not as one contiguous substring.
+ */
+export function zoteroQueryTokens(query) {
+  const normalized = String(query ?? '').normalize('NFKC').toLowerCase();
+  const tokens = new Set();
+  for (const match of normalized.matchAll(/[\p{L}\p{N}]+/gu)) {
+    const parts = match[0].split(/([\u3400-\u9fff\uf900-\ufaff]+)/u).filter(Boolean);
+    for (const part of parts) {
+      if (!CJK.test(part)) {
+        tokens.add(part);
+        continue;
+      }
+      const chars = [...part];
+      if (chars.length === 1) {
+        tokens.add(chars[0]);
+      } else {
+        for (let i = 0; i + 1 < chars.length; i += 1) tokens.add(chars[i] + chars[i + 1]);
+      }
+    }
+  }
+  return [...tokens];
+}
+
+function searchableText(item) {
+  const annotations = (Array.isArray(item.annotations) ? item.annotations : [])
+    .map((a) => [a.text, a.comment, a.pageLabel].filter(Boolean).join(' '))
+    .join('\n');
+  return [
+    item.title,
+    (item.creators ?? []).join(' '),
+    item.venue,
+    item.abstractNote,
+    item.doi,
+    item.url,
+    (item.tags ?? []).join(' '),
+    (item.collections ?? []).join(' '),
+    annotations,
+  ].filter(Boolean).join('\n').normalize('NFKC').toLowerCase();
+}
+
+/** All query tokens must hit across metadata, tags, and annotation text/comment. */
+export function matchesZoteroQuery(item, query) {
+  const tokens = zoteroQueryTokens(query);
+  if (tokens.length === 0) return true;
+  const haystack = searchableText(item);
+  return tokens.every((token) => haystack.includes(token));
 }
 
 /**
@@ -124,7 +179,7 @@ function matchesQuery(item, query) {
  * Zotero SQLite database. Never throws for expected environment problems;
  * returns the unified status envelope.
  *
- * @param {{ dataDir?: string, zoteroDataDir?: string, dbPath?: string, query?: string, limit?: number }} options
+ * @param {{ dataDir?: string, zoteroDataDir?: string, dbPath?: string, query?: string, limit?: number, start?: number }} options
  */
 export async function readZoteroFromDbCopy(options = {}) {
   const info = options.dbPath
@@ -169,14 +224,13 @@ export async function readZoteroFromDbCopy(options = {}) {
           AND it.typeName NOT IN ('attachment', 'note', 'annotation')
         ORDER BY i.dateModified DESC, i.itemID DESC
       `).all();
-      const mapped = rows.map((row) => mapItem(db, row)).filter((item) => item.key !== '' && matchesQuery(item, query));
-      const items = mapped.slice(0, limit);
+      const mapped = rows.map((row) => mapItem(db, row)).filter((item) => item.key !== '');
       // Read-only annotations (best effort for older schemas). Zotero stores an
       // annotation's immediate parent as the attachment item; map it to the
       // top-level item key so callers can associate highlights with sources.
       try {
         const topKeyByID = new Map(rows.map((r) => [r.itemID, r.key]));
-        const byKey = new Map(items.map((it) => [it.key, it]));
+        const byKey = new Map(mapped.map((it) => [it.key, it]));
         const attachmentRows = db.prepare(
           'SELECT a.itemID AS itemID, a.parentItemID AS parentItemID, i.key AS key FROM itemAttachments a JOIN items i ON i.itemID = a.itemID WHERE a.parentItemID IS NOT NULL',
         ).all();
@@ -206,8 +260,15 @@ export async function readZoteroFromDbCopy(options = {}) {
             position: parseAnnotationPosition(a.position),
           });
         }
-        for (const it of items) it.annotations.sort((a, b) => String(a.key).localeCompare(String(b.key)));
+        for (const it of mapped) {
+          it.annotations.sort((a, b) => String(a.key).localeCompare(String(b.key)));
+          it.annotationsTotal = it.annotations.length;
+        }
       } catch { /* older schema without annotations: leave annotations empty */ }
+      const matched = mapped.filter((item) => matchesZoteroQuery(item, query));
+      const start = toNonNegativeInt(options.start, 0);
+      const items = matched.slice(start, start + limit);
+      const truncated = start + items.length < matched.length;
       let collections = [];
       try {
         collections = db.prepare(
@@ -216,6 +277,10 @@ export async function readZoteroFromDbCopy(options = {}) {
       } catch { /* older schema without deletedCollections */ }
       return {
         status: STATUS.OK, items, collections, backend: 'db-copy',
+        total: matched.length,
+        start,
+        truncated,
+        ...(truncated ? { nextStart: start + items.length } : {}),
         annotationsTotal: items.reduce((n, it) => n + it.annotations.length, 0),
         note: '只读：Zotero 本地 API 不可用，已读取本地数据库副本（未修改 Zotero）。入账请用 rd_source_add（provenance.how=zotero, zoteroItemKey）。',
       };

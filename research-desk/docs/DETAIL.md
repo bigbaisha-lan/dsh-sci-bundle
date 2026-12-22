@@ -41,38 +41,110 @@ tension in the argument, and whether drafting is safe.
 ## Search and review
 
 `rd_search` calls OpenAlex, Crossref, arXiv and Europe PMC (per-source failure
-is isolated). Results merge by DOI/arXiv/PMID/PMCID (`mergedFrom`) and the
-filter is visible: it reports how many were removed and why, with a rule
-version. Query logs go under `.desk/` (`search_log.json`). `rd_review`
-recomputes PRISMA counts from the log and decisions; `partial` lines are never
-counted.
+is isolated; `page` requests one page per source). Results merge by
+DOI/arXiv/PMID/PMCID (`mergedFrom`) and the filter is visible: it reports how
+many were removed and why, with a rule version. Query logs go under `.desk/`
+(`search_log.json` and `searches/last.json`) and store ID sets
+(`retrieved_ids/deduped_ids/kept_ids/removed_ids`), so counts can be
+recomputed. `rd_review` validates `recordId` against those IDs, screens only
+known records, and `op=figure` recomputes PRISMA from the log/decisions instead
+of trusting an old `prisma.json`; `partial` lines are never counted.
+
+`rd_search(op=import)` reads the last successful search cache and returns real
+`sourceInput` metadata (or an explicit `not-in-cached-search` failure), never
+inventing metadata. `op=fulltext` fetches real HTML/XML/PDF text for URLs;
+for DOIs it tries Europe PMC then OpenAlex OA/arXiv fallbacks and reports every
+failed route. Pagination is explicit; auto-exhausting all pages is not done.
 
 ## Retrieval
 
-`rd_retrieve(mode=url)` handles public GitHub repos/README/files, YouTube
-oEmbed and watch-page metadata, Bilibili view metadata, X single-post oEmbed
-and generic web pages. `mode=search` asks the host search tools for candidate
-URLs (no engine is reimplemented); `mode=discovery` reports which host search
-tools exist. `scope=user-session` reads visible text from a page you opened in an opted-in Edge (`cdpPort` + `cdpAllowHosts`; never cookies or navigation). Results are `RetrievedItem` values — they do not enter the ledger until you
-call `rd_source_add` / `rd_passage_add`.
+`rd_retrieve` supports 13 platforms: GitHub, YouTube, Bilibili, X, Douyin,
+TikTok, Xiaohongshu, Zhihu, Weibo, Kuaishou, Facebook, WeChat Official
+Accounts and Vimeo (+ generic `web`).
+
+- `mode=search, platform=<id>, query=...` searches that platform. GitHub uses
+  REST (optional `GITHUB_TOKEN`/`GH_TOKEN`); the others drive the platform's
+  normal search page in the **dedicated work browser** over local CDP. With
+  `platform` omitted it delegates to host discovery tools instead.
+- `mode=url` / legacy `mode=platform`: GitHub/YouTube/Bilibili/Vimeo/X use
+  stable public adapters first where sensible; browser-first platforms read
+  the logged-in visible page. `scope=public` refuses the work profile for
+  session-only platforms; `scope=auto` (default) and `scope=user-session` use
+  it. Returned items keep `via/session/provenanceGrade` and are marked as
+  untrusted page content.
+- `mode=session, platform=<id>` launches/opens the dedicated Edge window on the
+  platform login page. The user logs in/answers verification by hand; the
+  plugin never reads the password or solves a captcha.
+- `mode=media, url=..., mediaKind=video|audio|transcript` runs optional local
+  yt-dlp for YouTube/Bilibili/X/Douyin/TikTok/Facebook/Vimeo. Files land in
+  `.desk/retrieval/media/<platform>` with path/size/MIME/SHA-256 and duration.
+  Cookies come only from the dedicated profile over local CDP, are written to a
+  short-lived 0600 temp file for the child process and deleted; they are never
+  returned, logged or sent elsewhere.
+- `mode=discovery` lists platforms and available host search tools.
+
+The dedicated browser profile defaults to
+`<DSH_HOME>/argument-ledger/work-browser`; the daily Edge profile is never
+used. Config: `browserAccess`, `browserAutoLaunch`, `browserProfileDir`,
+`browserPath`, `browserHeadless`, `cdpPort`, `proxy`,
+`reuseWorkBrowserSessionForMedia`, `mediaTimeoutMs`. Results are
+`RetrievedItem` values — they do not enter the ledger until you call
+`rd_source_add` / `rd_passage_add`. The old `cdpAllowHosts` path remains only
+for generic `scope=user-session` URLs outside the known platforms.
 
 ## Video and writing
 
-- `rd_video(op=probe)` reports subtitle availability and coverage; less than
-  60% coverage is flagged `caption-partial`. `op=pack` gates frames (rejecting
-  flat full frames and flat centres) and requires a `proves` statement before
-  a frame enters `supports`.
-- `rd_writing(op=dissect)` reads 5–10 PDFs (TOC first, font-size fallback);
-  `op=prepare` refuses drafting without a human-signed claim carrying evidence;
-  `op=review` and `op=check` return a findings list with evidence, never a
-  score and never auto-rewrites. Chinese and English paragraphs use their own
-  marker sets.
+- `rd_video(op=probe)` reports subtitle availability/coverage and is read-only
+  (no transcription or model load); less than 60% coverage is flagged
+  `caption-partial`. `op=pack` extracts frames to real JPEG files under
+  `.desk/rd-video/frames/<hash>/`, gates flat frames/centres, requires a
+  `proves` statement per frame (`provesBy` is `model` for tool calls), and
+  produces no claim/supports when no transcript exists. `chapters`, `steps`,
+  `prerequisites`, `credibilityFlags` are card fields; truncation is explicit.
+- **ASR** — when subtitles are absent and `asr=faster-whisper` (alias `local`),
+  an optional one-shot Python worker calls faster-whisper offline
+  (`local_files_only=True`, VAD, `word_timestamps=True`,
+  `condition_on_previous_text=False`) using `asrPythonPath`/`asrModelPath` or
+  `RD_ASR_PYTHON`/`RD_ASR_MODEL`. Missing paths/model report `unsupported` and
+  never silently fall back to host. Output marks `timestampPrecision='word'`
+  only when every segment has real engine words and untruncated; otherwise it
+  reports segment precision/truncation. Low confidence and repetitive
+  hallucinations carry flags. The legacy `asr=host` path remains available
+  (45 s chunks, chunk-boundary timestamps).
+- `rd_writing(op=dissect)` reads 5–10 PDFs (TOC first, font-size fallback) and
+  now returns real section-body statistics: sentence count, judgement count and
+  gaps between judgement sentences (rhythm/variability), enumeration ratio,
+  soft/hard-gap sentence samples, per-role stats and cross-sample gap
+  templates. Back matter is excluded; a PDF without extractable body still
+  returns the old TOC shape with `rhythm:null` and a `statsNote`.
+- `op=prepare` refuses drafting without human-verified claims carrying existing
+  evidence. When ready it returns a real grouped `task`: `sections` by
+  `sectionHint`, each verified claim with its evidence passages, source ids,
+  locators/quotes and five hard constraints. When blocked it returns
+  `missing` (`no-verified-claims` with candidate claimIds, or
+  `evidence-passages-missing` with dangling refs).
+- `op=review` and `op=check` are deterministic heuristics: sentence-level
+  judgement detection (a lone “However/但” is not a judgement), enumeration
+  detection covering passive/author-year/Chinese no-year forms, and soft-gap
+  detection on any paragraph regardless of heading. Old `verdict` values are
+  kept for compatibility but the honest field is `ruleVerdict`
+  (`no-rule-hit|weak|regressed|empty` etc.); `no-rule-hit` only means no rule
+  matched and never proves the argument is sound. Each result carries
+  `limitations`; findings include sentence indexes/samples. No score and no
+  auto-rewrite.
 
 ## Limitations to keep in mind
 
 - No OCR or local vision model; image content reports `unsupported`.
-- ASR is not wired in this build; subtitles or a provided transcript are used.
-- User-session browser retrieval (CDP) reads visible text only, only when a page on an allowlisted host is already open in the opted-in browser; otherwise it reports `blocked`/`login_required`.
+- Local ASR is verified on real Chinese/English fixtures and a loopback
+  media→worker path, but not yet stress-tested on long public videos and word
+  timestamps have not been externally validated. Chinese homophones, names and
+  numbers still need human review; base is notably worse than small. Domain
+  hotwords/persistent worker/model cache are not implemented.
+- Platform pages change their DOM; extraction is generic and may need selector
+  updates. The current network may region-block TikTok/X or trigger captchas
+  (Douyin/Vimeo/WeChat Sogou observed); the tool stops and asks the user. Live
+  verification depends on manual login in the dedicated window.
 - Only one writer at a time. A `kbDir` inside the plugin package is refused.
 - `ToolResultNode` presentation meta is used by the status view when
   available, with a text-parse fallback; visual rendering was not verified

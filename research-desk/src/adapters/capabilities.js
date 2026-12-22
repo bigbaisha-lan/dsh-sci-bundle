@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { STATUS } from '../contracts/index.js';
 import { zoteroDbInfo } from './zotero-db.js';
+import { canonicalAsrMode, inspectLocalAsr } from './asr-faster-whisper.js';
 
 function tryBin(name, args = ['--version']) {
   try {
@@ -63,7 +64,7 @@ function imageioFfmpeg() {
 
 /** Probe host tools the free-search plugin may have registered. */
 function hostTools(ctx) {
-  const tools = ctx.get?.('tools');
+  const tools = ctx?.get?.('tools');
   const names = ['web_search', 'web_fetch', 'platform_search', 'domain_search', 'multi_search', 'advanced_search', 'paper_search', 'scholar_fulltext', 'scholar_citations', 'research', 'cache_search'];
   const out = {};
   for (const name of names) {
@@ -113,10 +114,9 @@ export async function probeCapabilities({ ctx, cfg } = {}) {
   caps.ocr = { status: STATUS.UNSUPPORTED, missing: ['ocr'], hint: 'No local OCR engine; image content is reported unsupported.' };
   caps.vlm = { status: STATUS.UNSUPPORTED, missing: ['vlm'], hint: 'No local vision model verified.' };
 
-  // ASR: transcription is not wired in this build. Report host provider facts
-  // (read-only) so the user/decision-maker can see what the host actually
-  // offers; Transcript carries no timestamps, so we never claim they are
-  // usable for argument cards yet.
+  // ASR: report read-only facts for both explicit local backends. Host
+  // Transcript has no timestamps; faster-whisper is probed without loading the
+  // model or transcribing. Neither probe downloads/prepares anything.
   const speech = ctx?.get?.('speechToText');
   let speechProviders = [];
   try { speechProviders = typeof speech?.listProviders === 'function' ? speech.listProviders() : []; } catch { speechProviders = []; }
@@ -149,7 +149,7 @@ export async function probeCapabilities({ ctx, cfg } = {}) {
       selection: speechCatalog.selection ?? null,
     }
     : null;
-  const asrMode = cfg?.asr === 'host' ? 'host' : cfg?.asr === 'endpoint' ? 'endpoint' : 'off';
+  const asrMode = canonicalAsrMode(cfg?.asr);
   const localProviders = providerSummary.filter((p) => p.location === 'host-local' || p.id === 'sensevoice-local');
   const readyLocal = localProviders.find((p) => p.preparation === 'ready');
   const providerListText = providerSummary.length > 0
@@ -161,22 +161,42 @@ export async function probeCapabilities({ ctx, cfg } = {}) {
     }).join('; ')
     : 'none';
   caps.asrHost = {
-    status: asrMode === 'off' ? STATUS.UNSUPPORTED
-      : asrMode === 'endpoint' ? STATUS.UNSUPPORTED
-        : readyLocal ? STATUS.OK : localProviders.length > 0 ? STATUS.PARTIAL : STATUS.UNSUPPORTED,
+    status: asrMode !== 'host' ? STATUS.UNSUPPORTED
+      : readyLocal ? STATUS.OK : localProviders.length > 0 ? STATUS.PARTIAL : STATUS.UNSUPPORTED,
     ...(asrMode === 'off' ? { missing: ['asr-disabled'] } : {}),
     ...(asrMode === 'endpoint' ? { missing: ['asr-endpoint-not-implemented'] } : {}),
+    ...(asrMode === 'faster-whisper' ? { missing: ['asr-host-not-selected'] } : {}),
     ...(asrMode === 'host' && !readyLocal ? { missing: [localProviders.length > 0 ? 'host-asr-provider-not-ready' : 'no-host-local-provider'] } : {}),
     mode: asrMode,
     ...(providerSummary.length > 0 ? { providers: providerSummary } : {}),
     ...(catalogLimits !== null ? { limits: catalogLimits } : {}),
     hint: asrMode === 'off'
-      ? `ASR is off by default. Host ASR fallback is opt-in: set asr=host; only a ready host-local provider is called (never cloud). Host providers: ${providerListText}. Segment timestamps are chunk boundaries (45s), not word-level.`
+      ? `ASR is off by default. Opt in with asr=host (coarse host-local) or asr=faster-whisper/local (local Python worker). Host providers: ${providerListText}. Host timestamps are 45s chunk boundaries, not word-level.`
       : asrMode === 'endpoint'
-        ? 'asr=endpoint is not implemented; use asr=host with a ready host-local provider or keep captions/user transcripts.'
-        : readyLocal
-          ? `Host ASR fallback enabled (asr=host); ready local provider ${readyLocal.id}. Machine transcript only, chunk-boundary timestamps (45s); verify names/numbers and do not treat it as word-level precision.`
-          : `Host ASR fallback is configured (asr=host) but no host-local provider is ready. Local: ${localProviders.map((p) => `${p.id} [${p.preparation ?? '?'}]`).join(', ') || 'none'}. Prepare/load the provider in DSH speech settings first; no audio is sent until it is ready.`,
+        ? 'asr=endpoint is not implemented; use asr=host or asr=faster-whisper, or keep captions/user transcripts.'
+        : asrMode === 'faster-whisper'
+          ? `asr=faster-whisper is active; the host provider branch is not selected. Host providers: ${providerListText}.`
+          : readyLocal
+            ? `Host ASR fallback enabled (asr=host); ready local provider ${readyLocal.id}. Machine transcript only, chunk-boundary timestamps (45s); verify names/numbers and do not treat it as word-level precision.`
+            : `Host ASR fallback is configured (asr=host) but no host-local provider is ready. Local: ${localProviders.map((p) => `${p.id} [${p.preparation ?? '?'}]`).join(', ') || 'none'}. Prepare/load the provider in DSH speech settings first; no audio is sent until it is ready.`,
+  };
+  const localInspect = inspectLocalAsr(cfg ?? {});
+  const localEnabled = asrMode === 'faster-whisper';
+  const localMissing = localEnabled
+    ? localInspect.missing
+    : [...new Set([...(localInspect.missing ?? []), 'asr-local-not-enabled'])];
+  caps.asrLocal = {
+    ...localInspect,
+    machineReady: localInspect.ready,
+    ready: localEnabled && localInspect.ready,
+    status: localEnabled ? localInspect.status : STATUS.UNSUPPORTED,
+    reason: localEnabled ? localInspect.reason : 'asr-local-not-enabled',
+    missing: localMissing,
+    hint: !localEnabled
+      ? `Local faster-whisper is opt-in: set asr=faster-whisper (alias local) and configure asrPythonPath/asrModelPath. Machine readiness right now: ${localInspect.ready ? 'ready' : localInspect.reason}. No model is downloaded automatically.`
+      : localInspect.ready
+        ? `Local faster-whisper enabled; model ${localInspect.model} (${localInspect.engineVersion}). Words are reported only when emitted by the engine; VAD is always on. Subtitles still win over ASR.`
+        : `asr=faster-whisper is configured but not ready (${localInspect.reason}). Configure an isolated Python with faster-whisper at asrPythonPath and a local CTranslate2 model directory at asrModelPath; nothing was downloaded or transcribed.`,
   };
 
   // CDP user session: check opt-in config only (no socket probing to avoid noise).

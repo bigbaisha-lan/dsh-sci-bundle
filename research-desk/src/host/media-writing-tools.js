@@ -18,10 +18,11 @@ import { STATUS } from '../contracts/index.js';
 import { registerTool, renderText, jsonSchema } from './tool-kit.js';
 import { retrieveByUrl } from '../adapters/retrieve.js';
 import {
-  computeCoverage, parseSubtitles, buildArgumentCards, candidateTimes,
+  buildArgumentCards, candidateTimes,
   findBinaries, ytdlpProbe, frameStatsAt, frameGate, ytdlpResolveStream,
+  frameArtifactPath, normalizeChapters, buildTranscriptView,
 } from '../adapters/media.js';
-import { transcribeWithHostAsr } from '../adapters/asr.js';
+import { transcribeWithHostAsr, transcribeWithFasterWhisper, canonicalAsrMode } from '../adapters/asr.js';
 import { extractPdfStructure, buildSpec } from '../adapters/pdf.js';
 import { diagnoseDocument, analyseParagraph, analyseGap, splitSections } from '../core/lint.js';
 
@@ -43,11 +44,21 @@ export function asrRouteFor({ op, hasSubtitles, asrMode }) {
   if (hasSubtitles) return 'none'; // subtitles win; never transcribe needlessly
   if (op !== 'pack') return 'none'; // probe never downloads/transcribes
   if (asrMode === 'host') return 'host';
+  if (asrMode === 'faster-whisper' || asrMode === 'local') return 'faster-whisper';
   if (asrMode === 'endpoint') return 'endpoint';
   return 'none';
 }
 
-export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
+function asrReason(asrInfo) {
+  return asrInfo?.reason ?? asrInfo?.status ?? null;
+}
+
+export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {} }) {
+  // Seams for offline tests: production callers need not pass mediaDeps.
+  const deps = {
+    findBinaries, ytdlpProbe, retrieveByUrl, frameStatsAt, ytdlpResolveStream,
+    transcribeWithHostAsr, transcribeWithFasterWhisper, ...mediaDeps,
+  };
   /* ------------------------------------------------------------- rd_video */
 
   registerTool(ctx, {
@@ -75,19 +86,28 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
         const out = [`rd_video(${v.op}) 状态：${v.status}`];
         if (r?.title) out.push(`标题：${r.title}`, `平台：${r.platform} · 时长：${r.durationSec ?? '?'}s`);
         if (r?.transcript) {
-          const label = r.transcript.source === 'host-asr' ? '机器转写（宿主 ASR，段级时间）' : '字幕';
+          const label = r.transcript.source === 'host-asr'
+            ? '机器转写（宿主 ASR，段级时间）'
+            : r.transcript.source === 'faster-whisper-local' ? '机器转写（本地 faster-whisper）' : '字幕';
           out.push(`${label}：${r.transcript.available ? `${r.transcript.segments?.length ?? 0} 段` : '无'} · 覆盖 ${r.transcript.coverage === null ? '未知' : `${Math.round(r.transcript.coverage * 100)}%`}${r.transcript.captionPartial ? '（部分字幕 captionPartial）' : ''}${r.transcript.asrPartial ? '（部分转写 asrPartial）' : ''}`);
-          if (r.transcript.source === 'host-asr') out.push('注意：ASR 为机器转写，时间来自真实音频分块边界（段级，非逐词）；专名、数字与低置信内容需复核，不保证逐字精准。');
+          if (r.transcript.available && r.transcript.machine) {
+            const timing = r.transcript.timestampPrecision === 'word'
+              ? '词级时间（引擎实际输出）'
+              : r.transcript.timestampPrecision === 'segment' ? '引擎段级时间' : '真实音频分块边界（段级，非逐词）';
+            out.push(`注意：ASR 为机器转写，时间来自${timing}；专名、数字与低置信内容需复核，不保证逐字精准。${r.transcript.lowConfidenceSegments > 0 ? ` 低置信段 ${r.transcript.lowConfidenceSegments} 条。` : ''}${r.transcript.truncated ? ' 输出已截断，见 wordsTruncated/truncated。' : ''}`);
+          }
         }
         if (r?.asr && r.asr.requested && r.asr.requested !== 'off' && !r.asr.used) {
           out.push(`ASR 未使用（${r.asr.requested}）：${r.asr.reason ?? r.asr.status ?? 'unavailable'}${r.asr.providerId ? `（provider=${r.asr.providerId} phase=${r.asr.phase ?? '?'}）` : ''}`);
         }
         if (r?.frames) {
           out.push(`候选帧 ${r.frames.length}：保留 ${r.frames.filter((f) => !f.skipped).length} · 跳过 ${r.frames.filter((f) => f.skipped).length}（带原因）`);
-          for (const f of r.frames.slice(0, 6)) out.push(f.skipped ? `· t=${f.t}s 跳过：${f.skipReason}` : `· t=${f.t}s ${f.proves ? `证明：${f.proves}` : '（无 proves，不进 supports）'}`);
+          for (const f of r.frames.slice(0, 6)) out.push(f.skipped ? `· t=${f.t}s 跳过：${f.skipReason}${f.framePath ? ` · 帧：${f.framePath}` : ''}` : `· t=${f.t}s ${f.proves ? `证明（${f.provesBy ?? 'model'}）：${f.proves}` : '（无 proves，不进 supports）'}${f.framePath ? ` · 帧：${f.framePath}` : ''}`);
         }
         if (r?.flags) out.push(`标记：${r.flags.length > 0 ? r.flags.join(', ') : '无'}`);
-        if (r?.flags?.includes('no-transcript')) out.push('没有转录：不产出口头上的论点卡；可提供字幕文件，或配置 asr=host 并准备就绪的宿主本地 ASR provider。');
+        if (r?.chapters?.length > 0) out.push(`章节 ${r.chapters.length}：${r.chapters.slice(0, 8).map((c) => `${c.title}@${c.tStart}s`).join('；')}`);
+        if (r?.steps?.length > 0) out.push(`步骤 ${r.steps.length}：`, ...r.steps.slice(0, 6).map((s) => `· ${s.order}. [${s.tStart}s] ${s.text}（${s.provesBy}）`));
+        if (r?.flags?.includes('no-transcript')) out.push('没有转录：不产出 claim/supports/steps；可提供字幕文件，或配置 asr=host / asr=faster-whisper 后重试 op=pack。');
         return out.filter(Boolean).join('\n');
       }),
     },
@@ -95,21 +115,23 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
       const url = String(args.url ?? '').trim();
       if (url === '') return { op: args.op, status: STATUS.ERROR, result: { error: 'url is required' } };
       try {
-        const bins = await findBinaries();
-        const yt = await ytdlpProbe(url, { ytdlpPath: bins.ytdlp });
+        const asrMode = canonicalAsrMode(cfg?.asr);
+        const bins = await deps.findBinaries();
+        const yt = await deps.ytdlpProbe(url, { ytdlpPath: bins.ytdlp });
         const subtitleSegments = Array.isArray(yt.segments) ? yt.segments : [];
         let segments = subtitleSegments;
         let transcriptSource = subtitleSegments.length > 0 ? 'ytdlp' : 'none';
-        let asrInfo = { requested: cfg.asr ?? 'off', attempted: false, used: false };
+        let asrInfo = { requested: asrMode, attempted: false, used: false };
         // ASR downloads audio + transcribes; only op=pack is allowed to do that
         // work. A probe stays a cheap metadata/subtitle/coverage check.
-        const asrRoute = asrRouteFor({ op: args.op, hasSubtitles: subtitleSegments.length > 0, asrMode: cfg.asr });
+        const asrRoute = asrRouteFor({ op: args.op, hasSubtitles: subtitleSegments.length > 0, asrMode });
         if (asrRoute === 'host') {
-          const r = await transcribeWithHostAsr({
+          const r = await deps.transcribeWithHostAsr({
             speech: ctx.get?.('speechToText'),
             url,
             ytdlpPath: bins.ytdlp,
             ffmpegPath: bins.ffmpeg,
+            language: cfg.asrLanguage && cfg.asrLanguage !== 'auto' ? cfg.asrLanguage : undefined,
           });
           const { segments: asrSegments, ...meta } = r;
           asrInfo = { requested: 'host', ...meta };
@@ -117,26 +139,46 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
             segments = asrSegments;
             transcriptSource = 'host-asr';
           }
+        } else if (asrRoute === 'faster-whisper') {
+          const r = await deps.transcribeWithFasterWhisper({
+            cfg,
+            url,
+            ytdlpPath: bins.ytdlp,
+            language: cfg.asrLanguage,
+            timeoutMs: cfg.asrTimeoutMs,
+            signal: exec?.signal,
+          });
+          const { segments: asrSegments, ...meta } = r;
+          asrInfo = { requested: 'faster-whisper', ...meta };
+          if (r.used && Array.isArray(asrSegments) && asrSegments.length > 0) {
+            segments = asrSegments;
+            transcriptSource = 'faster-whisper-local';
+          }
         } else if (asrRoute === 'endpoint') {
           asrInfo = { requested: 'endpoint', attempted: false, used: false, status: STATUS.UNSUPPORTED, reason: 'endpoint-not-implemented' };
         }
-        if (args.op === 'probe' && cfg.asr === 'host' && subtitleSegments.length === 0) {
-          asrInfo = { requested: 'host', attempted: false, used: false, status: STATUS.UNSUPPORTED, reason: 'asr-only-on-pack' };
+        if (asrRoute === 'none') {
+          if (subtitleSegments.length > 0 && asrMode !== 'off') {
+            asrInfo = { requested: asrMode, attempted: false, used: false, reason: 'subtitles-priority' };
+          } else if (args.op === 'probe' && asrMode !== 'off') {
+            asrInfo = { requested: asrMode, attempted: false, used: false, status: STATUS.UNSUPPORTED, reason: 'asr-only-on-pack' };
+          }
         }
         if (args.op === 'probe') {
           const platform = /youtu/u.test(url) ? 'youtube' : /bilibili|b23\.tv/u.test(url) ? 'bilibili' : 'other';
-          const base = await retrieveByUrl(url, { web: ctx.get?.('web') });
+          const base = await deps.retrieveByUrl(url, { web: ctx.get?.('web') });
           const durationSec = yt.durationSec ?? base.raw?.durationSec ?? 0;
-          const coverage = segments.length > 0 ? computeCoverage(segments, durationSec) : { coverage: 0, partial: true };
+          const transcript = buildTranscriptView({
+            segments,
+            durationSec,
+            transcriptSource,
+            asr: asrInfo,
+            asrPartial: asrInfo.status === STATUS.PARTIAL || (Array.isArray(asrInfo.failures) && asrInfo.failures.length > 0),
+          });
           const flags = [];
-          if (segments.length === 0) flags.push('no-transcript');
-          if (transcriptSource === 'host-asr') {
-            flags.push('asr-machine-transcript', 'asr-segment-timestamps');
-            if (coverage.partial) flags.push('asr-partial');
-          } else if (segments.length > 0 && coverage.partial) {
-            flags.push('caption-partial');
-          }
-          if (cfg.asr === 'host' && !asrInfo.used) flags.push(`asr-unavailable:${asrInfo.reason ?? asrInfo.status ?? 'unknown'}`);
+          if (!transcript.available) flags.push('no-transcript');
+          else if (!transcript.machine && transcript.captionPartial) flags.push('caption-partial');
+          if (!transcript.available && asrReason(asrInfo)) flags.push(`asr-probe-skipped:${asrReason(asrInfo)}`);
           return {
             op: 'probe',
             status: yt.status === STATUS.OK ? STATUS.OK : (base.capability.status === STATUS.OK ? STATUS.PARTIAL : yt.status),
@@ -144,18 +186,9 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
               title: yt.title ?? base.title,
               platform,
               durationSec,
-              transcript: {
-                available: segments.length > 0,
-                source: transcriptSource,
-                machine: transcriptSource === 'host-asr',
-                timestampPrecision: transcriptSource === 'host-asr' ? 'chunk-boundary-segment' : 'cue',
-                segments: segments.slice(0, 200),
-                coverage: coverage.coverage,
-                captionPartial: transcriptSource !== 'host-asr' ? coverage.partial : false,
-                asrPartial: transcriptSource === 'host-asr' ? coverage.partial : false,
-              },
+              transcript,
               asr: asrInfo,
-              chapters: [],
+              chapters: normalizeChapters(yt.chapters ?? []),
               flags,
               bins: { ytdlp: bins.ytdlp ?? null, ffmpeg: bins.ffmpeg ?? null },
             },
@@ -163,9 +196,11 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
         }
         // op=pack
         const durationSec = yt.durationSec ?? 0;
+        const chapters = normalizeChapters(yt.chapters ?? []);
         const times = Array.isArray(args.frameTimes) && args.frameTimes.length > 0
           ? args.frameTimes.map(Number).filter((n) => Number.isFinite(n) && n >= 2)
-          : candidateTimes({ segments, durationSec, maxCandidates: 8 });
+          : candidateTimes({ chapters, segments, durationSec, maxCandidates: 8 });
+        const workdir = workdirFor(ctx, exec?.agent);
         const frames = [];
         let gateImplemented = false;
         let frameNote = null;
@@ -173,21 +208,33 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
           // ffmpeg cannot open a watch page directly; resolve a direct stream
           // URL first (lowest quality is enough for frame statistics).
           let source = url;
-          if (/youtube\.com|youtu\.be/iu.test(url)) {
-            const stream = await ytdlpResolveStream(url, { ytdlpPath: bins.ytdlp });
+          {
+            const stream = await deps.ytdlpResolveStream(url, { ytdlpPath: bins.ytdlp });
             if (stream.status === STATUS.OK) source = stream.url;
             else frameNote = `${stream.status}:${stream.reason ?? 'no-stream'}`;
           }
           if (frameNote === null) {
             for (const t of times) {
-              const st = await frameStatsAt(bins.ffmpeg, source, t, { timeoutMs: 15000 });
+              const framePath = frameArtifactPath(workdir, url, t);
+              const st = await deps.frameStatsAt(bins.ffmpeg, source, t, { timeoutMs: 15000, framePath, referer: url });
               if (!st.ok) continue;
               gateImplemented = true;
               const gate = frameGate({ t, std: st.std, centerStd: st.centerStd });
-              frames.push({ t, std: st.std, centerStd: st.centerStd, accepted: gate.accepted, skipReason: gate.skipReason });
+              frames.push({
+                t, std: st.std, centerStd: st.centerStd,
+                accepted: gate.accepted, skipReason: gate.skipReason,
+                ...(typeof st.framePath === 'string' && st.framePath !== '' ? { framePath: st.framePath } : {}),
+              });
             }
           }
         }
+        // rd_video is called by the model: a `proves` string and its `by` are
+        // model-authored tool input, so the host never stamps them as human.
+        // Pure buildArgumentCards callers with trusted provenance may still
+        // pass `by: 'human' | 'vlm'` explicitly.
+        const provesBy = Array.isArray(args.proves)
+          ? args.proves.map((p) => (p && typeof p === 'object' ? { ...p, by: 'model' } : p))
+          : [];
         const card = buildArgumentCards({
           url,
           title: yt.title ?? '',
@@ -195,9 +242,12 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
           durationSec,
           segments,
           frameCandidates: frames,
-          provesBy: Array.isArray(args.proves) ? args.proves : [],
+          provesBy,
           claim: args.claim,
           transcriptSource,
+          chapters,
+          asr: asrInfo,
+          asrPartial: asrInfo.status === STATUS.PARTIAL || (Array.isArray(asrInfo.failures) && asrInfo.failures.length > 0),
         });
         // When frames could not be extracted, say so explicitly (and why).
         if (!gateImplemented) {
@@ -207,7 +257,11 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
           card.frames = frames.map((f) => ({ t: f.t, skipped: true, skipReason: 'ffmpeg-unavailable-or-remote-fetch-failed' }));
           card.counts.framesCandidate = frames.length;
         }
-        if (cfg.asr === 'host' && !asrInfo.used) card.flags.push(`asr-unavailable:${asrInfo.reason ?? asrInfo.status ?? 'unknown'}`);
+        if (asrRoute !== 'none' && !asrInfo.used) {
+          const reason = asrInfo.reason ?? asrInfo.status ?? 'unknown';
+          card.flags.push(asrInfo.status === STATUS.EMPTY ? `asr-empty:${reason}` : `asr-unavailable:${reason}`);
+        }
+        card.credibilityFlags = [...card.flags];
         return { op: 'pack', status: STATUS.OK, result: { ...card, asr: asrInfo, sourceStatus: yt.status } };
       } catch (error) {
         return { op: args.op, status: STATUS.ERROR, result: { error: String(error?.message ?? error).slice(0, 300) } };
@@ -237,25 +291,52 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
         if (v.op === 'dissect') {
           out.push(`解析成功 ${r.samplesUsed} 篇，失败 ${r.samplesFailed} 篇；节数 ${r.sections.length}`);
           out.push(`角色分布：${JSON.stringify(r.roleCounts)}`);
-          if (r.sections.length > 0) out.push('节功能（前 12）：', ...r.sections.slice(0, 12).map((s) => `· [${s.role}] ${s.title} (p.${s.page})`));
+          if (r.rhythm) {
+            out.push(`结构统计（${r.rhythm.sectionsWithBody} 个正文节，已排除后置部分）：句数均值 ${r.rhythm.sentenceCount.mean}（${r.rhythm.sentenceCount.min}–${r.rhythm.sentenceCount.max}） · 判断句比例均值 ${r.rhythm.judgementRatio.mean} · 平均判断句距 ${r.rhythm.judgementGapMean ?? '—'} 句 · 罗列句比例均值 ${r.rhythm.enumerationRatio.mean}`);
+            out.push(`变化度：句数 std ${r.rhythm.variability.sentenceCountStd} · 判断比例 std ${r.rhythm.variability.judgementRatioStd} · 罗列比例 std ${r.rhythm.variability.enumerationRatioStd} · 软缺口句 ${r.rhythm.softGapSentences} · 硬缺口句 ${r.rhythm.hardGapSentences}`);
+          } else {
+            out.push('结构统计：无（未取到章节正文）');
+          }
+          if (r.sections.length > 0) {
+            out.push('节功能与统计（前 12）：', ...r.sections.slice(0, 12).map((s) => `· [${s.role}] ${s.title} (p.${s.page})${s.hasBody ? ` 句${s.sentenceCount} 判断${s.judgementCount}(${s.judgementRatio}) 罗列${s.enumerationCount}(${s.enumerationRatio}) 句距${s.judgementMeanGap ?? '—'} 软缺口${s.softGapCount} 硬缺口${s.hardGapCount}` : '（无正文）'}`));
+          }
+          if (r.gapTemplates?.softGapSamples?.length > 0) {
+            out.push('软缺口句样例（前 3）：', ...r.gapTemplates.softGapSamples.slice(0, 3).map((x) => `· [${x.section}] ${x.text}`));
+          }
+          if (r.gapTemplates?.hardGapSamples?.length > 0) {
+            out.push('硬缺口句样例（前 2）：', ...r.gapTemplates.hardGapSamples.slice(0, 2).map((x) => `· [${x.section}] ${x.text}`));
+          }
           if (r.samplesUsed < 5) out.push('注意：成功解析少于 5 篇，规格仅供参考，不足以作为结论。');
           out.push(r.note);
+          if (r.statsNote) out.push(r.statsNote);
+          if (r.limitations) out.push(`局限：${r.limitations}`);
         } else if (v.op === 'prepare') {
-          out.push(r.ready ? '可以准备起草任务。' : '拒绝起草：证据不足。');
+          out.push(r.ready ? '可以起草：任务已按 sectionHint 分组。' : '拒绝起草：证据不足。');
           out.push(r.reason);
           if (r.inputs) out.push(`输入：人签主张 ${r.inputs.verifiedClaims} 条，证据段落 ${r.inputs.evidencePassages} 段`);
+          if (Array.isArray(r.missing) && r.missing.length > 0) {
+            out.push('缺失说明：', ...r.missing.slice(0, 6).map((m) => `· [${m.code}] ${m.message}${Array.isArray(m.candidates) && m.candidates.length > 0 ? `（候选：${m.candidates.map((c) => `${c.claimId}/${c.status}`).join(', ')}）` : ''}`));
+          }
+          if (r.task) {
+            out.push(`起草任务：${r.task.sections.length} 节 · 主张 ${r.task.coverage.claims} 条 · 证据段落 ${r.task.coverage.evidencePassages} 段 · 来源 ${r.task.coverage.sources} 个`);
+            for (const sec of r.task.sections.slice(0, 8)) out.push(`· [${sec.sectionHint}] ${sec.claims.length} 条人签主张 / ${sec.evidenceCount} 条证据`);
+            out.push(`硬约束 ${r.task.constraints.length} 条（全文见结构化输出 task.constraints；证据原文见 task.sections[].claims[].evidence[].quote）。`);
+          }
         } else if (v.op === 'review') {
           const t = r.totals;
           out.push(`全文 ${t.paragraphs} 段：退回罗列 ${t.regressed} · 弱段 ${t.weak} · 软缺口 ${t.gapBlocked}`);
           if (r.firstAttention) out.push(`先看：「${r.firstAttention.heading}」第 ${r.firstAttention.paragraphIndex + 1} 段——${r.firstAttention.reason}`);
-          else out.push('没有发现需要优先处理的位置。');
+          else out.push('规则未命中需要优先处理的位置（ruleVerdict=no-rule-hit ≠ 全文论证成立）。');
           out.push(r.note);
+          if (r.limitations) out.push(`局限：${r.limitations}`);
         } else if (v.op === 'check') {
-          out.push(r.verdict ? `判定：${r.verdict}（lang=${r.lang}）` : `全文 ${r.totals?.paragraphs ?? 0} 段`);
+          const rv = r.ruleVerdict ?? (r.verdict === 'ok' ? 'no-rule-hit' : r.verdict);
+          out.push(r.verdict ? `规则判定：${rv}（legacy verdict=${r.verdict}，lang=${r.lang ?? 'n/a'}）` : `全文 ${r.totals?.paragraphs ?? 0} 段 · 规则判定：${rv}`);
           const findings = r.findings ?? [];
-          if (findings.length === 0 && r.firstAttention === null) out.push('没有检测到问题。');
+          if (findings.length === 0 && (r.firstAttention === null || r.firstAttention === undefined)) out.push('规则未命中（no-rule-hit）：只表示关键词/句式规则没有命中，不代表论证成立。');
           for (const f of findings.slice(0, 8)) out.push(`· [${f.severity}] ${f.message}\n  依据：${f.evidence}`);
           if (r.firstAttention) out.push(`先看：「${r.firstAttention.heading}」第 ${r.firstAttention.paragraphIndex + 1} 段——${r.firstAttention.reason}`);
+          if (r.limitations) out.push(`局限：${r.limitations}`); else if (r.note) out.push(r.note);
         }
         return out.join('\n');
       }),
@@ -278,15 +359,140 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
           const opened = await withLedger(exec?.agent, async (ledger) => {
             const all = await ledger.load();
             const verified = all.claims.filter((c) => c.status === 'verified' && c.authority === 'human' && (c.evidence ?? []).length > 0);
-            const passageIds = new Set(verified.flatMap((c) => c.evidence.map((e) => e.passageId)));
-            const evidencePassages = all.passages.filter((p) => passageIds.has(p.id)).length;
-            return { verifiedClaims: verified.length, evidencePassages, sources: all.sources.length, claims: all.claims.length };
+            const passagesById = new Map(all.passages.map((p) => [p.id, p]));
+            const sourcesById = new Map(all.sources.map((s) => [s.id, s]));
+            const candidates = all.claims
+              .filter((c) => c.status !== 'verified')
+              .map((c) => ({ claimId: c.id, status: c.status, text: String(c.text ?? '').slice(0, 80) }));
+            return { all, verified, passagesById, sourcesById, candidates };
           });
-          const inputs = opened.result;
-          let ready = true;
+          const { all, verified, passagesById, sourcesById, candidates } = opened.result;
+          const missing = [];
           const reasons = [];
-          if (inputs.verifiedClaims === 0) { ready = false; reasons.push('台账里没有经人签确认且有证据的主张（先用 /sign 确认）'); }
-          return { op, status: ready ? STATUS.OK : STATUS.BLOCKED, result: { ready, reason: reasons.join('；') || '证据链已闭合，可以组装起草任务。', inputs } };
+          const referencedPassages = new Set();
+          const sourcesUsed = new Set();
+          const evidenceByClaim = new Map();
+          const missingRefs = [];
+          let evidenceEdges = 0;
+          for (const c of verified) {
+            const ev = [];
+            for (const e of c.evidence ?? []) {
+              const p = passagesById.get(e.passageId);
+              if (p === undefined) {
+                missingRefs.push({ claimId: c.id, passageId: e.passageId });
+                continue;
+              }
+              const source = sourcesById.get(p.sourceId);
+              referencedPassages.add(p.id);
+              sourcesUsed.add(p.sourceId);
+              evidenceEdges += 1;
+              const content = typeof p.content === 'string' ? p.content : '';
+              ev.push({
+                passageId: p.id,
+                relation: e.relation ?? 'supports',
+                sourceId: p.sourceId,
+                sourceTitle: source?.title ?? null,
+                sourceKind: source?.kind ?? null,
+                sourceIdentifiers: source?.identifiers ?? null,
+                locator: p.locator,
+                quote: content.slice(0, 2000),
+                contentTruncated: content.length > 2000,
+                ...(Array.isArray(p.frameRefs) && p.frameRefs.length > 0 ? { frameRefs: p.frameRefs } : {}),
+                ...(p.bbox ? { bbox: p.bbox } : {}),
+              });
+            }
+            if (ev.length > 0) evidenceByClaim.set(c.id, ev);
+            else if (!missingRefs.some((r) => r.claimId === c.id)) missingRefs.push({ claimId: c.id, passageId: null, reason: 'no-existing-evidence-passage' });
+          }
+          if (verified.length === 0) {
+            missing.push({
+              code: 'no-verified-claims',
+              message: '台账里没有经人签确认（/sign verified）且有证据的主张；模型写的 proposed/disputed/unsupported 不能直接用于起草。',
+              candidates: candidates.slice(0, 8),
+            });
+            reasons.push('没有经人签确认且有证据的主张（先用 /sign 确认；只有 verified 且 authority=human 且有证据才算）');
+          }
+          if (missingRefs.length > 0) {
+            missing.push({
+              code: 'evidence-passages-missing',
+              message: '人签主张引用的证据段落不存在或为空；台账引用完整性受损，不能据此组装起草任务。',
+              count: missingRefs.length,
+              refs: missingRefs.slice(0, 20),
+            });
+            reasons.push(`${missingRefs.length} 条人签主张缺少可用的证据段落`);
+          }
+          const inputs = {
+            verifiedClaims: verified.length,
+            evidencePassages: referencedPassages.size,
+            evidenceEdges,
+            sources: all.sources.length,
+            claims: all.claims.length,
+          };
+          const ready = verified.length > 0 && missingRefs.length === 0;
+          let task = null;
+          if (ready) {
+            const groups = new Map();
+            const order = [];
+            for (const c of verified) {
+              const ev = evidenceByClaim.get(c.id) ?? [];
+              const hint = (typeof c.sectionHint === 'string' && c.sectionHint.trim() !== '') ? c.sectionHint.trim() : '（未指定章节）';
+              if (!groups.has(hint)) {
+                groups.set(hint, { sectionHint: hint, claims: [], evidenceCount: 0, sourceIds: new Set() });
+                order.push(hint);
+              }
+              const g = groups.get(hint);
+              g.claims.push({
+                claimId: c.id,
+                text: c.text,
+                status: c.status,
+                signedBy: c.signedBy ?? 'human',
+                signedAt: c.signedAt ?? null,
+                ...(c.signedNote ? { signedNote: c.signedNote } : {}),
+                evidence: ev,
+              });
+              g.evidenceCount += ev.length;
+              for (const x of ev) g.sourceIds.add(x.sourceId);
+            }
+            const sections = order.map((hint) => {
+              const g = groups.get(hint);
+              return {
+                sectionHint: g.sectionHint,
+                claims: g.claims,
+                evidenceCount: g.evidenceCount,
+                sourceIds: [...g.sourceIds],
+              };
+            });
+            const constraints = [
+              '只能使用本任务列出的已签主张与已绑定证据；未签主张（proposed/disputed/unsupported）不得写入正文。',
+              '每条写入正文的判断都要能回溯到 claimId 与 passageId，并保留原定位符（页码/时间戳/字符区间）；不得改写引文原文。',
+              'relation=refutes 或 limits 的证据不得被表述为对主张的支持。',
+              '缺口表述必须三段式（共识 → 现有路径在何条件下做不到什么 → 研究价值）并经人裁定（/rule）；不得使用“尚需研究/研究不足/还很薄弱”等软缺口。',
+              '写作体检是确定性规则启发式：ruleVerdict=no-rule-hit 只表示未命中规则，不代表论证成立；成稿需人复核。',
+            ];
+            task = {
+              generatedAt: new Date().toISOString(),
+              sections,
+              constraints,
+              coverage: {
+                sections: sections.length,
+                claims: verified.length,
+                evidencePassages: referencedPassages.size,
+                evidenceEdges,
+                sources: sourcesUsed.size,
+              },
+            };
+          }
+          return {
+            op,
+            status: ready ? STATUS.OK : STATUS.BLOCKED,
+            result: {
+              ready,
+              reason: ready ? '证据链已闭合，可以按 sectionHint 组装起草任务。' : reasons.join('；'),
+              inputs,
+              missing,
+              ...(task ? { task } : {}),
+            },
+          };
         }
         if (op === 'review') {
           const markdown = typeof args.markdown === 'string' ? args.markdown : '';
@@ -301,9 +507,10 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg }) {
             return { op, status: STATUS.OK, result: diagnoseDocument(text, { gapHeading: args.gapHeading ?? '缺口' }) };
           }
           const para = analyseParagraph(text);
-          const hasGapHint = /缺口|gap/iu.test(text);
-          const gap = hasGapHint ? analyseGap(text) : undefined;
-          return { op, status: STATUS.OK, result: { ...para, ...(gap ? { gap } : {}) } };
+          // Gap analysis always runs now: soft-gap phrases are detected in any
+          // paragraph, not only when the literal word "缺口/gap" appears.
+          const gap = analyseGap(text);
+          return { op, status: STATUS.OK, result: { ...para, gap } };
         }
         return { op, status: STATUS.ERROR, result: { error: `unknown op ${String(op)}` } };
       } catch (error) {

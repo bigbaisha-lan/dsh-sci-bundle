@@ -7,6 +7,9 @@
  */
 
 import { STATUS } from '../contracts/index.js';
+import { resolveProxyUrl, transportRequest, setProxySetting } from './transport.js';
+
+export { setProxySetting };
 
 const UA = 'ResearchDesk/2.0 (+academic evidence ledger; mailto:research-desk@example.invalid)';
 
@@ -48,6 +51,24 @@ export async function fetchText(url, options = {}) {
   const onAbort = () => controller.abort(signal?.reason);
   if (signal) signal.addEventListener('abort', onAbort, { once: true });
   try {
+    // When a proxy is configured (plugin setting or proxy env), use the
+    // zero-dependency transport so search/retrieval work even when the host
+    // process has no NODE_USE_ENV_PROXY. Without a proxy we keep using the
+    // process fetch, which mock-based unit tests can replace.
+    let proxyUrl = '';
+    try { proxyUrl = await resolveProxyUrl(); } catch { proxyUrl = ''; }
+    if (proxyUrl !== '') {
+      const raw = await transportRequest(url, {
+        method, headers: { 'user-agent': UA, ...headers }, body, timeoutMs, signal,
+      });
+      const responseHeaders = new Headers();
+      for (const [k, v] of Object.entries(raw.headers || {})) {
+        if (Array.isArray(v)) { for (const one of v) responseHeaders.append(k, String(one)); }
+        else if (v !== undefined) responseHeaders.set(k, String(v));
+      }
+      const classified = classifyHttp(raw.statusCode, raw.text.slice(0, 500), responseHeaders);
+      return { ...classified, httpStatus: raw.statusCode, text: raw.text, headers: responseHeaders, finalUrl: raw.finalUrl || url };
+    }
     const response = await fetch(url, {
       method,
       headers: { 'user-agent': UA, ...headers },

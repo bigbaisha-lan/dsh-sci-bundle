@@ -1,30 +1,25 @@
 /**
- * Argument Ledger · Host tool for general-purpose retrieval (v2).
+ * Argument Ledger · Host tool for unified platform retrieval (v3).
  * ============================================================================
- * `rd_retrieve` retrieves one URL through the thin public adapters, or reports
- * honestly that a platform needs a user session. It reuses host discovery
- * (web_search / platform_search / web_fetch) when present, never duplicates
- * search engines, and never writes to the ledger: callers turn a RetrievedItem
- * into a Source/Passage via rd_source_add / rd_passage_add.
+ * `rd_retrieve` can:
+ *  - search a named platform (GitHub API; YouTube/Bilibili/X/Douyin/TikTok/... via the dedicated work browser);
+ *  - read a platform URL (public adapters first where stable, otherwise the logged-in work browser);
+ *  - open/login in the dedicated work browser (mode=session);
+ *  - download audio/video/subtitles with optional local yt-dlp reusing that session (mode=media);
+ *  - ask generic web discovery through host tools (platform omitted/auto/web).
+ * It never writes the ledger and never returns/logs cookies.
  *
  * @module @research-desk/host/retrieve-tools
  */
-
 import { STATUS } from '../contracts/index.js';
-import { retrieveByUrl, retrieveGithub, retrieveYoutube, retrieveBilibili, retrieveX, retrieveWeb, failedItem } from '../adapters/retrieve.js';
-import { retrieveViaCdp, probeCdp } from '../adapters/cdp.js';
+import { retrieveByUrl, retrieveWeb, failedItem, item } from '../adapters/retrieve.js';
+import { retrieveViaCdp } from '../adapters/cdp.js';
+import { getPlatform, platformFromUrl, PLATFORM_IDS } from '../adapters/platform-registry.js';
+import {
+  searchGithub, searchPlatformBrowser, retrievePlatformUrl, openPlatformSession, retrievePlatformMedia,
+} from '../adapters/platform-access.js';
 import { registerTool, renderText, jsonSchema } from './tool-kit.js';
 import { resolveKey, workdirFor } from './search-tools.js';
-
-const PLATFORM_FNS = {
-  github: retrieveGithub,
-  youtube: retrieveYoutube,
-  bilibili: retrieveBilibili,
-  x: retrieveX,
-  web: retrieveWeb,
-  douyin: (url) => failedItem('douyin', url, { status: STATUS.LOGIN_REQUIRED, reason: 'needs-user-session', missing: ['user-session'], notes: ['Douyin needs a logged-in browser session.'] }),
-  tiktok: (url) => failedItem('tiktok', url, { status: STATUS.LOGIN_REQUIRED, reason: 'needs-user-session', missing: ['user-session'], notes: ['TikTok needs a logged-in session or authorized API.'] }),
-};
 
 function hostToolNames(ctx, scope) {
   const tools = ctx.get?.('tools');
@@ -38,184 +33,232 @@ function hostToolNames(ctx, scope) {
   return out;
 }
 
-/** Invoke one host tool through the same registry the Agent uses. */
 async function callHostTool(ctx, name, args, exec) {
   const tools = ctx.get?.('tools');
   if (tools === undefined || typeof tools.get !== 'function') return null;
   let def;
   try { def = tools.get(name, exec?.agent); } catch { return null; }
   if (def === undefined || typeof def.execute !== 'function') return null;
-  try {
-    return await def.execute(args, exec);
-  } catch (error) {
-    return { error: String(error?.message ?? error) };
-  }
+  try { return await def.execute(args, exec); } catch (error) { return { error: String(error?.message ?? error) }; }
 }
 
 function discoveryResult(ctx, scope) {
   const hostTools = hostToolNames(ctx, scope);
   const guidance = {
-    web_search: 'Host web_search({queries:[...]}) -> result URLs; then rd_retrieve(mode=url).',
+    web_search: 'Host web_search({queries:[...]}) -> URLs; then rd_retrieve(mode=url).',
     web_fetch: 'Host web_fetch({url}) returns page text; rd_retrieve(mode=url) for records.',
-    platform_search: 'Host platform_search({platform, query, maxResults}) -> URLs; then rd_retrieve(mode=url).',
+    platform_search: 'Host platform_search(...) for extra discovery; or rd_retrieve(mode=search, platform=<id>, query=...).',
     domain_search: 'Host domain_search(...) for vertical sources; then rd_retrieve(mode=url).',
-    multi_search: 'Host multi_search({query}) cross-source merged results.',
-    advanced_search: 'Host advanced_search({query, timeRange}) time-filtered results.',
   };
   return {
-    mode: 'discovery',
-    status: hostTools.length > 0 ? STATUS.OK : STATUS.UNSUPPORTED,
-    item: {},
+    mode: 'discovery', status: hostTools.length > 0 ? STATUS.OK : STATUS.UNSUPPORTED, item: {},
     discovery: { hostTools, guidance },
-    errors: hostTools.length > 0 ? [] : [{ status: STATUS.UNSUPPORTED, reason: 'no-host-search-tool' }],
+    platforms: PLATFORM_IDS.filter((x) => x !== 'web').map((id) => ({ id, name: getPlatform(id).name })),
+    errors: hostTools.length > 0 ? [] : [{ status: STATUS.UNSUPPORTED, reason: 'no-host-search-tool', notes: ['Named-platform search still works through rd_retrieve(mode=search, platform=...).'] }],
   };
+}
+
+function legacyCdpResult(mode, r) {
+  return { mode, status: r.status, item: r.item, discovery: {}, errors: r.status === STATUS.OK || r.status === STATUS.PARTIAL ? [] : [{ status: r.status, reason: r.reason ?? 'cdp-unavailable' }] };
 }
 
 export function registerRetrieveTools(ctx, { withLedger, cfg }) {
   registerTool(ctx, {
     name: 'rd_retrieve',
-    description:
-      'Retrieve public web info by URL/platform (GitHub/YouTube/Bilibili/X/web); discovery/search use host tools. Returns RetrievedItem; never writes the ledger; no cookies; honest login_required/blocked.',
+    description: 'Search/read 13 platforms via public APIs or dedicated logged-in work browser; mode=media downloads audio/video/subtitles via yt-dlp; session opens login; discovery lists platforms. No ledger writes.',
     parameters: jsonSchema({
-      mode: { type: 'string', enum: ['search', 'url', 'platform', 'discovery'], description: 'default url; search=host discovery/retrieve.' },
-      url: { type: 'string', description: 'Public page URL.' },
-      platform: { type: 'string', enum: Object.keys(PLATFORM_FNS), description: 'mode=platform adapter.' },
-      scope: { type: 'string', enum: ['public', 'user-session'], description: 'user-session -> login_required.' },
-      query: { type: 'string', description: 'mode=search: query.' },
-      maxResults: { type: 'number', description: 'mode=search: max URLs, 1-20.' },
+      mode: { type: 'string', enum: ['search', 'url', 'platform', 'discovery', 'session', 'media'], description: 'default url.' },
+      url: { type: 'string', description: 'Page URL.' },
+      platform: { type: 'string', description: 'platform id; mode=discovery lists all 13.' },
+      scope: { type: 'string', enum: ['auto', 'public', 'user-session'], description: 'auto default.' },
+      query: { type: 'string', description: 'search query.' },
+      maxResults: { type: 'number', description: 'search limit 1-20.' },
+      mediaKind: { type: 'string', enum: ['video', 'audio', 'transcript'], description: 'mode=media, default video.' },
     }, ['mode']),
     output: {
       schema: jsonSchema({
-        mode: { type: 'string' },
-        status: { type: 'string' },
-        item: { type: 'object' },
-        items: { type: 'array' },
-        query: { type: 'string' },
-        engine: { type: 'string' },
-        discovery: { type: 'object' },
-        urls: { type: 'array' },
-        errors: { type: 'array' },
+        mode: { type: 'string' }, status: { type: 'string' }, item: { type: 'object' }, items: { type: 'array' },
+        query: { type: 'string' }, engine: { type: 'string' }, platform: { type: 'string' }, discovery: { type: 'object' },
+        urls: { type: 'array' }, files: { type: 'array' }, errors: { type: 'array' }, notes: { type: 'array' },
+        session: { type: 'object' }, diagnostics: { type: 'object' }, browser: { type: 'object' },
+        info: { type: 'object' }, kind: { type: 'string' }, needsUserAction: { type: 'boolean' }, total: { type: ['number', 'null'] },
       }),
       render: renderText((v) => {
         if (v.mode === 'discovery') {
-          const lines = [`可用宿主发现工具：${v.discovery.hostTools.length > 0 ? v.discovery.hostTools.join(', ') : '无（干净 profile）'}`];
-          if (v.discovery.hostTools.length === 0) lines.push('宿主没有搜索工具：请直接给 URL 用 mode=url，或安装 dsh-free-search 等搜索插件。');
-          else lines.push('调用宿主工具做发现（不要在本工具里输入关键词搜索）；拿到 URL 后再用 rd_retrieve(mode=url)。');
-          if (v.discovery.guidance) lines.push(...Object.entries(v.discovery.guidance).map(([k, g]) => `· ${k}: ${g}`));
+          const lines = [`Platforms: ${(v.platforms ?? []).map((p) => p.id).join(', ')}`];
+          lines.push(`Host discovery tools: ${v.discovery.hostTools.length > 0 ? v.discovery.hostTools.join(', ') : 'none'}`);
+          if (v.discovery.hostTools.length === 0) lines.push('Named-platform search via rd_retrieve(mode=search, platform=...) works without host search tools.');
+          else lines.push(...Object.entries(v.discovery.guidance ?? {}).map(([k, g]) => `· ${k}: ${g}`));
           return lines.join('\n');
         }
-        if (v.mode === 'search') {
-          const out = [`rd_retrieve(search) 状态：${v.status} · engine=${v.engine ?? '?'}`];
-          if ((v.errors ?? []).length > 0) out.push(...v.errors.map((e) => `· ${e.status}: ${e.reason}${e.notes ? ` — ${e.notes.join('; ')}` : ''}`));
-          if ((v.items ?? []).length > 0) {
-            for (const it of v.items) out.push(`· ${it.platform} ${it.title || it.url} → ${it.capability?.status}`);
-          }
-          if ((v.urls ?? []).length > 0) {
-            out.push(`候选 URL ${v.urls.length} 条（取回请用 mode=url）：`, ...v.urls.map((u) => `· ${u}`));
-          }
-          if ((v.items ?? []).length === 0 && (v.urls ?? []).length === 0) {
-            out.push('未取回条目：搜索工具的候选 URL 需要逐个传给 rd_retrieve(mode=url)。');
-          }
+        if (v.mode === 'session') {
+          return [`rd_retrieve(session): ${v.status} · ${v.platform ?? ''}`, ...(v.notes ?? []).map((n) => `· ${n}`), ...(v.errors ?? []).map((e) => `· ${e.status}: ${e.reason}${e.notes ? ` — ${e.notes.join('; ')}` : ''}`)].join('\n');
+        }
+        if (v.mode === 'media') {
+          const out = [`rd_retrieve(media): ${v.status} · ${v.platform ?? '?'} · kind=${v.kind ?? ''}`];
+          for (const f of v.files ?? []) out.push(`· ${f.role}: ${f.path} (${f.bytes} bytes, ${f.mime}, sha256=${String(f.sha256).slice(0, 16)}…)`);
+          if (v.info?.title) out.push(`标题：${v.info.title}`);
+          if (v.session) out.push(`登录态复用：${v.session.cookiesAvailable ? 'yes' : 'no'}${v.session.cookieAccessError ? ` (${v.session.cookieAccessError})` : ''}`);
+          for (const e of v.errors ?? []) out.push(`· ${e.status}: ${e.reason}${e.notes ? ` — ${e.notes.join('; ')}` : ''}`);
+          for (const n of v.notes ?? []) out.push(`· ${n}`);
           return out.join('\n');
         }
-        const it = v.item;
+        if (v.mode === 'search') {
+          const out = [`rd_retrieve(search) ${v.status} · platform=${v.platform ?? 'auto'} · engine=${v.engine ?? '?'}`];
+          for (const e of v.errors ?? []) out.push(`· ${e.status}: ${e.reason}${e.notes ? ` — ${e.notes.join('; ')}` : ''}`);
+          for (const it of v.items ?? []) {
+            const text = it.content?.text ? ` — ${String(it.content.text).replace(/\s+/g, ' ').slice(0, 160)}` : '';
+            out.push(`· ${it.title || '(无标题)'} → ${it.canonicalUrl ?? it.url}${text}`);
+          }
+          for (const u of v.urls ?? []) out.push(`· ${u}`);
+          if ((v.items ?? []).length === 0 && (v.urls ?? []).length === 0 && (v.errors ?? []).length === 0) out.push('未取回条目。');
+          return out.join('\n');
+        }
+        const it = v.item ?? {};
         const lines = [
           `rd_retrieve(${v.mode}) 状态：${v.status}`,
-          `平台：${it.platform} · 类型：${it.kind} · 来源强度：${it.provenanceGrade}`,
+          `平台：${it.platform ?? '?'} · 类型：${it.kind ?? '?'} · 来源强度：${it.provenanceGrade ?? '?'}`,
           `标题：${it.title || '(无标题)'}`,
           it.author ? `作者：${it.author}` : '',
-          `URL：${it.canonicalUrl ?? it.url}`,
-          `方式：${it.via?.method ?? '?'} (${it.via?.provider ?? '?'})`,
-          it.content?.text ? `\n正文（${it.content.chars} 字符，截断=${it.content.truncated}）：\n${it.content.text.slice(0, 1200)}` : '\n正文：无',
+          `URL：${it.canonicalUrl ?? it.url ?? ''}`,
+          `方式：${it.via?.method ?? '?'} (${it.via?.provider ?? '?'}; session=${it.via?.session ?? '?'})`,
+          it.content?.text ? `\n正文（${it.content.chars} 字符，截断=${it.content.truncated}）：\n${it.content.text.slice(0, 1800)}` : '\n正文：无',
+          ...(it.raw?.media?.length ? [`\n页面媒体：${it.raw.media.length} 个（metadata/download via yt-dlp）`] : []),
           ...(it.capability?.notes?.length ? ['', '说明：', ...it.capability.notes.map((n) => `· ${n}`)] : []),
-          ...(it.raw?.captionTracks?.length ? ['', `字幕轨 ${it.raw.captionTracks.length} 条（下载需 yt-dlp 或用户会话）`] : []),
+          ...(v.errors?.length ? ['', ...v.errors.map((e) => `· ${e.status}: ${e.reason}${e.notes ? ` — ${e.notes.join('; ')}` : ''}`)] : []),
         ].filter((x) => x !== '');
         return lines.join('\n');
       }),
     },
     execute: async (args, exec) => {
       const mode = args.mode ?? 'url';
-      // Optional GitHub token (credentials → env → local key file; never logged
-      // or returned). Only resolved for GitHub URLs; anonymous stays the default.
+      const scope = ['auto', 'public', 'user-session'].includes(args.scope) ? args.scope : 'auto';
+      const workdir = workdirFor(ctx, exec?.agent);
+      const web = ctx.get?.('web');
       const tokenFor = async (url, platform) => {
         const isGithub = platform === 'github' || /(?:^|\/\/)(?:www\.)?github\.com\//iu.test(String(url ?? ''));
         if (!isGithub) return undefined;
-        const workdir = workdirFor(ctx, exec?.agent);
         const resolved = (await resolveKey(ctx, 'GITHUB_TOKEN', workdir)) ?? (await resolveKey(ctx, 'GH_TOKEN', workdir));
         return resolved?.value;
       };
-      // User-session path: read the visible text of a page the user opened in
-      // their own opted-in browser. Default deny unless cdpAllowHosts lists it.
-      const userSession = async (url, label) => {
-        if (typeof url !== 'string' || url.trim() === '') {
-          return { mode, status: STATUS.ERROR, item: {}, discovery: {}, errors: [{ status: STATUS.ERROR, reason: 'url is required for user-session' }] };
-        }
-        const r = await retrieveViaCdp(url.trim(), { port: cfg.cdpPort, allowHosts: cfg.cdpAllowHosts });
-        return { mode, status: r.status, item: r.item, discovery: {}, errors: r.status === STATUS.OK || r.status === STATUS.PARTIAL ? [] : [{ status: r.status, reason: r.reason ?? 'cdp-unavailable' }] };
-      };
-      if (mode === 'discovery') {
-        return { ...discoveryResult(ctx, exec?.agent), mode };
+      const fail = (status, reason, notes = [], extra = {}) => ({ mode, status, item: {}, items: [], query: String(args.query ?? ''), platform: args.platform ?? '', discovery: {}, errors: [{ status, reason, notes }], ...extra });
+      if (mode === 'discovery') return { ...discoveryResult(ctx, exec?.agent), mode };
+
+      if (mode === 'session') {
+        if (!args.platform || getPlatform(args.platform) === null || getPlatform(args.platform).id === 'web') return fail(STATUS.ERROR, 'platform is required for mode=session', [`Supported: ${PLATFORM_IDS.filter((x) => x !== 'web').join(', ')}`]);
+        const r = await openPlatformSession(args.platform, cfg);
+        return { mode, status: r.status, platform: r.platform ?? args.platform, item: {}, discovery: {}, urls: r.url ? [r.url] : [], notes: r.notes ?? [], errors: r.status === STATUS.OK ? [] : [{ status: r.status, reason: r.reason ?? 'work-browser-unavailable', notes: r.notes ?? [] }], browser: r.browser ?? {}, ...(r.needsUserAction ? { needsUserAction: true } : {}) };
       }
+
+      if (mode === 'media') {
+        if (typeof args.url !== 'string' || args.url.trim() === '') return fail(STATUS.ERROR, 'url is required for mode=media');
+        const platform = args.platform && args.platform !== 'auto' ? getPlatform(args.platform)?.id : platformFromUrl(args.url)?.id;
+        if (!platform) return fail(STATUS.UNSUPPORTED, 'unknown-platform', ['media mode supports GitHub-video sites? No: use YouTube/Bilibili/X/Douyin/TikTok/Facebook/Vimeo URLs.']);
+        const kind = ['video', 'audio', 'transcript'].includes(args.mediaKind) ? args.mediaKind : 'video';
+        const r = await retrievePlatformMedia(args.url.trim(), { platform, cfg, kind, workdir });
+        return { mode, platform, kind, item: {}, discovery: {}, query: '', ...r };
+      }
+
       if (mode === 'search') {
-        // L0 discovery is delegated to the host's own tools (no engine duplicated
-        // here). A host tool result is a candidate list; rd_retrieve fetches
-        // the chosen URL when the caller asks for it. We keep URLs only.
         const query = String(args.query ?? '').trim();
-        if (query === '') {
-          return { mode, status: STATUS.ERROR, item: {}, items: [], query, engine: 'host', discovery: {}, errors: [{ status: STATUS.ERROR, reason: 'query is required' }] };
+        if (query === '') return fail(STATUS.ERROR, 'query is required');
+        const platformId = args.platform && !['auto', 'web'].includes(args.platform) ? getPlatform(args.platform)?.id : null;
+        if (platformId) {
+          const maxResults = Math.min(Math.max(1, Number(args.maxResults) || 10), 20);
+          let r;
+          if (platformId === 'github') {
+            const token = await tokenFor('', 'github');
+            r = await searchGithub(query, { maxResults, token });
+            return { mode, status: r.status, platform: 'github', engine: r.engine, items: r.items, query, urls: r.items.map((x) => x.canonicalUrl), discovery: {}, errors: r.errors ?? [], total: r.total ?? null };
+          }
+          r = await searchPlatformBrowser(platformId, query, { cfg, maxResults, scope });
+          // WeChat: Sogou sometimes returns an empty/JS shell. Fall back to
+          // host web discovery restricted to mp.weixin.qq.com leads (honestly labelled).
+          if (platformId === 'wechat' && ((r.items ?? []).length === 0 || r.status !== STATUS.OK) && hostToolNames(ctx, exec?.agent).includes('web_search')) {
+            try {
+              const raw = await callHostTool(ctx, 'web_search', { queries: [`site:mp.weixin.qq.com ${query}`] }, exec);
+              const leads = collectWebItems(raw).filter((x) => /^https?:\/\/mp\.weixin\.qq\.com\/s/iu.test(x.url)).slice(0, maxResults);
+              if (leads.length > 0) {
+                const fallbackItems = leads.map((x) => item({
+                  platform: 'wechat', kind: 'article', url: x.url, canonicalUrl: x.url, title: x.title || '', text: x.snippet || '', contentKind: 'text',
+                  via: { method: 'host-discovery', provider: 'web_search', engine: 'host-web-search-fallback', session: 'anonymous', query },
+                  provenanceGrade: 'search-result-lead', rights: 'platform-terms',
+                  capability: { status: STATUS.OK, missing: [], notes: ['Host web discovery fallback restricted to mp.weixin.qq.com; search leads are not evidence until read.'] },
+                }));
+                return { mode, status: STATUS.OK, platform: 'wechat', engine: 'host-web-search-fallback', items: fallbackItems, query, urls: fallbackItems.map((x) => x.url), discovery: { hostTools: hostToolNames(ctx, exec?.agent) }, notes: ['Sogou returned no usable results; used host web_search restricted to mp.weixin.qq.com.'], errors: [] };
+              }
+            } catch { /* fall through to honest browser error */ }
+          }
+          return { mode, status: r.status, platform: platformId, engine: r.engine, items: r.items ?? [], query, urls: (r.items ?? []).map((x) => x.canonicalUrl ?? x.url), discovery: {}, errors: r.errors ?? [], ...(r.diagnostics ? { diagnostics: r.diagnostics } : {}), ...(r.browser ? { browser: r.browser } : {}) };
         }
+        // Generic web discovery: delegate to host discovery tools (never duplicate web search engines).
         const hostTools = hostToolNames(ctx, exec?.agent);
-        if (hostTools.length === 0) {
-          return { mode, status: STATUS.UNSUPPORTED, item: {}, items: [], query, engine: 'none', discovery: discoveryResult(ctx, exec?.agent).discovery, errors: [{ status: STATUS.UNSUPPORTED, reason: 'no-host-search-tool', notes: ['Host has no search tool; pass a URL with mode=url, or install a search plugin (e.g. dsh-free-search).'] }] };
-        }
-        // Prefer host platform_search when a platform is named, else web_search.
-        const engine = args.platform && hostTools.includes('platform_search') ? 'platform_search' : hostTools.includes('web_search') ? 'web_search' : hostTools[0];
-        const raw = engine === 'platform_search'
-          ? await callHostTool(ctx, 'platform_search', { platform: args.platform, query, maxResults: args.maxResults ?? 5 }, exec)
-          : await callHostTool(ctx, 'web_search', { queries: [query] }, exec);
-        if (raw === null || raw?.error) {
-          return { mode, status: STATUS.ERROR, item: {}, items: [], query, engine, discovery: {}, errors: [{ status: STATUS.ERROR, reason: raw?.error ?? 'host tool failed' }] };
-        }
+        if (hostTools.length === 0) return fail(STATUS.UNSUPPORTED, 'no-host-search-tool', ['For named platforms use platform=<id>; for generic web search install dsh-free-search or pass url.']);
+        const engine = hostTools.includes('web_search') ? 'web_search' : hostTools[0];
+        const raw = engine === 'platform_search' ? await callHostTool(ctx, 'platform_search', { platform: args.platform, query, maxResults: args.maxResults ?? 5 }, exec) : await callHostTool(ctx, 'web_search', { queries: [query] }, exec);
+        if (raw === null || raw?.error) return fail(STATUS.ERROR, raw?.error ?? 'host tool failed');
         const urls = collectUrls(raw).slice(0, Math.min(Math.max(1, Number(args.maxResults) || 5), 20));
-        const items = [];
-        if (args.url) {
-          const token = await tokenFor(String(args.url));
-          const it = await retrieveByUrl(String(args.url), { web: ctx.get?.('web'), token });
-          items.push(it);
-        }
-        return { mode, status: urls.length > 0 || items.length > 0 ? STATUS.OK : STATUS.EMPTY, item: {}, items, query, engine, urls, discovery: { hostTools }, errors: [] };
+        return { mode, status: urls.length > 0 ? STATUS.OK : STATUS.EMPTY, item: {}, items: [], query, engine, urls, discovery: { hostTools }, errors: [] };
       }
-      if (mode === 'platform') {
-        const platform = args.platform;
-        if (!platform || PLATFORM_FNS[platform] === undefined) {
-          return { mode, status: STATUS.ERROR, item: {}, discovery: {}, errors: [{ status: STATUS.ERROR, reason: `unknown platform ${String(platform)}` }] };
+
+      // mode=url or legacy mode=platform
+      const url = typeof args.url === 'string' ? args.url.trim() : '';
+      if (url === '') return fail(STATUS.ERROR, 'url is required');
+      const def = (args.platform && args.platform !== 'auto' ? getPlatform(args.platform) : null) ?? platformFromUrl(url);
+      if (args.scope === 'public' || args.scope === 'auto' || args.scope === undefined) {
+        if (args.scope === 'public' || (scope === 'auto' && !def)) {
+          // Generic URL or explicit public scope: legacy public path.
+          if (!def || def.id === 'web') {
+            const token = await tokenFor(url);
+            const item = await retrieveByUrl(url, { web, token });
+            return { mode, status: item.capability.status, item, discovery: {}, errors: [] };
+          }
         }
-        if (args.scope === 'user-session' || args.session === 'user-session') {
-          return await userSession(args.url, `platform:${platform}`);
+      }
+      if (!def || def.id === 'web') {
+        if (scope === 'user-session') {
+          const r = await retrieveViaCdp(url, { port: cfg.cdpPort, allowHosts: cfg.cdpAllowHosts });
+          return legacyCdpResult(mode, r);
         }
-        if (!args.url) {
-          return { mode, status: STATUS.UNSUPPORTED, item: failedItem(platform, '', { status: STATUS.UNSUPPORTED, reason: 'url-required', missing: ['url'], notes: ['Provide url; keyword discovery uses mode=search with host tools, not rd_retrieve.'] }), discovery: {}, errors: [] };
-        }
-        const web = ctx.get?.('web');
-        const token = await tokenFor(args.url, platform);
-        const item = await PLATFORM_FNS[platform](args.url, { web, token });
+        const token = await tokenFor(url);
+        const item = await retrieveByUrl(url, { web, token });
         return { mode, status: item.capability.status, item, discovery: {}, errors: [] };
       }
-      if (mode === 'url') {
-        if (typeof args.url !== 'string' || args.url.trim() === '') {
-          return { mode, status: STATUS.ERROR, item: {}, discovery: {}, errors: [{ status: STATUS.ERROR, reason: 'url is required' }] };
-        }
-        if (args.scope === 'user-session' || args.session === 'user-session') {
-          return await userSession(args.url, 'url');
-        }
-        const web = ctx.get?.('web');
-        const token = await tokenFor(args.url);
-        const item = await retrieveByUrl(args.url.trim(), { web, token });
-        return { mode, status: item.capability.status, item, discovery: {}, errors: [] };
+      if (args.scope === 'user-session' && def.id !== 'github') {
+        // still use platform-aware work browser below; legacy CDP only for unknown hosts
       }
-      return { mode, status: STATUS.ERROR, item: {}, discovery: {}, errors: [{ status: STATUS.ERROR, reason: `unknown mode ${mode}` }] };
+      const token = await tokenFor(url, def.id);
+      const r = await retrievePlatformUrl(url, { platform: def.id, scope, cfg, token, web });
+      return { mode, status: r.status, platform: def.id, item: r.item, discovery: {}, errors: r.status === STATUS.OK || r.status === STATUS.PARTIAL || r.status === STATUS.EMPTY ? [] : [{ status: r.status, reason: r.item?.capability?.reason ?? r.status, notes: r.item?.capability?.notes ?? [] }], ...(r.browser ? { browser: r.browser } : {}) };
     },
   });
+}
+
+/** Extract candidate {url,title,snippet} records from host search tool results (shape-tolerant). */
+function collectWebItems(value) {
+  const out = [];
+  const seen = new Set();
+  const push = (v) => {
+    if (!v || typeof v !== 'object' || typeof v.url !== 'string' || !/^https?:\/\//iu.test(v.url) || seen.has(v.url)) return;
+    seen.add(v.url);
+    out.push({ url: v.url, title: String(v.title ?? v.name ?? '').slice(0, 300), snippet: String(v.snippet ?? v.description ?? v.summary ?? (typeof v.text === 'string' ? v.text : '')).slice(0, 600) });
+  };
+  const walk = (v, depth = 0) => {
+    if (v === null || v === undefined || depth > 6) return;
+    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
+    if (typeof v === 'object') {
+      if (typeof v.url === 'string') push(v);
+      if (Array.isArray(v.results)) for (const r of v.results) push(r);
+      if (Array.isArray(v.items)) for (const r of v.items) push(r);
+      if (Array.isArray(v.sources)) for (const r of v.sources) push(r);
+      for (const [k, val] of Object.entries(v)) {
+        if (['content', 'text', 'answer', 'summary'].includes(k)) continue;
+        if (typeof val === 'object') walk(val, depth + 1);
+      }
+    }
+  };
+  walk(value);
+  return out;
 }
 
 /** Extract candidate URLs from host search tool results (shape-tolerant). */

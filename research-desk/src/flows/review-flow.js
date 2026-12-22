@@ -32,6 +32,40 @@ function reviewDir(workdir, slug) {
   return deskRootFor(workdir, slug);
 }
 
+/**
+ * Collect every identifier a screening decision may legitimately use, from
+ * the structured search log (hitId / canonical key / sourceId / strong ids).
+ * Legacy log lines without IDs cannot be validated; `hasStructured` stays
+ * false for them so old logs keep working.
+ */
+export function collectKnownIds(log) {
+  const ids = new Set();
+  let hasStructured = false;
+  const add = (value) => {
+    if (value === null || value === undefined) return;
+    const text = String(value).trim();
+    if (text === '') return;
+    ids.add(text);
+    ids.add(text.toLowerCase());
+  };
+  for (const line of Array.isArray(log) ? log : []) {
+    if (line === null || typeof line !== 'object') continue;
+    const structured = ['retrieved_ids', 'deduped_ids', 'kept_ids', 'removed_ids']
+      .some((k) => Array.isArray(line[k])) || Array.isArray(line.records);
+    if (!structured) continue;
+    hasStructured = true;
+    for (const key of ['retrieved_ids', 'deduped_ids', 'kept_ids', 'removed_ids']) {
+      for (const id of Array.isArray(line[key]) ? line[key] : []) add(id);
+    }
+    for (const rec of Array.isArray(line.records) ? line.records : []) {
+      if (rec === null || typeof rec !== 'object') continue;
+      for (const field of ['hitId', 'key', 'sourceId', 'doi', 'arxivId', 'pmid', 'pmcid']) add(rec[field]);
+      if (rec.source && rec.sourceId) add(`${rec.source}:${rec.sourceId}`);
+    }
+  }
+  return { ids, hasStructured };
+}
+
 async function readJson(file, fallback) {
   try {
     return JSON.parse(await fs.readFile(file, 'utf8'));
@@ -92,6 +126,22 @@ export async function reviewScreen(workdir, slug, entry) {
   if (typeof entry.recordId !== 'string' || entry.recordId.trim() === '') {
     throw Object.assign(new Error('recordId is required'), { code: 'missing-record' });
   }
+  // Screen only records that actually appear in this review's search log.
+  // (Search must have been run with reviewSlug=<slug> for the log to land here.)
+  const log = await readSearchLog(workdir, slug);
+  if (log.length === 0) {
+    throw Object.assign(
+      new Error(`no search log for review "${slug}": run rd_search(op=search, reviewSlug="${slug}") before screening`),
+      { code: 'no-search-log' },
+    );
+  }
+  const known = collectKnownIds(log);
+  if (known.hasStructured && !known.ids.has(entry.recordId.trim()) && !known.ids.has(entry.recordId.trim().toLowerCase())) {
+    throw Object.assign(
+      new Error(`recordId "${entry.recordId.trim()}" is not in the search log of review "${slug}" (use the hitId/sourceId/DOI returned by rd_search)`),
+      { code: 'unknown-record' },
+    );
+  }
   const row = {
     at: new Date().toISOString(),
     recordId: entry.recordId.trim(),
@@ -132,13 +182,50 @@ export async function computePrisma(workdir, slug) {
   const complete = log.filter((l) => l.partial !== true && l.status === 'ok');
   const partialLines = log.length - complete.length;
 
-  // "identified": complete lines only; unique ids unavailable in logs, so
-  // log-line count and per-source count are both reported explicitly.
+  // "identified": complete lines only. `identifiedTotalLogCount` keeps the
+  // legacy per-source sum (useful for old logs); when log lines carry ID sets
+  // we also recompute unique / duplicates-removed / kept from those sets.
   const bySource = {};
   for (const line of complete) {
     bySource[line.source] = (bySource[line.source] ?? 0) + (line.result_count ?? 0);
   }
+  const structuredLines = complete.filter((l) => Array.isArray(l.retrieved_ids) || Array.isArray(l.records));
+  const hasIds = structuredLines.length > 0;
+  let identifiedUnique = null;
+  let duplicatesRemoved = null;
+  let keptUnique = null;
+  let filterRemoved = null;
+  if (hasIds) {
+    const identifiedSet = new Set();
+    let retrievedTotal = 0;
+    const keptSet = new Set();
+    const removedSet = new Set();
+    let hasKept = false;
+    let hasRemoved = false;
+    for (const line of structuredLines) {
+      const ids = Array.isArray(line.retrieved_ids)
+        ? line.retrieved_ids
+        : (Array.isArray(line.records) ? line.records.map((r) => r?.key).filter(Boolean) : []);
+      for (const id of ids) { identifiedSet.add(id); retrievedTotal += 1; }
+      if (Array.isArray(line.kept_ids) || Array.isArray(line.deduped_ids)) {
+        hasKept = true;
+        for (const id of (Array.isArray(line.kept_ids) ? line.kept_ids : line.deduped_ids)) keptSet.add(id);
+      }
+      if (Array.isArray(line.removed_ids)) {
+        hasRemoved = true;
+        for (const id of line.removed_ids) removedSet.add(id);
+      }
+    }
+    identifiedUnique = identifiedSet.size;
+    duplicatesRemoved = retrievedTotal - identifiedSet.size;
+    keptUnique = hasKept ? keptSet.size : null;
+    filterRemoved = hasRemoved ? removedSet.size : null;
+  }
   const screenedIds = new Set(decisions.map((d) => d.recordId));
+  const known = collectKnownIds(log);
+  const unknownRecordIds = known.hasStructured
+    ? [...screenedIds].filter((id) => !known.ids.has(id) && !known.ids.has(id.toLowerCase()))
+    : [];
   const included = decisions.filter((d) => d.decision === 'include');
   const excluded = decisions.filter((d) => d.decision === 'exclude');
   const byReason = {};
@@ -150,8 +237,14 @@ export async function computePrisma(workdir, slug) {
     partialLinesExcluded: partialLines,
     identifiedBySource: bySource,
     identifiedTotalLogCount: Object.values(bySource).reduce((a, b) => a + b, 0),
+    identifiedUnique,
+    duplicatesRemoved,
+    keptUnique,
+    filterRemoved,
     decisionsRecorded: decisions.length,
     uniqueRecordsScreened: screenedIds.size,
+    screenedInLog: screenedIds.size - unknownRecordIds.length,
+    unknownRecordIds: unknownRecordIds.length,
     included: included.length,
     excluded: excluded.length,
     excludedByReason: byReason,
@@ -162,7 +255,9 @@ export async function computePrisma(workdir, slug) {
     counts,
     note: partialLines > 0
       ? `${partialLines} 条检索日志为 partial/失败，未计入上述计数；它们原样保留在 search_log.json。`
-      : '所有检索日志均为完整状态（status=ok, partial=false）。',
+      : hasIds
+        ? '所有检索日志均为完整状态；identifiedUnique 为 retrieved_ids 的跨源/跨查询去重并集。'
+        : '所有检索日志均为完整状态（status=ok, partial=false）；该日志无 retrieved_ids，无法给出去重后的唯一数。',
   };
   await writeJson(path.join(reviewDir(workdir, slug), 'prisma.json'), snapshot);
   return snapshot;
@@ -187,7 +282,7 @@ export function prismaSvg(snapshot) {
     `<text x="20" y="28" font-size="16" font-weight="600" fill="#123a57">PRISMA flow · ${esc(snapshot.slug)}</text>`,
     '<rect x="20" y="48" width="260" height="56" rx="6" fill="#eef4f9" stroke="#4a7fbf"/>',
     `<text x="32" y="70" font-size="12" fill="#123a57">Identified (complete log lines: ${c.completeLines})</text>`,
-    `<text x="32" y="90" font-size="12" fill="#123a57">Total results: ${c.identifiedTotalLogCount} · partial excluded: ${c.partialLinesExcluded}</text>`,
+    `<text x="32" y="90" font-size="12" fill="#123a57">Total results: ${c.identifiedTotalLogCount}${typeof c.identifiedUnique === 'number' ? ` · unique: ${c.identifiedUnique} · duplicates removed: ${c.duplicatesRemoved}` : ''} · partial excluded: ${c.partialLinesExcluded}</text>`,
     '<path d="M150 104 L150 132" stroke="#4a7fbf" stroke-width="2" marker-end="url(#arrow)"/>',
     '<defs><marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#4a7fbf"/></marker></defs>',
     '<rect x="20" y="134" width="260" height="56" rx="6" fill="#eef4f9" stroke="#4a7fbf"/>',

@@ -1,12 +1,20 @@
 /**
- * Optional host speech-to-text fallback for rd_video.
+ * Optional ASR facade for rd_video.
+ *
+ * Two explicit local backends live behind this facade:
+ * - `host`: the host speechToText registry (existing 45 s fallback);
+ * - `faster-whisper` (alias `local`): the optional Python worker in
+ *   `asr-faster-whisper.js` / `asr_worker.py`.
+ *
+ * Neither backend is selected implicitly and neither downloads a model.
+ * The host backend contract is:
  *
  * Contract (DSH speechToText registry):
  *   snapshot().providers[] -> { id, location, preparation: { phase } }
  *   resolve({ audio: Uint8Array, providerId, language? }) -> SpeechSpec
  *   transcribe(spec, AbortSignal) -> { text, audioSeconds, inferenceSeconds }
  *
- * The transcript has NO timestamps. We split the real audio into 45 s WAV
+ * The host transcript has NO timestamps. We split the real audio into 45 s WAV
  * chunks and use each chunk's actual audio duration to attach a segment-level
  * boundary. This is never presented as word-level timing, and no audio is sent
  * to a cloud provider: only a ready `host-local` provider is eligible.
@@ -220,3 +228,13 @@ export async function transcribeWithHostAsr({
     if (tempDir !== null) { try { await fsp.rm(tempDir, { recursive: true, force: true }); } catch { /* ignore cleanup error */ } }
   }
 }
+
+export {
+  canonicalAsrMode,
+  normalizeAsrLanguage,
+  normalizeAsrTimeout,
+  inspectLocalAsr,
+  normalizeWorkerResult,
+  transcribeAudioWithFasterWhisper,
+  transcribeWithFasterWhisper,
+} from './asr-faster-whisper.js';
