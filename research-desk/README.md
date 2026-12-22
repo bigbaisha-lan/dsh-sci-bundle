@@ -10,7 +10,7 @@ readable, diffable, portable.
 ## Quick start (new user)
 
 1. In DSH Desktop open **Plugins → Add plugin** and choose this `research-desk`
-   directory (or a release tarball). No npm install, build step, API key or
+   directory (or a tarball produced locally with `npm pack`). No npm install, build step, API key or
    model is required to load the bundle. The bundle targets DSH
    `0.3.0-rc.4` and registers 13 tools, 4 skills and 2 human commands.
 2. In a session, call `rd_capability` to see what is ready. Optional pieces

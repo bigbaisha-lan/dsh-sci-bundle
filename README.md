@@ -16,7 +16,7 @@
 
 ## 新人安装（DSH 0.3.0-rc.4）
 
-1. **DSH Desktop**：打开 **Plugins → Add plugin**，选择本仓库的 `research-desk/` 目录，或 Release 中的 tarball/解压目录。不要用命令行装到 `web` profile 后期待它出现在桌面端。
+1. **DSH Desktop**：打开 **Plugins → Add plugin**，选择本仓库的 `research-desk/` 目录（先 clone 或下载 v3.1.0 tag 的源码压缩包并解压），或自行在 `research-desk/` 运行 `npm pack` 后选择生成的 `argument-ledger-bundle-3.1.0.tgz`。不要用命令行装到 `web` profile 后期待它出现在桌面端。
 2. 终端/新 profile（已在隔离临时 profile 实测）：`dsh plugin --profile <profile> add <本地绝对路径>/argument-ledger-bundle-3.1.0.tgz`。
 3. 加载插件不需要 API Key、模型、Python、ffmpeg 或 yt-dlp；这些是可选能力。首次在会话中调用 `rd_capability` 查看缺失项与提示。未配置 ASR 会如实报告 `unsupported`，不会自动下载模型或上传音频。
 4. 插件会自动注册 13 个 `rd_*` 工具、4 个技能和 2 个人工命令 `/sign`、`/rule`。`rd_status` 首次调用会在会话目录创建 `kb/`（明文 JSON 台账）；`rd_claim_add` 只能写入 `proposed`，只有人能签字。
