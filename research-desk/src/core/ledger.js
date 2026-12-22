@@ -23,6 +23,9 @@ import {
   RECORD_KINDS,
   SCHEMA_VERSION,
   hashContent,
+  isIdOf,
+  evidenceDigest,
+  sha256Content,
   ledgerHealth,
   makeClaim,
   makeEvent,
@@ -121,7 +124,7 @@ export async function openLedger(root) {
     listClaims: (filter) => listRecords(kbRoot, 'claim', filter),
     listGaps: (filter) => listRecords(kbRoot, 'gap', filter),
     addSource: (input) => addRecord(kbRoot, 'source', makeSource(input), 'add'),
-    addPassage: (input) => {
+    addPassage: (input, options = {}) => {
       const record = makePassage(input);
       return addRecord(kbRoot, 'passage', record, 'add', async () => {
         if (await readRecord(kbRoot, 'source', record.sourceId) === null) {
@@ -131,7 +134,7 @@ export async function openLedger(root) {
             { sourceId: record.sourceId },
           );
         }
-      });
+      }, options);
     },
     addClaim: (input) => {
       const record = makeClaim({
@@ -158,6 +161,7 @@ export async function openLedger(root) {
     ruleGap: (gapId, ruling, by, meta) => ruleGap(kbRoot, gapId, ruling, by, meta),
     events: () => readEvents(kbRoot),
     find: (query, options) => findRecords(kbRoot, query, options),
+    withLock: (fn) => withWriteLock(kbRoot, fn),
   };
 }
 
@@ -199,8 +203,8 @@ async function readMeta(kbRoot) {
  * Record IO
  * ========================================================================== */
 
-async function addRecord(kbRoot, kind, record, eventName, validate = null) {
-  return withWriteLock(kbRoot, async () => {
+async function addRecord(kbRoot, kind, record, eventName, validate = null, { locked = false } = {}) {
+  const write = async () => {
     if (typeof validate === 'function') await validate();
     const dir = path.join(kbRoot, DIRS[kind]);
     const file = path.join(dir, `${record.id}.json`);
@@ -224,11 +228,15 @@ async function addRecord(kbRoot, kind, record, eventName, validate = null) {
       detail: null,
     }));
     return { record, created: true };
-  });
+  };
+  return locked ? write() : withWriteLock(kbRoot, write);
 }
 
 async function readRecord(kbRoot, kind, id) {
   if (typeof id !== 'string' || id === '') return null;
+  if (!isIdOf(kind, id)) {
+    throw new ContractError(`invalid ${kind} id`, ERROR_CODES.CONTRACT_VIOLATION);
+  }
   const file = path.join(kbRoot, DIRS[kind], `${id}.json`);
   try {
     const parsed = JSON.parse(await fs.readFile(file, 'utf8'));
@@ -251,6 +259,9 @@ async function missingPassageIds(kbRoot, evidence) {
 }
 
 async function writeRecord(kbRoot, kind, record) {
+  if (!isIdOf(kind, record?.id)) {
+    throw new ContractError(`invalid ${kind} id`, ERROR_CODES.CONTRACT_VIOLATION);
+  }
   const file = path.join(kbRoot, DIRS[kind], `${record.id}.json`);
   await writeJsonAtomic(file, record);
   return record;
@@ -366,12 +377,18 @@ export function locatorKey(locator) {
  */
 export async function upsertPassage(ledger, input) {
   const normalized = makePassage(input);
-  const all = await ledger.listPassages({ sourceId: normalized.sourceId });
   const targetLocator = locatorKey(normalized.locator);
-  const same = all.find((p) => p.contentHash === normalized.contentHash && locatorKey(p.locator) === targetLocator);
-  if (same !== undefined) return { passage: same, created: false };
-  const { record } = await ledger.addPassage(normalized);
-  return { passage: record, created: true };
+  // Check + insert under one directory lock so concurrent writers cannot both
+  // create the same source+locator+content passage.
+  const run = async ({ locked }) => {
+    const all = await ledger.listPassages({ sourceId: normalized.sourceId });
+    const same = all.find((p) => p.contentHash === normalized.contentHash && locatorKey(p.locator) === targetLocator);
+    if (same !== undefined) return { passage: same, created: false };
+    const { record } = await ledger.addPassage(normalized, { locked });
+    return { passage: record, created: true };
+  };
+  if (typeof ledger.withLock === 'function') return ledger.withLock(() => run({ locked: true }));
+  return run({ locked: false });
 }
 
 export async function findDuplicatePassages(ledger, content) {
@@ -426,6 +443,8 @@ export async function signClaim(kbRoot, claimId, by, meta = {}) {
       authority: 'human',
       signedBy: typeof meta.signedBy === 'string' && meta.signedBy.trim() !== '' ? meta.signedBy.trim() : 'human',
       signedAt: new Date().toISOString(),
+      signedEvidenceDigest: evidenceDigest(existing.evidence, new Map((await listRecords(kbRoot, 'passage')).map((p) => [p.id, p]))),
+      signedEvidenceCount: (existing.evidence ?? []).length,
     };
     if (typeof meta.note === 'string' && meta.note.trim() !== '') updated.signedNote = meta.note.trim();
     await writeRecord(kbRoot, 'claim', updated);
@@ -435,7 +454,7 @@ export async function signClaim(kbRoot, claimId, by, meta = {}) {
       id: claimId,
       by: 'human',
       via: 'command',
-      detail: { decision, signedBy: updated.signedBy },
+      detail: { decision, signedBy: updated.signedBy, signedEvidenceDigest: updated.signedEvidenceDigest },
     }));
     return updated;
   });
@@ -490,6 +509,20 @@ export async function ruleGap(kbRoot, gapId, ruling, by, meta = {}) {
 export function buildStatus(ledger) {
   const health = ledgerHealth(ledger);
   const validation = validateLedger(ledger);
+  const modifiedPassageIds = new Set((validation.problems ?? []).filter((p) => p.code === 'evidence-integrity-failed').map((p) => p.id));
+  const staleClaimIds = new Set((validation.problems ?? []).filter((p) => p.code === 'signed-evidence-changed').map((p) => p.id));
+  const integrity = {
+    passages: { intact: 0, legacy: 0, modified: 0 },
+    signedClaims: { ok: 0, stale: staleClaimIds.size },
+  };
+  for (const p of ledger.passages ?? []) {
+    if (modifiedPassageIds.has(p.id)) integrity.passages.modified += 1;
+    else if (typeof p.contentSha256 === 'string' && p.contentSha256 === sha256Content(p.content ?? '')) integrity.passages.intact += 1;
+    else integrity.passages.legacy += 1;
+  }
+  for (const c of ledger.claims ?? []) {
+    if (c.authority === 'human' && typeof c.signedEvidenceDigest === 'string' && !staleClaimIds.has(c.id)) integrity.signedClaims.ok += 1;
+  }
   const used = new Set();
   for (const claim of ledger.claims ?? []) {
     for (const edge of claim.evidence ?? []) used.add(edge.passageId);
@@ -533,7 +566,7 @@ export function buildStatus(ledger) {
   if (readCount > 0 && byLevel.evidence === 0) {
     readiness = '不行 —— 有已读段落但还没有任何主张以证据方式引用它们';
   } else if (readCount > 0 && byLevel.evidence > 0) {
-    readiness = (ledger.claims ?? []).some((c) => c.status === 'verified')
+    readiness = (ledger.claims ?? []).some((c) => c.status === 'verified' && !staleClaimIds.has(c.id))
       ? '可以开写 —— 已有经人签确认并有证据的主张'
       : '谨慎开写 —— 证据链已有骨架，但主张尚未经人签确认';
   }
@@ -546,6 +579,7 @@ export function buildStatus(ledger) {
     byLevel,
     tension,
     readiness,
+    integrity,
     problems: validation.ok ? [] : validation.problems,
   };
 }

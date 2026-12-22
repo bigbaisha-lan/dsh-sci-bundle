@@ -37,6 +37,14 @@ kb/
 `rd_status` reports counts, not scores: unsourced claims, unresolved gaps,
 unsigned claims, orphan passages, a role/depth distribution, the current
 tension in the argument, and whether drafting is safe.
+Since 3.1.0, every new passage records `contentSha256` (SHA-256) and
+`captureMethod` (`model-supplied` by default; `captured`/`machine-transcript`
+are explicit), and a human-signed claim records `signedEvidenceDigest` (the
+evidence set at signature time). `rd_status.integrity` reports intact/legacy/
+modified passages and stale signed claims; tampering is detected on read and a
+stale signature no longer counts as ready-to-write. This proves record
+integrity only — not that the source text is true or that a model-supplied
+quote is faithful to the source.
 
 ## Search and review
 
@@ -50,7 +58,8 @@ recomputed. `rd_review` validates `recordId` against those IDs, screens only
 known records, and `op=figure` recomputes PRISMA from the log/decisions instead
 of trusting an old `prisma.json`; `partial` lines are never counted.
 
-`rd_search(op=import)` reads the last successful search cache and returns real
+`rd_search(op=import)` reads the last successful search cache (or a retained
+snapshot by `queryId`, newest 10 kept) and returns real
 `sourceInput` metadata (or an explicit `not-in-cached-search` failure), never
 inventing metadata. `op=fulltext` fetches real HTML/XML/PDF text for URLs;
 for DOIs it tries Europe PMC then OpenAlex OA/arXiv fallbacks and reports every
@@ -121,13 +130,15 @@ for generic `scope=user-session` URLs outside the known platforms.
   an optional one-shot Python worker calls faster-whisper offline
   (`local_files_only=True`, VAD, `word_timestamps=True`,
   `condition_on_previous_text=False`) using `asrPythonPath`/`asrModelPath` or
-  `RD_ASR_PYTHON`/`RD_ASR_MODEL`. Missing paths/model report `unsupported` and
+  `RD_ASR_PYTHON`/`RD_ASR_MODEL` (session-workdir `_keys.local.env` is also
+  checked). Missing paths/model report `unsupported` and
   never silently fall back to host. Output marks `timestampPrecision='word'`
   only when every segment has real engine words and untruncated; otherwise it
   reports segment precision/truncation. Low confidence and repetitive
   hallucinations carry flags. Optional `asrPrompt` supplies a short domain
   hint (names/terms) as `initial_prompt` and is combined with the zh prompt;
-  it helps some proper nouns but does not guarantee correction. The legacy
+  optional `asrHotwords` passes faster-whisper `hotwords` biasing. Neither
+  guarantees correction. The legacy
   `asr=host` path remains available
   (45 s chunks, chunk-boundary timestamps).
 - `rd_writing(op=dissect)` reads 5–10 PDFs (TOC first, font-size fallback) and
@@ -155,16 +166,27 @@ for generic `scope=user-session` URLs outside the known platforms.
 ## Limitations to keep in mind
 
 - No OCR or local vision model; image content reports `unsupported`.
-- Local ASR is verified on real Chinese/English fixtures and a loopback
-  media→worker path, but not yet stress-tested on long public videos and word
-  timestamps have not been externally validated. Chinese homophones, names and
-  numbers still need human review; base is notably worse than small. Domain
-  hotwords/persistent worker/model cache are not implemented.
+- Local ASR is verified on real Chinese/English fixtures, a loopback
+  media→worker path, a 4-minute repeated-speech stability run, and a real
+  Bilibili ~60 s clip. On the fixed AISHELL-1 20-sample subset: base 19.75%,
+  small 7.67%, large-v3-turbo 2.55% mean CER. Arbitrary multi-ten-minute
+  public videos are not stress-guaranteed; word timelines have not been
+  externally validated. Chinese homophones, names and numbers still need
+  human review. Optional `asrHotwords` biasing is implemented; a persistent
+  worker/model cache is not.
 - Platform pages change their DOM; extraction is generic and may need selector
   updates. The current network may region-block TikTok/X or trigger captchas
   (Douyin/Vimeo/WeChat Sogou observed); the tool stops and asks the user. Live
-  verification depends on manual login in the dedicated window.
+  verification depends on manual login in the dedicated window. As of the
+  2026-12-22 checks: X/Douyin/Facebook passed logged-in search+detail;
+  TikTok passed public discovery search/detail and yt-dlp video download after
+  upgrading yt-dlp to 2026.12.12; WeChat passed article read + host-search
+  lead fallback; YouTube metadata/subtitles still pass but media bytes on the
+  switched node returned HTTP 403; Xiaohongshu/Zhihu/Weibo/Kuaishou/Sogou
+  search were not logged-in verified.
 - Only one writer at a time. A `kbDir` inside the plugin package is refused.
 - `ToolResultNode` presentation meta is used by the status view when
-  available, with a text-parse fallback; visual rendering was not verified
-  inside a live page in this build.
+  available, with a text-parse fallback; the fallback preserves counts,
+  tension/readiness and now also surfaces integrity problems. Live visual
+  rendering in the DSH page (light/dark/390px) still needs a manual UI check;
+  the CLI/isolated install and host registration were verified.

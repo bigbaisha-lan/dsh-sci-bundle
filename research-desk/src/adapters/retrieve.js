@@ -17,6 +17,7 @@
 
 import { STATUS } from '../contracts/index.js';
 import { fetchText, parseJson } from './http.js';
+import { assertPublicHttpUrl } from './url-policy.js';
 
 export const PLATFORMS = Object.freeze(['github', 'youtube', 'bilibili', 'x', 'web', 'douyin', 'tiktok', 'auto']);
 
@@ -361,6 +362,11 @@ export async function retrieveWeb(url, options = {}) {
   let via = { method: 'host-web-fetch', provider: 'host', endpoint: 'ctx.web.fetch' };
   const notes = [];
   const web = options.web;
+  try {
+    await assertPublicHttpUrl(url);
+  } catch (error) {
+    return failedItem('web', url, { status: STATUS.BLOCKED, reason: 'url-policy-blocked', missing: [], notes: [`URL refused by outbound policy: ${String(error?.message ?? error)}`] });
+  }
   if (web !== undefined && typeof web.fetch === 'function') {
     try {
       const res = await web.fetch({ url }, options.signal);
@@ -382,7 +388,7 @@ export async function retrieveWeb(url, options = {}) {
     via = { method: 'native-http', provider: 'research-desk', endpoint: 'fetch' };
     if (res.status !== STATUS.OK) {
       status = res.status;
-      notes.push('Native fetch failed (Node fetch does not use the system proxy); configure host web_fetch or proxy.');
+      notes.push('Native transport failed; check the proxy setting or configure host web_fetch.');
     } else {
       text = res.text;
     }

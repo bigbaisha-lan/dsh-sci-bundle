@@ -16,6 +16,7 @@
  *
  * @module @research-desk/contracts
  */
+import { createHash } from 'node:crypto';
 
 /** Current contract version. Bump + migrate only for destructive changes. */
 export const SCHEMA_VERSION = 1;
@@ -123,7 +124,20 @@ function randomSuffix() {
 export function isIdOf(kind, value) {
   const prefix = ID_PREFIX[kind];
   if (prefix === undefined || typeof value !== 'string') return false;
-  return value.startsWith(`${prefix}_`) && value.length > prefix.length + 1;
+  if (!value.startsWith(`${prefix}_`)) return false;
+  const suffix = value.slice(prefix.length + 1);
+  // IDs are used as file stems under kb/<dir>; forbid dots, separators,
+  // whitespace and other path/path-pattern characters while keeping old
+  // timestamp+random IDs valid.
+  return suffix.length >= 1 && suffix.length <= 80 && /^[A-Za-z0-9_-]+$/u.test(suffix);
+}
+
+function recordId(kind, supplied) {
+  if (supplied === undefined || supplied === null) return newId(kind);
+  if (!isIdOf(kind, supplied)) {
+    throw new ContractError(`invalid ${kind} id: ${String(supplied).slice(0, 80)}`, ERROR_CODES.CONTRACT_VIOLATION);
+  }
+  return supplied;
 }
 
 /* ==========================================================================
@@ -176,7 +190,7 @@ export function makeSource(input) {
 
   const record = {
     schemaVersion: SCHEMA_VERSION,
-    id: input.id ?? newId('source'),
+    id: recordId('source', input.id),
     kind,
     title,
     identifiers: cleanIdentifiers(kind, input.identifiers),
@@ -270,11 +284,14 @@ export function makePassage(input) {
   const locator = cleanLocator(input.locator);
   const record = {
     schemaVersion: SCHEMA_VERSION,
-    id: input.id ?? newId('passage'),
+    id: recordId('passage', input.id),
     sourceId,
     locator,
     content,
     contentHash: hashContent(content),
+    contentSha256: sha256Content(content),
+    captureMethod: ['captured', 'machine-transcript', 'model-supplied'].includes(input?.captureMethod)
+      ? input.captureMethod : 'model-supplied',
     frameRefs: Array.isArray(input.frameRefs)
       ? input.frameRefs.filter((f) => typeof f === 'string' && f !== '')
       : [],
@@ -351,7 +368,7 @@ export function makeClaim(input) {
 
   const record = {
     schemaVersion: SCHEMA_VERSION,
-    id: input.id ?? newId('claim'),
+    id: recordId('claim', input.id),
     text,
     evidence,
     status,
@@ -427,7 +444,7 @@ export function makeGap(input) {
   const authority = AUTHORITIES.includes(input.authority) ? input.authority : createdBy;
   const record = {
     schemaVersion: SCHEMA_VERSION,
-    id: input.id ?? newId('gap'),
+    id: recordId('gap', input.id),
     type,
     consensus,
     insufficiency,
@@ -493,6 +510,23 @@ export function validateLedger(ledger) {
         message: `passage points at a source that does not exist: ${passage.sourceId}`,
       });
     }
+    if (typeof passage.content === 'string') {
+      const actualSha = sha256Content(passage.content);
+      const actualFnv = hashContent(passage.content);
+      if (passage.contentSha256 !== undefined && passage.contentSha256 !== actualSha) {
+        problems.push({
+          code: 'evidence-integrity-failed',
+          id: passage.id,
+          message: 'passage content does not match its recorded SHA-256 digest',
+        });
+      } else if (passage.contentSha256 === undefined && passage.contentHash !== undefined && passage.contentHash !== actualFnv) {
+        problems.push({
+          code: 'evidence-integrity-failed',
+          id: passage.id,
+          message: 'legacy passage content does not match its recorded contentHash',
+        });
+      }
+    }
   }
 
   for (const claim of ledger.claims ?? []) {
@@ -518,6 +552,16 @@ export function validateLedger(ledger) {
         id: claim.id,
         message: 'a verified claim carries no evidence passage',
       });
+    }
+    if (claim.authority === 'human' && typeof claim.signedEvidenceDigest === 'string' && claim.signedEvidenceDigest !== '') {
+      const currentDigest = evidenceDigest(claim.evidence, passages);
+      if (currentDigest !== claim.signedEvidenceDigest) {
+        problems.push({
+          code: 'signed-evidence-changed',
+          id: claim.id,
+          message: 'signed claim evidence has changed since the human signature',
+        });
+      }
     }
   }
 
@@ -603,6 +647,20 @@ export function hashContent(text) {
     h = Math.imul(h, 0x01000193) >>> 0;
   }
   return `fnv1a:${h.toString(16).padStart(8, '0')}:${text.length}`;
+}
+
+/** Cryptographic content digest (SHA-256 over UTF-8) for passage/signature checks. */
+export function sha256Content(text) {
+  return `sha256:${createHash('sha256').update(String(text ?? ''), 'utf8').digest('hex')}`;
+}
+
+/** Digest of the evidence set a human signed (current passage text + edge relation). */
+export function evidenceDigest(evidence, passageById) {
+  const parts = (Array.isArray(evidence) ? evidence : []).map((edge) => {
+    const p = passageById.get(edge.passageId);
+    return [edge.passageId, edge.relation ?? 'supports', p ? sha256Content(p.content ?? '') : 'missing'];
+  }).sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  return `sha256:${createHash('sha256').update(JSON.stringify(parts), 'utf8').digest('hex')}`;
 }
 
 /** Migration entry point. v1 is the only supported version. */

@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { STATUS } from '../contracts/index.js';
 import { resolveProxyUrl } from './transport.js';
+import { ytDlpSourceArgs } from './ytdlp-args.js';
 
 export const TRANSCRIPT_SEGMENT_LIMIT = 200;
 export const TRANSCRIPT_WORD_LIMIT = 2000;
@@ -402,13 +403,14 @@ export async function ytdlpResolveStream(url, { ytdlpPath, timeoutMs = 40000 } =
   const proxy = loopback ? '' : await resolveProxyUrl().catch(() => '');
   const env = { ...process.env, ...(proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy } : {}) };
   const proxyArgs = loopback ? ['--proxy', ''] : [];
+  const sourceArgs = ytDlpSourceArgs(url);
   // Pick a low-resolution video-bearing format first; on this YouTube
   // deployment only explicit video-only formats resolve without a JS runtime,
   // so fall back through a short list and accept the first direct URL.
   const selectors = ['160', '133', '18', 'worst[height<=240][vcodec!=none]', 'worst[height<=360][vcodec!=none]', 'worst[height<=480][vcodec!=none]', 'worstvideo', 'best[height<=240]', 'best[height<=360]', 'best[height<=480]', 'best'];
   let lastDetail = '';
   for (const selector of selectors) {
-    const r = await run(ytdlpPath, [...proxyArgs, '--no-playlist', '--no-warnings', '-f', selector, '-g', url], { timeoutMs, env });
+    const r = await run(ytdlpPath, ['--ignore-config', ...proxyArgs, ...sourceArgs, '--no-playlist', '--no-warnings', '-f', selector, '-g', '--', url], { timeoutMs, env });
     if (r.code === 0) {
       const streamUrl = r.stdout.split(/\r?\n/u).map((x) => x.trim()).find((x) => /^https?:\/\//iu.test(x)) ?? '';
       if (streamUrl !== '') return { status: STATUS.OK, url: streamUrl };
@@ -417,30 +419,20 @@ export async function ytdlpResolveStream(url, { ytdlpPath, timeoutMs = 40000 } =
   }
   const blocked = /sign in|login|cookies|bot|challenge/i.test(lastDetail);
   return { status: blocked ? STATUS.BLOCKED : STATUS.ERROR, reason: blocked ? 'bot-or-login' : 'stream-resolve-failed', detail: lastDetail };
-  if (r.code !== 0) {
-    const blocked = /sign in|login|cookies|bot|challenge/i.test(r.stderr);
-    return { status: blocked ? STATUS.BLOCKED : STATUS.ERROR, reason: blocked ? 'bot-or-login' : 'stream-resolve-failed', detail: r.stderr.slice(0, 300) };
-  }
-  const streamUrl = r.stdout.split(/\r?\n/u).map((x) => x.trim()).find((x) => /^https?:\/\//iu.test(x)) ?? '';
-  if (streamUrl === '') return { status: STATUS.ERROR, reason: 'no-stream-url' };
-  return { status: STATUS.OK, url: streamUrl };
 }
 
 /** Optional yt-dlp metadata+auto subtitles probe. Returns envelope-like result. */
-export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000, cookiesFile } = {}) {
+export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000 } = {}) {
   if (!ytdlpPath) return { status: STATUS.UNSUPPORTED, missing: ['yt-dlp'], note: 'yt-dlp not found' };
   const loopback = isLoopbackUrl(url);
   const proxy = loopback ? '' : await resolveProxyUrl().catch(() => '');
   const env = { ...process.env, ...(proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy } : {}) };
   const proxyArgs = loopback ? ['--proxy', ''] : [];
-  const args = ['--dump-single-json', '--skip-download', '--no-warnings', '--write-auto-subs', '--write-subs', '--sub-format', 'vtt', '--sub-langs', 'zh.*,en.*', '-o', '%(id)s.%(ext)s', url];
-  // Path: use a temp dir; remove after reading.
+  const sourceArgs = ytDlpSourceArgs(url);
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-yt-'));
-  const argsWithOut = args.map((a) => (a === '%(id)s.%(ext)s' ? path.join(tmpDir, '%(id)s.%(ext)s') : a));
-  if (cookiesFile) argsWithOut.push('--cookies', cookiesFile);
   try {
     // First pass: metadata JSON only (fast).
-    const metaRes = await run(ytdlpPath, [...proxyArgs, '--dump-single-json', '--skip-download', '--no-warnings', url], { timeoutMs, env });
+    const metaRes = await run(ytdlpPath, ['--ignore-config', ...proxyArgs, ...sourceArgs, '--dump-single-json', '--skip-download', '--no-warnings', '--', url], { timeoutMs, env });
     if (metaRes.code !== 0) {
       const blocked = /sign in|login|cookies|bot/i.test(metaRes.stderr + metaRes.stdout);
       return { status: blocked ? STATUS.BLOCKED : STATUS.ERROR, reason: blocked ? 'bot-or-login' : 'ytdlp-meta-failed', detail: (metaRes.stderr || metaRes.stdout).slice(0, 300) };
@@ -452,7 +444,7 @@ export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000, cookiesFil
     let segments = [];
     let usedLang = null;
     if (Object.keys(subs).length > 0) {
-      const subRes = await run(ytdlpPath, [...proxyArgs, '--skip-download', '--no-warnings', '--write-subs', '--write-auto-subs', '--sub-format', 'vtt', '--sub-langs', Object.keys(subs).slice(0, 3).join(','), '-o', path.join(tmpDir, '%(id)s.%(ext)s'), url], { timeoutMs, env });
+      const subRes = await run(ytdlpPath, ['--ignore-config', ...proxyArgs, ...sourceArgs, '--skip-download', '--no-warnings', '--write-subs', '--write-auto-subs', '--sub-format', 'vtt', '--sub-langs', Object.keys(subs).slice(0, 3).join(','), '-o', path.join(tmpDir, '%(id)s.%(ext)s'), '--', url], { timeoutMs, env });
       if (subRes.code === 0) {
         const files = fs.readdirSync(tmpDir).filter((f) => f.endsWith('.vtt'));
         for (const f of files) {

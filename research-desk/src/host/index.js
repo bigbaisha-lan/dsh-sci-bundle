@@ -33,6 +33,7 @@ import { registerSearchTools } from './search-tools.js';
 import { registerRetrieveTools } from './retrieve-tools.js';
 import { registerMediaWritingTools } from './media-writing-tools.js';
 import { setProxySetting } from '../adapters/transport.js';
+import { resolveAsrRuntimeCfg } from '../core/asr-env.js';
 
 /** Hard dependencies only. Optional services are read with ctx.get(). */
 export const inject = ['tools'];
@@ -72,6 +73,7 @@ export function apply(ctx, config = {}) {
     asrModelPath: (typeof config?.asrModelPath === 'string' && config.asrModelPath.trim() !== '' ? config.asrModelPath.trim() : localRuntimeSetting('RD_ASR_MODEL')),
     asrLanguage: typeof config?.asrLanguage === 'string' && config.asrLanguage.trim() !== '' ? config.asrLanguage.trim() : 'auto',
     asrPrompt: typeof config?.asrPrompt === 'string' ? config.asrPrompt.trim().slice(0, 800) : '',
+    asrHotwords: typeof config?.asrHotwords === 'string' ? config.asrHotwords.trim().slice(0, 800) : '',
     asrTimeoutMs: Number.isFinite(Number(config?.asrTimeoutMs)) && Number(config.asrTimeoutMs) > 0 ? Number(config.asrTimeoutMs) : 30 * 60 * 1000,
     cdpPort: Number.isInteger(config?.cdpPort) && config.cdpPort > 0 ? config.cdpPort : 9222,
     cdpAllowHosts: Array.isArray(config?.cdpAllowHosts) ? config.cdpAllowHosts.filter((h) => typeof h === 'string' && h !== '') : [],
@@ -84,14 +86,14 @@ export function apply(ctx, config = {}) {
     browserHeadless: config?.browserHeadless === true,
     reuseWorkBrowserSessionForMedia: config?.reuseWorkBrowserSessionForMedia !== false,
     mediaTimeoutMs: Number.isFinite(Number(config?.mediaTimeoutMs)) ? Number(config.mediaTimeoutMs) : 300000,
+    artifactRetentionDays: Number.isFinite(Number(config?.artifactRetentionDays)) ? Number(config.artifactRetentionDays) : 7,
   };
   // HTTP transport follows env by default; the bundle patch sets proxy:'auto' to
   // also probe common local proxy ports (or an explicit URL can be configured).
   try { setProxySetting(cfg.proxy); } catch { /* ignore */ }
 
-  /** Resolve the kb directory for one agent (session cwd/kb unless configured). */
-  const kbDirFor = (agent) => {
-    if (cfg.kbDir !== '') return path.resolve(cfg.kbDir);
+  /** Resolve the session working directory for one agent. */
+  const workdirFor = (agent) => {
     const wd = ctx.get?.('workingDirectory');
     let cwd = '';
     try {
@@ -101,8 +103,10 @@ export function apply(ctx, config = {}) {
       if (cwd === '' && typeof wd?.defaultDirectory === 'string') cwd = wd.defaultDirectory;
     } catch { /* fall through to process cwd */ }
     if (cwd === '') cwd = process.cwd();
-    return path.join(cwd, 'kb');
+    return cwd;
   };
+  /** Resolve the kb directory for one agent (session cwd/kb unless configured). */
+  const kbDirFor = (agent) => (cfg.kbDir !== '' ? path.resolve(cfg.kbDir) : path.join(workdirFor(agent), 'kb'));
 
   /** Guard: never silently write a ledger inside the plugin package. */
   const assertWritableDir = (dir) => {
@@ -125,7 +129,7 @@ export function apply(ctx, config = {}) {
   };
 
   // ------------------------------------------------------------------ tools
-  registerCoreTools(ctx, { withLedger, cfg, kbDirFor });
+  registerCoreTools(ctx, { withLedger, cfg, kbDirFor, workdirFor, assertWritableDir });
   registerSearchTools(ctx, { withLedger, cfg });
   registerRetrieveTools(ctx, { withLedger, cfg });
   registerMediaWritingTools(ctx, { withLedger, cfg });
@@ -141,14 +145,14 @@ export function apply(ctx, config = {}) {
  * Core tools (v0)
  * ========================================================================== */
 
-function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
+function registerCoreTools(ctx, { withLedger, cfg, kbDirFor, workdirFor, assertWritableDir }) {
   registerTool(ctx, {
     name: 'rd_source_add',
     description:
-      'Record source; returns id. video requires identifiers.platform.',
+      'Record source; returns id. video needs identifiers.platform.',
     parameters: jsonSchema({
       kind: { type: 'string', enum: [...SOURCE_KINDS] },
-      title: { type: 'string', description: 'Title.' },
+      title: { type: 'string' },
       identifiers: {
         type: 'object',
         properties: {
@@ -179,7 +183,6 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
       },
       provenance: {
         type: 'object',
-        description: 'How it entered.',
         properties: {
           how: { type: 'string', enum: [...PROVENANCE_HOW] },
           queryId: { type: 'string' },
@@ -215,31 +218,32 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
   registerTool(ctx, {
     name: 'rd_passage_add',
     description:
-      'Quote with locator; dedupe source+locator+text.',
+      'Quote with locator; dedupes by source+locator+text.',
     parameters: jsonSchema({
-      sourceId: { type: 'string', description: 'Source id.' },
+      sourceId: { type: 'string', description: 'Source id' },
       locator: {
         type: 'object',
         properties: {
           kind: { type: 'string', enum: ['page', 'timestamp', 'charRange'] },
-          page: { type: 'number', description: '1-based.' },
+          page: { type: 'number', description: '1-based' },
           endPage: { type: 'number' },
-          tStart: { type: 'number', description: 'Seconds.' },
+          tStart: { type: 'number', description: 'Seconds' },
           tEnd: { type: 'number' },
           start: { type: 'number' },
           end: { type: 'number' },
         },
         required: ['kind'],
       },
-      content: { type: 'string', description: 'Quote.' },
+      content: { type: 'string', description: 'Quote' },
+      captureMethod: { type: 'string', enum: ['captured', 'machine-transcript', 'model-supplied'] },
       frameRefs: {
         type: 'array',
         items: { type: 'string' },
-        description: 'Frames file@sec.',
+        description: 'Frames file@sec',
       },
       bbox: {
         type: 'object',
-        description: 'PDF page region (points).',
+        description: 'PDF region (pt)',
         properties: {
           x0: { type: 'number' }, y0: { type: 'number' }, x1: { type: 'number' }, y1: { type: 'number' },
         },
@@ -269,9 +273,9 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
   registerTool(ctx, {
     name: 'rd_claim_add',
     description:
-      'Record claim with evidence refs; proposed until human signs.',
+      'Record claim with evidence refs; human must sign.',
     parameters: jsonSchema({
-      text: { type: 'string', description: 'Falsifiable sentence.' },
+      text: { type: 'string', description: 'Falsifiable sentence' },
       evidence: {
         type: 'array',
         items: {
@@ -281,13 +285,12 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
             relation: {
               type: 'string',
               enum: ['supports', 'refutes', 'limits'],
-              description: 'supports|limits|refutes.',
             },
           },
           required: ['passageId'],
         },
       },
-      sectionHint: { type: 'string', description: 'Target section.' },
+      sectionHint: { type: 'string', description: 'Target section' },
     }, ['text']),
     output: {
       schema: jsonSchema({
@@ -312,12 +315,12 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
   registerTool(ctx, {
     name: 'rd_gap_add',
     description:
-      'Record a gap in three legs (consensus, insufficiency, value); pending until a human rules (/rule). Soft phrases get warnings.',
+      'Record a three-leg gap (consensus, insufficiency, value); pending human /rule; soft phrases warn.',
     parameters: jsonSchema({
       type: { type: 'string', enum: [...GAP_TYPES] },
-      consensus: { type: 'string', description: 'Agreed.' },
-      insufficiency: { type: 'string', description: 'Cannot answer, under which condition.' },
-      value: { type: 'string', description: 'Why it matters.' },
+      consensus: { type: 'string', description: 'Agreed' },
+      insufficiency: { type: 'string', description: 'Cannot answer; condition' },
+      value: { type: 'string', description: 'Why it matters' },
     }, ['type', 'consensus', 'insufficiency', 'value']),
     output: {
       schema: jsonSchema({
@@ -359,7 +362,8 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
         byRole: { type: 'object' },
         byLevel: { type: 'object' },
         tension: { type: 'string' },
-        readiness: { type: 'string' },
+      readiness: { type: 'string' },
+      integrity: { type: 'object' },
         problems: { type: 'array' },
       }),
       render: renderText((v) => {
@@ -370,6 +374,7 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
           `待办：无证据主张 ${a.unsourced} · 待裁缺口 ${a.unresolved} · 待签主张 ${a.unsigned} · 未用材料 ${a.orphans}`,
           `张力：${v.tension}`,
           `能否开写：${v.readiness}`,
+          ...(v.integrity ? [`证据完整性：段落完整 ${v.integrity.passages?.intact ?? 0} / 旧记录 ${v.integrity.passages?.legacy ?? 0} / 摘要不符 ${v.integrity.passages?.modified ?? 0}；人签证据摘要过期 ${v.integrity.signedClaims?.stale ?? 0}`] : []),
           `下一步：${v.nextAction.reason}`,
           ...(v.problems.length === 0 ? [] : ['', `完整性问题 ${v.problems.length} 处：`, ...v.problems.slice(0, 5).map((p) => `· ${p.message}`)]),
         ].join('\n');
@@ -385,17 +390,17 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
   registerTool(ctx, {
     name: 'rd_library_find',
     description:
-      'Ledger search (BM25 + Chinese bigrams); source=zotero is read-only.',
+      'Ledger search (BM25 + Chinese bigrams); zotero read-only.',
     parameters: jsonSchema({
-      query: { type: 'string', description: 'Keywords.' },
+      query: { type: 'string', description: 'Keywords' },
       kinds: {
         type: 'array',
         items: { type: 'string', enum: ['source', 'passage', 'claim', 'gap'] },
-        description: 'Kinds.'
+        description: 'Kinds'
       },
-      limit: { type: 'number', description: '1-50; default 8.' },
-      start: { type: 'number', description: 'Offset.' },
-      source: { type: 'string', enum: ['ledger', 'zotero'], description: 'ledger|zotero.' },
+      limit: { type: 'number', description: '1-50; default 8' },
+      start: { type: 'number', description: 'Offset' },
+      source: { type: 'string', enum: ['ledger', 'zotero'] },
     }, ['query']),
     output: {
       schema: jsonSchema({
@@ -504,10 +509,25 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor }) {
     },
     execute: async (_args, exec) => {
       const dir = kbDirFor(exec?.agent);
-      const caps = await probeCapabilities({ ctx, cfg });
+      const runtimeCfg = resolveAsrRuntimeCfg(cfg, workdirFor(exec?.agent));
+      const caps = await probeCapabilities({ ctx, cfg: runtimeCfg });
+      let ledgerStatus = 'not-initialized';
+      let ledgerNote = 'Ledger is not created yet; the first write will initialize kb/.';
+      try {
+        assertWritableDir(dir);
+        if (fs.existsSync(path.join(dir, 'ledger.json'))) {
+          const ledger = await openLedger(dir);
+          const st = buildStatus(await ledger.load());
+          ledgerStatus = st.problems.length === 0 ? STATUS.OK : STATUS.PARTIAL;
+          ledgerNote = st.problems.length === 0 ? 'Readable ledger.' : `${st.problems.length} integrity problem(s); see rd_status.`;
+        }
+      } catch (error) {
+        ledgerStatus = STATUS.ERROR;
+        ledgerNote = String(error?.message ?? error).slice(0, 200);
+      }
       return {
-        asr: cfg.asr,
-        ledger: { path: dir, status: STATUS.OK },
+        asr: runtimeCfg.asr,
+        ledger: { path: dir, status: ledgerStatus, note: ledgerNote },
         capabilities: caps,
       };
     },
@@ -533,7 +553,11 @@ function registerCommands(ctx, { withLedger }) {
       const parts = String(rawInput ?? '').trim().split(/\s+/u).filter((s) => s !== '');
       const claimId = parts[0];
       if (claimId === undefined) return { kind: 'error', text: '用法：/sign <claimId> [verified|disputed|unsupported] [note]' };
-      const decision = parts[1] && ['verified', 'disputed', 'unsupported'].includes(parts[1]) ? parts[1] : 'verified';
+      const allowed = ['verified', 'disputed', 'unsupported'];
+      if (parts.length >= 2 && !allowed.includes(parts[1])) {
+        return { kind: 'error', text: `签字决定只能是 verified、disputed 或 unsupported；收到“${parts[1]}”。本次未写入任何签字。` };
+      }
+      const decision = parts.length >= 2 ? parts[1] : 'verified';
       const note = parts.slice(2).join(' ');
       try {
         const { result } = await withLedger(agent, async (ledger) => ledger.signClaim(claimId, 'human', { decision, note }));

@@ -7,6 +7,25 @@ gap is argued in three legs; and **only a human can sign a claim or rule on a
 gap**. The ledger is plain JSON under `kb/` in your session directory —
 readable, diffable, portable.
 
+## Quick start (new user)
+
+1. In DSH Desktop open **Plugins → Add plugin** and choose this `research-desk`
+   directory (or a release tarball). No npm install, build step, API key or
+   model is required to load the bundle. The bundle targets DSH
+   `0.3.0-rc.4` and registers 13 tools, 4 skills and 2 human commands.
+2. In a session, call `rd_capability` to see what is ready. Optional pieces
+   (Edge, yt-dlp, ffmpeg, Zotero, local Python/ASR model) are reported as
+   missing with hints; the ledger and writing tools work without them.
+3. Try this prompt:
+   > 用论证台为“<主题>”建立一条证据链：先读这篇材料，记录一条可证伪主张，提交给我签。
+4. A human signs with `/sign <claimId> verified` (or `disputed` / `unsupported`)
+   and rules gaps with `/rule <gapId> accept|reject`. Only a human command can
+   write a signature; the model can never sign for you.
+
+Plugin Manager detail fallback shows this README. Technical reference lives in
+[`docs/DETAIL.md`](docs/DETAIL.md), ASR setup in [`docs/ASR-SETUP.md`](docs/ASR-SETUP.md),
+and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
+
 ## What it does
 
 - **Evidence ledger** — `rd_source_add`, `rd_passage_add`, `rd_claim_add`,
@@ -26,10 +45,14 @@ readable, diffable, portable.
   profile) for logged-in pages. `mode=session` opens the platform login page;
   `mode=media` downloads audio/video/subtitles with optional local `yt-dlp`
   reusing the dedicated profile's session. It never writes the ledger.
+  TikTok public video media was live-verified after upgrading local yt-dlp to
+  `2026.12.12` (10 s MP4, 1,542,130 bytes).
 - **Video argument cards** — `rd_video` (subtitles, coverage, frame gate,
   `proves`, saved frame paths, chapters). A real local **faster-whisper**
   backend (`asr=faster-whisper`, alias `local`) provides word timestamps and
-  confidence flags when subtitles are absent; the legacy host fallback
+  confidence flags when subtitles are absent. A local large-v3-turbo model
+  reached 2.55% mean CER on the fixed AISHELL-1 20-speaker subset (small:
+  7.67%); optional `asrHotwords` enables faster-whisper hotword biasing. The legacy host fallback
   (`asr=host`) remains. Models are never downloaded automatically.
 - **Writing checks** — `rd_writing` (real section-body rhythm statistics from
   dissect, real grouped drafting tasks from prepare, sentence-level argument
@@ -40,10 +63,15 @@ readable, diffable, portable.
 
 ## Install
 
-The package is a DSH bundle (`argument-ledger-bundle`, version 3.0.0).
+The package is a DSH bundle (`argument-ledger-bundle`, version 3.1.0).
 Install the directory with DSH's Plugin Manager (Plugins → Add plugin) or
-`plugin_manager install_bundle` pointing at this directory. `engines.dsh` is
-`^0.3.0-rc.2` (top-level). The bundle adds one row (`research-desk`) with
+`plugin_manager install_bundle` pointing at this directory. For a fresh
+profile from a terminal, the tested path is
+`dsh plugin --profile <profile> add <absolute-path-to-tarball-or-directory>`
+(for DSH Desktop use Plugins → Add plugin so the `desktop` profile is targeted).
+The public npm registry does not yet contain this package, so do not use an
+`npm install`/`npx` command. `engines.dsh` is `^0.3.0-rc.4` (top-level; tested
+on DSH 0.3.0-rc.4 / Node 24.22.3). The bundle adds one row (`research-desk`) with
 configuration:
 
 | field | default | meaning |
@@ -55,6 +83,7 @@ configuration:
 | `asrModelPath` | `''` | Local CTranslate2/faster-whisper model directory. Empty → `RD_ASR_MODEL`. Missing model is reported, never downloaded. |
 | `asrLanguage` | `auto` | `auto` or ISO code such as `zh`/`en`. Explicit `zh` adds a Simplified-Chinese prompt. |
 | `asrPrompt` | `''` | Optional ≤800-char domain/name hint passed as `initial_prompt` (combines with the Simplified-Chinese prompt for `zh`). |
+| `asrHotwords` | `''` | Optional ≤800-char names/terms passed to faster-whisper `hotwords` biasing (hint, not a guarantee). |
 | `asrTimeoutMs` | `1800000` | Wall-clock timeout per transcription. |
 | `proxy` | `auto` (bundle patch) | HTTP proxy for API/search requests: `''` follows env only, `auto` also probes common local ports, or explicit `http(s)://...`. Browser/yt-dlp use the same resolved proxy. |
 | `browserAccess` | `true` | Enable the dedicated work-browser platform layer. Disable for public-API-only use. |
@@ -64,13 +93,14 @@ configuration:
 | `browserHeadless` | `false` | Headed by default so the user can log in and see the page. |
 | `reuseWorkBrowserSessionForMedia` | `true` | Local yt-dlp may reuse the dedicated work browser session (read over local CDP, used only in a short-lived temp file, then deleted). |
 | `mediaTimeoutMs` | `300000` | Timeout for one yt-dlp media/transcript download. |
+| `artifactRetentionDays` | `7` | Prune media downloads and video frames older than N days on search/retrieve/video; `0` disables. Logs/reviews/kb are never pruned. |
 | `cdpPort` | `9222` | local DevTools endpoint for opt-in user-session retrieval. |
 | `cdpAllowHosts` | `[]` | exact hosts allowed for user-session reading; empty = disabled. |
 | `zoteroDataDir` | `''` | Zotero data directory for the read-only SQLite copy fallback; empty = `$ZOTERO_DATA_DIR` or `~/Zotero`. Only used when the local API is unreachable. |
 
 ## Configuration and credentials
 
-- Keys are resolved from host credentials, then environment variables
+- Keys are resolved from host credentials (`credentialRef(name)`/string ref API), then environment variables
   (`OPENALEX_API_KEY`, `CROSSREF_API_KEY`, ...), then a local
   `_keys.local.env` (names read only). Key values never enter logs or tool
   output.
@@ -84,9 +114,9 @@ configuration:
 
 - **Does not bypass** paywalls, login walls, captchas or regional blocks; does not read passwords or form values; does not forge fingerprints or solve human verification. When a gate appears it returns `login_required`/`blocked` and asks the user to handle it in the visible window.
 - **Dedicated work browser.** The user logs in by hand once in a separate Edge profile. The plugin auto-searches/navigates that window over local CDP and extracts visible page text/metadata. It never touches the daily browser profile and never returns cookies. `scope=public` avoids the session; `scope=auto`/`user-session` use the dedicated profile. `mode=session, platform=<id>` opens the login page for you.
-- **Platform coverage and honesty.** GitHub uses its REST API; YouTube/Bilibili/Vimeo have public metadata adapters plus browser; X/Douyin/TikTok/Facebook/WeChat/Xiaohongshu/Zhihu/Weibo/Kuaishou rely on the work browser. Live checks here: GitHub search/detail; YouTube search/audio/subtitle; Bilibili search/detail/audio; Vimeo public oEmbed; WeChat public article read + host-search fallback; after the user logged in by hand, X search (5 real posts) + post detail, Douyin search (6 videos) + video detail, and Facebook search (4 real posts) + post detail were verified. After switching to a non-Hong-Kong authorized node, TikTok public video detail worked; its standard `/search` page returned no items while logged out, so search automatically falls back to the platform's public `/discover/<query>` (or `/tag/<query>`) page and returned 5 real video leads with titles (engine `work-browser-discovery`). TikTok yt-dlp media download still failed on the current extractor/web response and is not claimed verified. Xiaohongshu/Zhihu/Weibo/Kuaishou were not logged in/verified. Failed or gated states are reported, not faked; when a platform page is gated, domain-restricted host search may return lead-only results labelled as such.
+- **Platform coverage and honesty.** GitHub uses its REST API; YouTube/Bilibili/Vimeo have public metadata adapters plus browser; X/Douyin/TikTok/Facebook/WeChat/Xiaohongshu/Zhihu/Weibo/Kuaishou rely on the work browser. Live checks (2026-12-22): GitHub search/detail; YouTube search/audio/subtitle; Bilibili search/detail/audio; Vimeo public oEmbed; WeChat public article read + host-search fallback; after manual login, X search (5 real posts) + post detail, Douyin search (6 videos) + video detail, Facebook search (4 real posts) + post detail. TikTok public detail and `/discover/<query>` search fallback returned real video leads (engine `work-browser-discovery`); after yt-dlp was upgraded to 2026.12.12, TikTok public video media downloaded successfully in a temp test (10 s MP4). On the switched proxy node YouTube oEmbed works, but yt-dlp media bytes returned HTTP 403/no formats even with alternate player clients (YouTube metadata/subtitle probe was rechecked; media remains network-dependent). Xiaohongshu/Zhihu/Weibo/Kuaishou were not logged in/verified. Failed or gated states are reported, not faked; domain-restricted host search leads are labelled `search-result-lead`.
 - **Zotero is read-only.** The local API is preferred. If it is unreachable and a local `zotero.sqlite` exists, the plugin copies the database (plus `-wal`/`-shm` when present) to a temporary directory under the system temp directory, reads the copy through Node's built-in `node:sqlite`, and deletes the copy in `finally`; it never writes to Zotero and never opens a Zotero window. Top-level items include their **annotations** (highlight/underline/note/text/image metadata, text, comment, page label, position) mapped through the attachment's parent item; both API and DB-copy paths expose the same `annotations` shape. Only `highlight` type mapping is live-verified; other numeric DB type codes are shown as `type-<n>` until confirmed.
-- **No OCR, no local VLM.** Subtitles/user transcripts remain first choice. When they are absent and local ASR is enabled with a present interpreter/model, faster-whisper runs offline with VAD, word timestamps and `condition_on_previous_text=False`; it reports `word` precision only when every segment has real engine words and nothing was truncated, otherwise it downgrades to segment precision and marks truncation. Low-confidence segments/words are flagged; small/base models still make Chinese homophone/proper-name/number errors, so human review is required. Optional `asrPrompt` supplies a short initial-prompt hint for names/terms, but automatic hotword biasing, stress testing on arbitrary multi-ten-minute videos, and external word-timing validation are not done; "保证精准" is not claimed. Legacy `asr=host` timestamps remain 45 s chunk boundaries, not word-level.
+- **No OCR, no local VLM.** Subtitles/user transcripts remain first choice. When they are absent and local ASR is enabled with a present interpreter/model, faster-whisper runs offline with VAD, word timestamps and `condition_on_previous_text=False`; it reports `word` precision only when every segment has real engine words and nothing was truncated, otherwise it downgrades to segment precision and marks truncation. Low-confidence segments/words are flagged; small/base models still make Chinese homophone/proper-name/number errors, so human review is required. `asrPrompt` supplies an initial-prompt hint and `asrHotwords` enables faster-whisper hotword biasing for names/terms; stress testing on arbitrary multi-ten-minute videos and external word-timing validation are not done; "保证精准" is not claimed. Legacy `asr=host` timestamps remain 45 s chunk boundaries, not word-level.
 - **Optional binaries** (`yt-dlp`, `ffmpeg`, Python + PyMuPDF, the isolated
   faster-whisper venv/model) are not
   bundled. `rd_capability` reports what is missing; tools degrade with a
@@ -99,7 +129,8 @@ configuration:
   `auto` local-port probe) with zero npm dependencies. Some origins reset
   Node's TLS handshake (observed on Vimeo/YouTube in this environment); for
   those transport errors only, the transport falls back to the operating
-  system's `curl` through the same proxy (no extra npm dependency). The
+  system's `curl` through the same proxy, or Python's standard-library
+  HTTP client if curl is unavailable (no extra npm dependency). The
   platform layer still uses the work browser for logged-in pages.
   Generic `rd_retrieve` prefers the host `web` service when present.
 - **Data retention:** `.desk/` is a deletable cache/audit directory; the
@@ -110,12 +141,18 @@ configuration:
   records remain as audit evidence. Successful `rd_retrieve(mode=media)`
   downloads delete yt-dlp's internal `.info.json` sidecar, and ASR/cookie
   temp files are removed in `finally`; only the requested media/transcript
-  files stay under `.desk/retrieval/media/` until you delete them.
+  files stay under `.desk/retrieval/media/`; media and frames older than
+  `artifactRetentionDays` (default 7) are pruned automatically, `0` disables.
 
 ## Privacy
 
-The plugin stores only what you tell it in the ledger, plus search/review
-logs under `.desk/` in your working directory. It does not send telemetry.
+The plugin stores what you enter in `kb/`, search/review logs and outputs under
+`.desk/`, and the optional dedicated Edge profile (including cookies from sites
+you log into by hand) at `$DSH_HOME/argument-ledger/work-browser` (or
+`browserProfileDir`). It never reads your daily browser profile, never sends
+cookies to the model, and has no telemetry. Delete the work-browser directory
+only after closing that browser if you want to remove its saved logins; the
+plugin will create a fresh one when needed.
 
 ## Tools at a glance
 
@@ -136,6 +173,9 @@ Human-only commands: `/sign <claimId> [verified|disputed|unsupported] [note]`
 and `/rule <gapId> accept|reject [note]`.
 
 ## Develop
+
+These commands run in the git source checkout only (`scripts/` and `test/` are
+intentionally not in the packed tarball; the installed runtime needs no build):
 
 ```sh
 node scripts/build-skills.mjs   # regenerate src/host/skills.gen.js

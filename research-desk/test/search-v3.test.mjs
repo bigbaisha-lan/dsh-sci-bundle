@@ -236,9 +236,10 @@ test('snowball validates direction, returns hitId, always logs IDs, and its cach
     }
     return new Response('not found', { status: 404 });
   });
-  const bad = await call('rd_snowball', { seed: 'W999', direction: 'sideways' });
-  assert.equal(bad.status, 'error');
-  assert.match(bad.failures[0].reason, /direction/);
+  await assert.rejects(
+    () => call('rd_snowball', { seed: 'W999', direction: 'sideways' }),
+    (error) => error?.code === 'invalid-arguments' && /direction/.test(error.message),
+  );
 
   const fwd = await call('rd_snowball', { seed: 'W999', direction: 'forward' });
   assert.equal(fwd.status, 'ok');
@@ -401,4 +402,7 @@ test('per-query search cache stays bounded while last.json remains importable', 
   const imp = await call('rd_search', { op: 'import', identifiers: [last.records[0].hitId] });
   assert.equal(imp.filtered.queryId, last.queryId);
   assert.equal(imp.records.length, 1);
+  const impById = await call('rd_search', { op: 'import', queryId: last.queryId, identifiers: [last.records[0].hitId] });
+  assert.equal(impById.filtered.queryId, last.queryId);
+  assert.equal(impById.records.length, 1);
 });

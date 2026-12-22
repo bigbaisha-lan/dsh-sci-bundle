@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Argument Ledger",
-    "description": "An evidence ledger for argument-driven writing. Every claim is pinned to a passage or timestamp, every gap is argued in three legs, and only a human can sign off. Includes ledger record and status tools, literature search and review logging, general-purpose retrieval, video argument cards, and writing checks. The ledger is plain JSON under kb/ in the session directory; only a human can confirm claims or rule on gaps.",
-    "detail": "docs/DETAIL.md"
+    "description": "Evidence ledger for argument-driven writing. The 13 rd_* tools cover literature search and PRISMA review, a plain-JSON ledger under kb/, read-only Zotero search, unified retrieval from 13 platforms plus web, video argument cards, and writing checks. Only a human can confirm claims or rule on gaps (/sign, /rule). Platforms use public APIs or a dedicated Edge profile; log in there by hand for X, Douyin or Facebook, and never share your daily browser profile. Downloads need local yt-dlp (ffmpeg for frames); no bundled models or binaries. ASR is set to faster-whisper by default but stays unavailable until you configure a local Python worker and model (docs/ASR-SETUP.md); nothing is uploaded or downloaded automatically. Data stays in kb/ and .desk/ in the session directory; search logs and review records are retained as audit evidence, while regenerable media/frames older than 7 days are pruned automatically. Disable this bundle to stop its tools and skills; existing files are not deleted."
   }
 }

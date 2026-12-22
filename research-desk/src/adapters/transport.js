@@ -365,6 +365,117 @@ function curlRequestOnce(target, { method = 'GET', headers = {}, body, timeoutMs
   });
 }
 
+const PY_FALLBACK_SCRIPT = String.raw`
+import json, ssl, sys, urllib.request, urllib.error
+opts = json.load(open(sys.argv[1], encoding="utf-8"))
+out_path = sys.argv[2]
+url = opts["url"]
+method = opts.get("method", "GET")
+headers = {k: v for k, v in (opts.get("headers") or {}).items() if k.lower() != "accept-encoding"}
+headers["Accept-Encoding"] = "identity"
+body = None
+if opts.get("bodyFile"):
+    body = open(opts["bodyFile"], "rb").read()
+proxy = opts.get("proxyUrl") or ""
+handler = urllib.request.ProxyHandler({"http": proxy, "https": proxy} if proxy else {})
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+opener = urllib.request.build_opener(handler, NoRedirect)
+req = urllib.request.Request(url, data=body, headers=headers, method=method)
+max_bytes = int(opts.get("maxBytes") or 8 * 1024 * 1024)
+try:
+    try:
+        resp = opener.open(req, timeout=float(opts.get("timeoutMs", 15000)) / 1000.0)
+    except urllib.error.HTTPError as err:
+        resp = err
+    data = resp.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        print("response-too-large", file=sys.stderr)
+        sys.exit(3)
+    open(out_path, "wb").write(data)
+    meta = {"statusCode": resp.getcode(), "headers": dict(resp.headers.items()), "finalUrl": resp.geturl()}
+    open(out_path + ".json", "w", encoding="utf-8").write(json.dumps(meta))
+except Exception as exc:
+    print(str(exc).replace("\n", " ")[:300], file=sys.stderr)
+    sys.exit(2)
+`;
+
+function pythonRequestOnce(target, { method = 'GET', headers = {}, body, timeoutMs, signal, proxyUrl, maxBytes = 8 * 1024 * 1024 }) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-py-http-'));
+  const scriptFile = path.join(tmp, 'request.py');
+  const optsFile = path.join(tmp, 'options.json');
+  const bodyFile = path.join(tmp, 'request.bin');
+  const outFile = path.join(tmp, 'response.bin');
+  const cleanup = () => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ } };
+  const u = new URL(target);
+  if (u.username || u.password) { cleanup(); return Promise.reject(new Error('credentials-in-url-rejected')); }
+  const bodyBuf = body === undefined ? null : (Buffer.isBuffer(body) ? body : Buffer.from(String(body)));
+  if (bodyBuf !== null) fs.writeFileSync(bodyFile, bodyBuf);
+  const opts = {
+    url: target, method, headers,
+    bodyFile: bodyBuf !== null ? bodyFile : null,
+    proxyUrl: proxyUrl || '', timeoutMs, maxBytes,
+  };
+  fs.writeFileSync(optsFile, JSON.stringify(opts), { mode: 0o600 });
+  fs.writeFileSync(scriptFile, PY_FALLBACK_SCRIPT, 'utf8');
+  const candidates = process.platform === 'win32' ? [{ bin: 'python', prefix: [] }, { bin: 'py', prefix: ['-3'] }, { bin: 'python3', prefix: [] }] : [{ bin: 'python3', prefix: [] }, { bin: 'python', prefix: [] }];
+  return new Promise((resolve, reject) => {
+    const tryNext = (index) => {
+      if (index >= candidates.length) { cleanup(); reject(new Error('python-unavailable')); return; }
+      const { bin, prefix } = candidates[index];
+      let child;
+      try {
+        child = spawn(bin, [...prefix, '-B', scriptFile, optsFile, outFile], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+      } catch (error) {
+        if (error?.code === 'ENOENT') { tryNext(index + 1); return; }
+        cleanup(); reject(error); return;
+      }
+      const err = [];
+      let settled = false;
+      let timer = null;
+      const onAbort = () => { try { child.kill(); } catch { /* ignore */ } finish(reject, new Error('aborted')); };
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        signal?.removeEventListener('abort', onAbort);
+        cleanup();
+        fn(value);
+      };
+      if (signal?.aborted) { finish(reject, new Error('aborted')); return; }
+      signal?.addEventListener('abort', onAbort, { once: true });
+      timer = setTimeout(() => { try { child.kill(); } catch { /* ignore */ } finish(reject, new Error('timeout')); }, timeoutMs + 1500);
+      child.stderr.on('data', (d) => { if (err.length < 16) err.push(d); });
+      child.once('error', (error) => {
+        if (error?.code === 'ENOENT') {
+          if (timer) clearTimeout(timer);
+          settled = true;
+          signal?.removeEventListener('abort', onAbort);
+          tryNext(index + 1);
+          return;
+        }
+        finish(reject, error);
+      });
+      child.once('close', (code) => {
+        if (settled) return;
+        if (code === 0 && fs.existsSync(outFile) && fs.existsSync(`${outFile}.json`)) {
+          try {
+            const meta = JSON.parse(fs.readFileSync(`${outFile}.json`, 'utf8'));
+            const rawBuffer = fs.readFileSync(outFile);
+            if (maxBytes && rawBuffer.length > maxBytes) return finish(reject, new Error('response-too-large'));
+            return finish(resolve, { statusCode: meta.statusCode, headers: meta.headers ?? {}, rawBuffer, finalUrl: meta.finalUrl ?? target });
+          } catch (error) { return finish(reject, error); }
+        }
+        const msg = Buffer.concat(err).toString('utf8').slice(-300);
+        if (code === 3 || /response-too-large/iu.test(msg)) return finish(reject, new Error('response-too-large'));
+        return finish(reject, new Error(`python-http-failed(${code}): ${msg.replace(/\s+/gu, ' ').slice(0, 200)}`));
+      });
+    };
+    tryNext(0);
+  });
+}
+
 /**
  * Perform an HTTP request (with proxy fallback) and return the raw envelope:
  * {statusCode, headers, text, buffer, finalUrl} or throw on network error.
@@ -375,6 +486,11 @@ export async function transportRequest(url, options = {}) {
     proxyUrl, maxBytes, maxRedirects = MAX_REDIRECTS,
   } = options;
   const selectedProxy = proxyUrl !== undefined ? normalizeProxyUrl(proxyUrl) : await resolveProxyUrl();
+  let effectiveProxy = selectedProxy;
+  try {
+    const h = new URL(String(url)).hostname.toLowerCase();
+    if (h === 'localhost' || h.endsWith('.localhost') || h === '127.0.0.1' || h === '::1' || h === '[::1]') effectiveProxy = '';
+  } catch { /* caller validates URL elsewhere */ }
   let currentUrl = String(url);
   let currentMethod = method;
   let currentBody = body;
@@ -385,7 +501,7 @@ export async function transportRequest(url, options = {}) {
     try {
       res = await rawRequestOnce(currentUrl, {
         method: currentMethod, headers: currentHeaders, body: currentBody,
-        timeoutMs, signal, proxyUrl: selectedProxy, maxBytes,
+        timeoutMs, signal, proxyUrl: effectiveProxy, maxBytes,
       });
     } catch (error) {
       const message = String(error?.message ?? error);
@@ -395,17 +511,25 @@ export async function transportRequest(url, options = {}) {
         try {
           res = await curlRequestOnce(currentUrl, {
             method: currentMethod, headers: currentHeaders, body: currentBody,
-            timeoutMs, signal, proxyUrl: selectedProxy, maxBytes,
+        timeoutMs, signal, proxyUrl: effectiveProxy, maxBytes,
           });
         } catch (curlError) {
           if (String(curlError?.message ?? '').startsWith('curl-unavailable')) {
-            // fall through to the regular direct-proxy fallback / original error
+            try {
+              res = await pythonRequestOnce(currentUrl, {
+                method: currentMethod, headers: currentHeaders, body: currentBody,
+        timeoutMs, signal, proxyUrl: effectiveProxy, maxBytes,
+              });
+            } catch (pythonError) {
+              if (!String(pythonError?.message ?? '').startsWith('python-unavailable')) throw pythonError;
+              // both curl and Python are unavailable; fall through to original error
+            }
           } else {
             throw curlError;
           }
         }
       }
-      if (res === undefined && selectedProxy === '' && proxyUrl === undefined && !signal?.aborted) {
+  if (res === undefined && effectiveProxy === '' && proxyUrl === undefined && !signal?.aborted) {
         // Direct attempt failed: if auto probing is allowed, try a detected local proxy once.
         const fallbackProxy = proxySetting === '' ? await resolveProxyUrl({ allowAuto: false }) : '';
         if (fallbackProxy === '') throw error;
@@ -437,7 +561,7 @@ export async function transportRequest(url, options = {}) {
       continue;
     }
     const text = res.rawBuffer.toString('utf8');
-    return { statusCode: status, headers: res.headers, text, buffer: res.rawBuffer, finalUrl: res.finalUrl ?? currentUrl, proxy: redactProxy(selectedProxy) };
+    return { statusCode: status, headers: res.headers, text, buffer: res.rawBuffer, finalUrl: res.finalUrl ?? currentUrl, proxy: redactProxy(effectiveProxy) };
   }
 }
 

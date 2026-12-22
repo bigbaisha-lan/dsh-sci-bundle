@@ -166,9 +166,10 @@ export async function retrievePlatformUrl(url, { platform, scope = 'auto', cfg =
       harvestExpression: buildDetailExpression(def),
     });
     if (r.status !== STATUS.OK) {
+      const status = r.status === STATUS.LOGIN_REQUIRED ? STATUS.LOGIN_REQUIRED : r.status === STATUS.BLOCKED ? STATUS.BLOCKED : r.status === STATUS.TIMEOUT ? STATUS.TIMEOUT : STATUS.ERROR;
       return {
-        status: r.status === STATUS.LOGIN_REQUIRED ? STATUS.LOGIN_REQUIRED : r.status === STATUS.BLOCKED ? STATUS.BLOCKED : r.status === STATUS.TIMEOUT ? STATUS.TIMEOUT : STATUS.ERROR,
-        item: failedItem(def.id, url, { status: STATUS.LOGIN_REQUIRED, reason: r.gate?.type ?? r.reason ?? 'work-browser-unavailable', missing: r.gate?.type === 'login' ? ['login'] : [], notes: r.gate ? [r.gate.note] : [r.detail || r.reason || 'Work browser is not available.', ...(r.browser?.reason ? [`reason: ${r.browser.reason}`] : [])] }),
+        status,
+        item: failedItem(def.id, url, { status, reason: r.gate?.type ?? r.reason ?? 'work-browser-unavailable', missing: r.gate?.type === 'login' ? ['login'] : [], notes: r.gate ? [r.gate.note] : [r.detail || r.reason || 'Work browser is not available.', ...(r.browser?.reason ? [`reason: ${r.browser.reason}`] : [])] }),
         browser: r.browser,
       };
     }

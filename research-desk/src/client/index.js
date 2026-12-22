@@ -102,13 +102,26 @@ window.__ModuleLoader__.load({
       const tension = /张力：([^\n]+)/u.exec(text);
       const readiness = /能否开写：([^\n]+)/u.exec(text);
       const next = /下一步：([^\n]+)/u.exec(text);
+      const integrityMatch = /证据完整性：段落完整\s*(\d+)\s*\/\s*旧记录\s*(\d+)\s*\/\s*摘要不符\s*(\d+)；人签证据摘要过期\s*(\d+)/u.exec(text);
+      const problems = [];
+      let integrity = undefined;
+      if (integrityMatch !== null) {
+        integrity = {
+          passages: { intact: +integrityMatch[1], legacy: +integrityMatch[2], modified: +integrityMatch[3] },
+          signedClaims: { stale: +integrityMatch[4] },
+        };
+        if (integrity.passages.modified > 0 || integrity.signedClaims.stale > 0) {
+          problems.push({ message: `证据完整性告警：段落摘要不符 ${integrity.passages.modified} 段，人签证据摘要过期 ${integrity.signedClaims.stale} 条` });
+        }
+      }
       return {
         counts: { sources: +head[1], passages: +head[2], claims: +head[3], gaps: +head[4] },
         attention: att === null ? null : { unsourced: +att[1], unresolved: +att[2], unsigned: +att[3], orphans: +att[4] },
         tension: tension === null ? null : tension[1].trim(),
         readiness: readiness === null ? null : readiness[1].trim(),
         nextAction: next === null ? null : { reason: next[1].trim() },
-        problems: [],
+        ...(integrity ? { integrity } : {}),
+        problems,
       };
     }
 
@@ -315,4 +328,3 @@ window.__ModuleLoader__.load({
     };
   },
 });
-

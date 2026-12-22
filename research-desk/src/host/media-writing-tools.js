@@ -15,6 +15,9 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 import { STATUS } from '../contracts/index.js';
+import { pruneExpiredArtifacts } from '../core/hygiene.js';
+import { resolveAsrRuntimeCfg } from '../core/asr-env.js';
+import { assertPublicHttpUrl } from '../adapters/url-policy.js';
 import { registerTool, renderText, jsonSchema } from './tool-kit.js';
 import { retrieveByUrl } from '../adapters/retrieve.js';
 import {
@@ -64,19 +67,19 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
   registerTool(ctx, {
     name: 'rd_video',
     description:
-      'Video URL -> argument card: probe metadata/subtitles/coverage; pack frame-gated cards requiring proves. ASR opt-in; no invented timestamps.',
+      'Video URL to argument card: probe metadata/subtitles/coverage; pack frame-gated claims needing proves; ASR optional; no invented timestamps.',
     parameters: jsonSchema({
       op: { type: 'string', enum: ['probe', 'pack'] },
-      url: { type: 'string', description: 'Video URL.' },
-      claim: { type: 'string', description: 'op=pack: falsifiable claim.' },
+      url: { type: 'string', description: 'Video URL' },
+      claim: { type: 'string', description: 'pack: falsifiable claim' },
       frameTimes: {
         type: 'array', items: { type: 'number' },
-        description: 'op=pack: frame times (s).',
+        description: 'pack: frame times (s)',
       },
       proves: {
         type: 'array',
         items: { type: 'object', properties: { t: { type: 'number' }, proves: { type: 'string' }, by: { type: 'string' } }, required: ['t', 'proves'] },
-        description: 'op=pack: what each frame proves; only these enter supports.',
+        description: 'pack: frame proof; enters supports',
       },
     }, ['op', 'url']),
     output: {
@@ -114,8 +117,13 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
     execute: async (args, exec) => {
       const url = String(args.url ?? '').trim();
       if (url === '') return { op: args.op, status: STATUS.ERROR, result: { error: 'url is required' } };
+      try { await assertPublicHttpUrl(url); } catch (error) {
+        return { op: args.op, status: STATUS.BLOCKED, result: { error: `url refused by outbound policy: ${error?.message ?? error}` } };
+      }
       try {
-        const asrMode = canonicalAsrMode(cfg?.asr);
+        const workdir = workdirFor(ctx, exec?.agent);
+        const runtimeCfg = resolveAsrRuntimeCfg(cfg, workdir);
+        const asrMode = canonicalAsrMode(runtimeCfg?.asr);
         const bins = await deps.findBinaries();
         const yt = await deps.ytdlpProbe(url, { ytdlpPath: bins.ytdlp });
         const subtitleSegments = Array.isArray(yt.segments) ? yt.segments : [];
@@ -131,7 +139,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
             url,
             ytdlpPath: bins.ytdlp,
             ffmpegPath: bins.ffmpeg,
-            language: cfg.asrLanguage && cfg.asrLanguage !== 'auto' ? cfg.asrLanguage : undefined,
+            language: runtimeCfg.asrLanguage && runtimeCfg.asrLanguage !== 'auto' ? runtimeCfg.asrLanguage : undefined,
           });
           const { segments: asrSegments, ...meta } = r;
           asrInfo = { requested: 'host', ...meta };
@@ -141,11 +149,11 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
           }
         } else if (asrRoute === 'faster-whisper') {
           const r = await deps.transcribeWithFasterWhisper({
-            cfg,
+            cfg: runtimeCfg,
             url,
             ytdlpPath: bins.ytdlp,
-            language: cfg.asrLanguage,
-            timeoutMs: cfg.asrTimeoutMs,
+            language: runtimeCfg.asrLanguage,
+            timeoutMs: runtimeCfg.asrTimeoutMs,
             signal: exec?.signal,
           });
           const { segments: asrSegments, ...meta } = r;
@@ -200,7 +208,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
         const times = Array.isArray(args.frameTimes) && args.frameTimes.length > 0
           ? args.frameTimes.map(Number).filter((n) => Number.isFinite(n) && n >= 2)
           : candidateTimes({ chapters, segments, durationSec, maxCandidates: 8 });
-        const workdir = workdirFor(ctx, exec?.agent);
+        await pruneExpiredArtifacts(workdir, cfg);
         const frames = [];
         let gateImplemented = false;
         let frameNote = null;
@@ -262,7 +270,12 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
           card.flags.push(asrInfo.status === STATUS.EMPTY ? `asr-empty:${reason}` : `asr-unavailable:${reason}`);
         }
         card.credibilityFlags = [...card.flags];
-        return { op: 'pack', status: STATUS.OK, result: { ...card, asr: asrInfo, sourceStatus: yt.status } };
+        const acceptedFrames = frames.filter((f) => f && f.accepted !== false && typeof f.framePath === 'string' && f.framePath !== '').length;
+        const degraded = [];
+        if (segments.length === 0) degraded.push('no-transcript');
+        if (acceptedFrames === 0) degraded.push('no-accepted-frames');
+        const packStatus = degraded.length === 0 ? STATUS.OK : degraded.length === 2 ? STATUS.UNSUPPORTED : STATUS.PARTIAL;
+        return { op: 'pack', status: packStatus, result: { ...card, asr: asrInfo, sourceStatus: yt.status, degraded, acceptedFrames } };
       } catch (error) {
         return { op: args.op, status: STATUS.ERROR, result: { error: String(error?.message ?? error).slice(0, 300) } };
       }
@@ -274,14 +287,14 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
   registerTool(ctx, {
     name: 'rd_writing',
     description:
-      'Writing: dissect PDFs (TOC first), prepare (needs human-signed claim+evidence), review/check Markdown (zh/en); findings, no scores.',
+      'Writing: dissect PDFs (TOC first), prepare (human-signed claim+evidence), review/check Markdown; findings only, no scores.',
     parameters: jsonSchema({
       op: { type: 'string', enum: ['dissect', 'prepare', 'review', 'check'] },
-      files: { type: 'array', items: { type: 'string' }, description: 'dissect: 5-10 PDF paths.' },
-      text: { type: 'string', description: 'check: paragraph/Markdown.' },
-      markdown: { type: 'string', description: 'review: full Markdown.' },
-      gapHeading: { type: 'string', description: 'Gap heading; default 缺口.' },
-      mode: { type: 'string', enum: ['paragraph', 'manuscript'], description: 'check: paragraph (default) or manuscript.' },
+      files: { type: 'array', items: { type: 'string' }, description: 'dissect: 5-10 PDF paths' },
+      text: { type: 'string', description: 'check: paragraph/Markdown' },
+      markdown: { type: 'string', description: 'review: full Markdown' },
+      gapHeading: { type: 'string', description: 'Gap heading; default 缺口' },
+      mode: { type: 'string', enum: ['paragraph', 'manuscript'], description: 'check: paragraph or manuscript' },
     }, ['op']),
     output: {
       schema: jsonSchema({ op: { type: 'string' }, status: { type: 'string' }, result: { type: 'object' } }),

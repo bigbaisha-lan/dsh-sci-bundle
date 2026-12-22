@@ -1,10 +1,19 @@
 {
   "name": "argument-ledger-bundle",
-  "version": "3.0.0",
-  "description": "Argument Ledger v3: evidence ledger for argument-driven writing with reproducible search/PRISMA, 13-platform retrieval through a dedicated logged-in work browser, optional yt-dlp media, local faster-whisper ASR, video argument cards, and writing checks.",
+  "version": "3.1.0",
+  "description": "Argument Ledger: an evidence ledger for argument-driven writing with reproducible search/PRISMA, 13-platform retrieval through a dedicated logged-in work browser, optional yt-dlp media, local faster-whisper ASR, video argument cards, and writing checks.",
   "type": "module",
   "license": "MIT",
   "author": "Argument Ledger contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bigbaisha-lan/dsh-sci-bundle.git",
+    "directory": "research-desk"
+  },
+  "homepage": "https://github.com/bigbaisha-lan/dsh-sci-bundle/tree/master/research-desk#readme",
+  "bugs": {
+    "url": "https://github.com/bigbaisha-lan/dsh-sci-bundle/issues"
+  },
   "exports": {
     ".": "./src/host/index.js",
     "./client": "./src/client/index.js",
@@ -26,15 +35,7 @@
   ],
   "engines": {
     "node": "^22.19.0 || >=24.0.0",
-    "dsh": "^0.3.0-rc.2"
-  },
-  "peerDependencies": {
-    "@deepseek-ai/schemastery": ">=3.18.0 <4"
-  },
-  "peerDependenciesMeta": {
-    "@deepseek-ai/schemastery": {
-      "optional": true
-    }
+    "dsh": "^0.3.0-rc.4"
   },
   "dsh": {
     "bundle": {

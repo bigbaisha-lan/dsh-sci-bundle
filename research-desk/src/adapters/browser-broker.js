@@ -100,6 +100,39 @@ function isPidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch { return false; }
 }
 
+function processCommandLine(pid) {
+  return new Promise((resolve) => {
+    if (!Number.isInteger(pid) || pid <= 0) { resolve(''); return; }
+    if (process.platform !== 'win32') {
+      try { resolve(fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ')); } catch { resolve(''); }
+      return;
+    }
+    let child;
+    try {
+      const ps = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+      child = spawn(ps, ['-NoProfile', '-NonInteractive', '-Command', `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" -ErrorAction SilentlyContinue).CommandLine`], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    } catch { resolve(''); return; }
+    const out = []; let settled = false;
+    const finish = (v) => { if (settled) return; settled = true; resolve(v); };
+    const timer = setTimeout(() => { try { child.kill(); } catch { /* ignore */ } finish(''); }, 6000);
+    child.stdout.on('data', (d) => { if (out.length < 32) out.push(d); });
+    child.once('error', () => { clearTimeout(timer); finish(''); });
+    child.once('close', () => { clearTimeout(timer); finish(Buffer.concat(out).toString('utf8')); });
+  });
+}
+
+async function markerMatchesProcess(marker, settings) {
+  if (!marker || Number(marker.port) !== Number(settings.port)) return false;
+  const pid = Number(marker.pid);
+  if (!isPidAlive(pid)) return false;
+  const markedProfile = typeof marker.profileDir === 'string' ? marker.profileDir : '';
+  if (markedProfile === '' || path.resolve(markedProfile).toLowerCase() !== path.resolve(settings.profileDir).toLowerCase()) return false;
+  const cmd = await processCommandLine(pid);
+  if (!cmd) return false;
+  const norm = (s) => s.replaceAll('/', '\\').toLowerCase();
+  return norm(cmd).includes(`--user-data-dir=${norm(settings.profileDir).replace(/^"|"$/gu, '')}`);
+}
+
 export function workBrowserSettings(cfg = {}) {
   const port = Number.isInteger(cfg.cdpPort) && cfg.cdpPort > 0 ? cfg.cdpPort : 9222;
   const profileDir = typeof cfg.browserProfileDir === 'string' && cfg.browserProfileDir.trim() !== ''
@@ -120,10 +153,10 @@ export async function ensureWorkBrowser(cfg = {}, { openUrl = '', headless = fal
   let endpoint = await probeWorkBrowserEndpoint(settings.port);
   if (endpoint.up) {
     const marker = readMarker(settings.profileDir);
-    if (!marker || Number(marker.port) !== settings.port) {
+    if (!(await markerMatchesProcess(marker, settings))) {
       return {
         status: 'blocked', reason: 'port-in-use-by-other-browser', ...settings,
-        notes: [`Port ${settings.port} already has a DevTools endpoint that is not marked as this plugin's dedicated work browser. Close it or set cdpPort/browserProfileDir to a dedicated browser.`],
+        notes: [`Port ${settings.port} has a DevTools endpoint whose process/marker could not be verified as this plugin's dedicated work browser (stale marker, wrong PID or different --user-data-dir). Close it or launch via the plugin (browserAutoLaunch: true).`],
       };
     }
     return { status: 'ok', launched: false, browser: endpoint.browser, ...settings };

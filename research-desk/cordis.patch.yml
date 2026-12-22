@@ -20,6 +20,8 @@
         asrLanguage: auto
         # Optional <=800-char domain hint (names/terms) passed as initial_prompt.
         asrPrompt: ''
+        # Optional <=800-char hotwords passed to faster-whisper's hotwords biasing.
+        asrHotwords: ''
         asrTimeoutMs: 1800000
         # Zotero data directory for the read-only DB-copy fallback.
         # Empty = $ZOTERO_DATA_DIR or ~/Zotero; only used when the local API is unreachable.
@@ -36,3 +38,6 @@
         # yt-dlp may reuse the dedicated work browser session for local media downloads; cookies are never returned/logged.
         reuseWorkBrowserSessionForMedia: true
         mediaTimeoutMs: 300000
+        # Regenerable cache retention (downloads/frames under .desk); 7 = prune
+        # older than 7 days on search/retrieve/video; 0 disables. Logs/reviews/kb stay.
+        artifactRetentionDays: 7

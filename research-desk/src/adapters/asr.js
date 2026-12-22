@@ -170,8 +170,8 @@ export async function transcribeWithHostAsr({
   try {
     tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'rd-asr-'));
     const dl = await run(ytdlpPath, [
-      '--no-playlist', '--no-warnings', '-f', 'bestaudio/bestaudio[ext=m4a]/best[acodec!=none]',
-      '-o', path.join(tempDir, 'audio.%(ext)s'), url,
+      '--ignore-config', '--no-playlist', '--no-warnings', '-f', 'bestaudio/bestaudio[ext=m4a]/best[acodec!=none]',
+      '-o', path.join(tempDir, 'audio.%(ext)s'), '--', url,
     ], { timeoutMs });
     if (dl.code !== 0) {
       const blocked = /sign in|login|cookies|bot|challenge/iu.test(dl.stderr);

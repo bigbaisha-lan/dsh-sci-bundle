@@ -67,7 +67,13 @@ export function registerTool(ctx, definition) {
   const wrapped = {
     ...definition,
     execute: async (args, exec) => {
-      const value = await inner(args, exec);
+      const errors = validateAgainstSchema(definition.parameters, args ?? {}, '$');
+      if (errors.length > 0) {
+        const error = new Error(`invalid arguments: ${errors.slice(0, 4).join('; ')}`);
+        error.code = 'invalid-arguments';
+        throw error;
+      }
+      const value = await inner(args ?? {}, exec);
       return toLosslessJson(value);
     },
   };
@@ -76,6 +82,42 @@ export function registerTool(ctx, definition) {
     try { dispose(); } catch { /* already unregistered */ }
   });
   return dispose;
+}
+
+/** Lightweight runtime validation matching the JSON Schema subset used by tools. */
+export function validateAgainstSchema(schema, value, at = '$') {
+  if (!schema || typeof schema !== 'object') return [];
+  const errors = [];
+  const type = schema.type;
+  if (type === 'object') {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return [`${at} must be an object`];
+    if (schema.properties === undefined) return [];
+    for (const key of schema.required ?? []) {
+      if (value[key] === undefined || value[key] === null) errors.push(`${at}.${key} is required`);
+    }
+    for (const [k, v] of Object.entries(value)) {
+      const prop = schema.properties?.[k];
+      if (!prop) {
+        if (schema.additionalProperties !== true) errors.push(`${at}.${k} is not allowed`);
+        continue;
+      }
+      if (v === undefined) continue;
+      errors.push(...validateAgainstSchema(prop, v, `${at}.${k}`));
+    }
+    return errors;
+  }
+  if (type === 'array') {
+    if (!Array.isArray(value)) return [`${at} must be an array`];
+    for (let i = 0; i < value.length; i += 1) {
+      if (schema.items) errors.push(...validateAgainstSchema(schema.items, value[i], `${at}[${i}]`));
+    }
+    return errors;
+  }
+  if (type === 'string' && typeof value !== 'string') return [`${at} must be a string`];
+  if (type === 'number' && (typeof value !== 'number' || !Number.isFinite(value))) return [`${at} must be a finite number`];
+  if (type === 'boolean' && typeof value !== 'boolean') return [`${at} must be a boolean`];
+  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) return [`${at} must be one of: ${schema.enum.join('|')}`];
+  return [];
 }
 
 /** Build a coded error without leaking a stack in tool output. */

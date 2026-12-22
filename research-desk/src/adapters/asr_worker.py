@@ -164,6 +164,7 @@ def main() -> int:
     parser.add_argument("--compute-type", default="int8")
     parser.add_argument("--beam-size", type=int, default=5)
     parser.add_argument("--prompt", default="", help="optional short domain hint (term list, names, numbers)")
+    parser.add_argument("--hotwords", default="", help="optional <=800-char hotwords biased by faster-whisper")
     args = parser.parse_args()
 
     model_path = Path(args.model).resolve()
@@ -219,6 +220,9 @@ def main() -> int:
             prompt = DEFAULT_ZH_PROMPT
         if prompt:
             kwargs["initial_prompt"] = prompt
+        hotwords = str(args.hotwords or "").strip()[:800]
+        if hotwords:
+            kwargs["hotwords"] = hotwords
 
         inference_started = time.monotonic()
         generator, info = model.transcribe(str(audio_path), **kwargs)
@@ -237,6 +241,8 @@ def main() -> int:
                 "device": args.device,
                 "computeType": args.compute_type,
                 "beamSize": int(args.beam_size),
+                "promptUsed": bool(prompt),
+                "hotwordsUsed": bool(hotwords),
             },
             "language": getattr(info, "language", None) or language,
             "languageProbability": _round3(getattr(info, "language_probability", None)),

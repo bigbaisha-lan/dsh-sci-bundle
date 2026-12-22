@@ -171,7 +171,7 @@ export async function probeCapabilities({ ctx, cfg } = {}) {
     ...(providerSummary.length > 0 ? { providers: providerSummary } : {}),
     ...(catalogLimits !== null ? { limits: catalogLimits } : {}),
     hint: asrMode === 'off'
-      ? `ASR is off by default. Opt in with asr=host (coarse host-local) or asr=faster-whisper/local (local Python worker). Host providers: ${providerListText}. Host timestamps are 45s chunk boundaries, not word-level.`
+      ? `ASR is disabled by this configuration (asr=off). Enable with asr=host (coarse host-local) or asr=faster-whisper/local (local Python worker). Host providers: ${providerListText}. Host timestamps are 45s chunk boundaries, not word-level.`
       : asrMode === 'endpoint'
         ? 'asr=endpoint is not implemented; use asr=host or asr=faster-whisper, or keep captions/user transcripts.'
         : asrMode === 'faster-whisper'
@@ -193,16 +193,23 @@ export async function probeCapabilities({ ctx, cfg } = {}) {
     reason: localEnabled ? localInspect.reason : 'asr-local-not-enabled',
     missing: localMissing,
     hint: !localEnabled
-      ? `Local faster-whisper is opt-in: set asr=faster-whisper (alias local) and configure asrPythonPath/asrModelPath. Machine readiness right now: ${localInspect.ready ? 'ready' : localInspect.reason}. No model is downloaded automatically.`
+      ? `Local faster-whisper is not enabled in this configuration: set asr=faster-whisper (alias local) and configure asrPythonPath/asrModelPath. Machine readiness right now: ${localInspect.ready ? 'ready' : localInspect.reason}. No model is downloaded automatically.`
       : localInspect.ready
         ? `Local faster-whisper enabled; model ${localInspect.model} (${localInspect.engineVersion}). Words are reported only when emitted by the engine; VAD is always on. Subtitles still win over ASR.`
-        : `asr=faster-whisper is configured but not ready (${localInspect.reason}). Configure an isolated Python with faster-whisper at asrPythonPath and a local CTranslate2 model directory at asrModelPath; nothing was downloaded or transcribed.`,
+        : `asr=faster-whisper is configured but not ready (${localInspect.reason}). Configure an isolated Python with faster-whisper at asrPythonPath and a local CTranslate2 model directory at asrModelPath (see docs/ASR-SETUP.md); nothing was downloaded or transcribed.`,
   };
 
-  // CDP user session: check opt-in config only (no socket probing to avoid noise).
+  // Legacy opt-in CDP: config only (no socket probing to avoid noise).
   caps.cdp = (cfg?.cdpPort > 0 && Array.isArray(cfg?.cdpAllowHosts) && cfg.cdpAllowHosts.length > 0)
-    ? { status: STATUS.OK, port: cfg.cdpPort, hosts: cfg.cdpAllowHosts }
+    ? { status: 'configured', port: cfg.cdpPort, hosts: cfg.cdpAllowHosts, hint: 'Legacy path configured; reachability is checked only when actually used.' }
     : { status: STATUS.UNSUPPORTED, missing: ['cdp-opt-in'], hint: 'Start Edge with --remote-debugging-port and list allowed hosts in cdpAllowHosts.' };
+  // v3 dedicated work browser: static config summary; live process/login state
+  // is checked by rd_retrieve(mode=session/platform), not by this read-only probe.
+  const browserOn = cfg?.browserAccess !== false;
+  caps.workBrowser = browserOn
+    ? { status: 'configured', autoLaunch: cfg?.browserAutoLaunch !== false, headless: cfg?.browserHeadless === true,
+        hint: 'Dedicated Edge profile (default <DSH_HOME>/argument-ledger/work-browser). Use rd_retrieve(mode=session, platform=...) to open/login; live readiness is verified there.' }
+    : { status: STATUS.UNSUPPORTED, missing: ['browser-access-disabled'], hint: 'browserAccess is false in plugin config.' };
 
   // Zotero local API: short local probe; no Zotero window is opened here.
   try {

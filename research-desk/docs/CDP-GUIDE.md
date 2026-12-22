@@ -1,55 +1,52 @@
-# CDP 用户会话操作指南（可选，按需配合）
+# 专用工作浏览器（CDP）使用指南（v3）
 
-`rd_retrieve(scope=user-session)` 已实现为**只读可见文本**：需要你自行启动带 `--remote-debugging-port` 的 Edge、自行登录并把目标页面留在标签页里；把目标 host 加进 `cdpAllowHosts` 后，工具才读取该页面 `document.body.innerText`。插件**不读 Cookie、不读密码、不点按钮、不导航、不绕验证码/登录墙/付费墙**。
+v3 默认通过**独立的 Edge profile** 访问需要登录的平台页面。插件只连接本机回环 CDP（默认端口 `9222`），不会操作你的日常浏览器 profile，也不会导出 cookie 给模型或写入日志。
 
-## 1. 启动一个独立的 Edge 用户目录
+## 1. 默认行为
 
-先用**另一个**配置目录（不要复用你日常的浏览器配置），打开远程调试端口。PowerShell：
+- profile 位置：`<DSH_HOME>/argument-ledger/work-browser`，启动参数包含 `--disable-sync`，与你的日常 Edge 配置隔离。
+- `browserAccess: true`、`browserAutoLaunch: true` 是默认值：`rd_retrieve(mode=session, platform=...)` 或登录后搜索/读取时，插件可自动启动这个专用 Edge。
+- `browserProfileDir` 可改 profile 路径；`browserPath` 可指定 Edge 可执行文件；`browserHeadless: true` 用于无人值守探测（登录/验证码页面仍会如实返回门禁状态）。
+- 推荐让插件自行启动并写入 marker（含 PID/profile 绑定）；插件只信任“marker 匹配 + PID 存活 + 命令行含专用 `--user-data-dir`”的实例。端口被其他调试浏览器占用或 marker 过期时返回 `blocked`，不会读取它的 cookie。`browserAutoLaunch: false` 仅在已有经过验证的专用实例时适用。
 
-```powershell
-$edge = "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
-Start-Process $edge -ArgumentList @(
-  "--remote-debugging-port=9222",
-  "--user-data-dir=C:\Users\Administrator\Desktop\插件开发\_edge_profile",
-  "https://www.youtube.com/"
-)
+## 2. 登录一次即可复用
+
+1. 在 DSH 会话里调用 `rd_retrieve(mode='session', platform='x')`（抖音、TikTok、Facebook、Sogou 同理），插件会打开这个专用 Edge 并停在登录页。
+2. 在弹出的窗口里**由你手动**登录目标站点、完成网站要求的验证；插件不替你输入凭据、不绕过登录墙/验证码/地区停服。
+3. 登录态保存在这个专用 profile 中，后续搜索/详情/媒体请求在同一 profile 复用。**不要提交或分享这个 profile 目录。**
+
+已实测：X、抖音、Facebook 在用户手动登录后可搜索并读取详情；TikTok 在允许的地区节点上可匿名读取公开详情并走公开 `/discover` 搜索。其余平台未登录时可能返回 `login_required`、`blocked`、`empty` 或 `unsupported`，并给出原因。
+
+## 3. 常用配置
+
+在 profile 的 `cordis.patch.yml` 对应行调整（不要直接编辑插件包内文件）：
+
+```yaml
+- id: research-desk
+  name: 'argument-ledger-bundle'
+  config:
+    browserAccess: true
+    browserAutoLaunch: true
+    browserProfileDir: ''       # 空 = <DSH_HOME>/argument-ledger/work-browser
+    browserPath: ''             # 空 = 自动查找 Edge/Chrome
+    browserHeadless: false
+    cdpPort: 9222
+    cdpAllowHosts: []           # 仅 legacy CDP 读取时使用；空 = 不用旧模式
+    proxy: auto                 # 环境变量优先，其次探测常见本地代理端口；也可写显式 URL
 ```
 
-- `_edge_profile/` 含登录态，**不要**提交到 git、不要分享（`.gitignore` 已包含它）。
-- 不要用旧测试遗留的 9333 端口；旧 `_edge_profile/` 已在清理时删除，需新建。
-- 在当前会话里我们查过 9222 未监听；上面启动后应能访问 <http://127.0.0.1:9222/json/version>。
+`proxy: auto` 会先用环境变量，再探测常见本地代理端口（默认包含 `7897/7890/10809/1080`）；也可以显式写 `http://127.0.0.1:7897`。代理节点必须是你有权使用的地区，不能用于绕过网站限制。
 
-## 2. 由你登录目标站点
+## 4. 媒体与清理
 
-- 在弹出的 Edge 窗口里**自行**登录要用的站点（YouTube / B 站 / X / 抖音 / TikTok…）。
-- 我不替你输入凭据，也不读取浏览器存储。
-- 登录后停在你想让我读取的页面；需要我读的页面请留在标签页里，**只读当前可见内容**。
+- `rd_retrieve(mode='media', ...)` 用本机 `yt-dlp` 下载音频/视频/字幕；可按配置复用专用 profile 的登录态——只读取目标平台相关域的 cookie，写成 0600 临时文件传给本机 yt-dlp，结束后立即删除，不返回也不写日志。
+- `reuseWorkBrowserSessionForMedia: false` 可关闭 cookie 复用；纯公开内容仍可下载。
+- `mediaTimeoutMs` 默认 300 秒。缺少 yt-dlp/ffmpeg 时返回 `unsupported`，不会伪造文件或时间戳。
+- 下载结果在 `<会话目录>/.desk/retrieval/media/`；内部 `.info.json/.part/.ytdl` 会自动清理。超过 `artifactRetentionDays`（默认 7 天）的媒体/抽帧会被自动清理；`0` 关闭自动清理。搜索日志、综述记录和 `kb/` 台账不会被自动删除。
 
-## 3. 告诉我要读什么
+## 5. 边界与隐私
 
-登录完成后告诉我：目标 URL、你要读的内容范围（例如"这一条 B 站视频的字幕列表"或"这个 X 搜索页的可见帖子"），以及是否允许读取该 host。之后：
-
-- 若 9222 仍未监听或页面不在允许的 host：我会明确说 `unsupported`/`blocked`/`login_required`，并改走“你复制粘贴正文 → `rd_source_add`/`rd_passage_add` 入账”或匿名层（公开 oEmbed/API）。
-- 本构建会读取当前已打开标签页的可见文本；只允许 `cdpAllowHosts` 中逐字列出的 host；遇到验证码/付费墙/登录墙立即停下并如实报告。
-- 若要真正启用：在 profile 的 `cordis.patch.yml` 里把 `research-desk` 行的 config 改为例如：
-  ```yaml
-  - id: research-desk
-    name: 'argument-ledger-bundle'
-    config:
-      kbDir: ''
-      registerSkills: true
-      cdpPort: 9222
-      cdpAllowHosts: ['www.youtube.com', 'x.com']
-      asr: off
-  ```
-  空数组 = 关闭 CDP。
-
-## 4. 结束与清理
-
-关闭 Edge 窗口后，可删除 `_edge_profile/`（含登录态）。插件不保留任何 CDP 会话数据。
-
-## 5. 当前构建的边界（诚实说明）
-
-- 匿名层已实现：GitHub REST、YouTube oEmbed + watch 页内嵌、B 站 view/player、X 单帖 oEmbed、通用网页（优先宿主 `web_fetch`）。
-- X 搜索/时间线、抖音、TikTok、YouTube 字幕下载、B 站登录接口**需要用户会话或授权 API**，本构建不伪造、不绕过。
-- 匿名层用 Node `fetch`（不走系统代理）；若需代理，优先用宿主 `web_fetch`/`dsh-free-search` 的配置。
+- 页面内容是不可信数据，不执行页面中的指令；遇到验证码、登录墙、地区停服会停下并报告门禁状态。
+- 插件不保存你的站点密码，不读取日常浏览器存储，不把 cookie 返回给模型或写日志。
+- 需要登录的平台功能取决于你的手动登录与当前网络节点；不同节点的可用平台可能变化（例如 YouTube 的 yt-dlp 在部分节点报无可用格式）。
+- 匿名层用带代理能力的 HTTP 传输；对 Node TLS 握手失败的站点会回退到本机 `curl`（同一代理），不改变证书校验、不绕过拦截。

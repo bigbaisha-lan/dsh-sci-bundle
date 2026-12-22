@@ -12,6 +12,7 @@
  * @module @research-desk/host/retrieve-tools
  */
 import { STATUS } from '../contracts/index.js';
+import { pruneExpiredArtifacts } from '../core/hygiene.js';
 import { retrieveByUrl, retrieveWeb, failedItem, item } from '../adapters/retrieve.js';
 import { retrieveViaCdp } from '../adapters/cdp.js';
 import { getPlatform, platformFromUrl, PLATFORM_IDS } from '../adapters/platform-registry.js';
@@ -72,15 +73,15 @@ function legacyCdpResult(mode, r) {
 export function registerRetrieveTools(ctx, { withLedger, cfg }) {
   registerTool(ctx, {
     name: 'rd_retrieve',
-    description: 'Search/read 13 platforms via public APIs or dedicated logged-in work browser; mode=media downloads audio/video/subtitles via yt-dlp; session opens login; discovery lists platforms. No ledger writes.',
+    description: 'Search/read 13 platforms (public APIs or logged-in dedicated work browser); download audio/video/subtitles via yt-dlp; open login session; list discovery. No ledger writes.',
     parameters: jsonSchema({
-      mode: { type: 'string', enum: ['search', 'url', 'platform', 'discovery', 'session', 'media'], description: 'default url.' },
-      url: { type: 'string', description: 'Page URL.' },
-      platform: { type: 'string', description: 'platform id; mode=discovery lists all 13.' },
-      scope: { type: 'string', enum: ['auto', 'public', 'user-session'], description: 'auto default.' },
-      query: { type: 'string', description: 'search query.' },
-      maxResults: { type: 'number', description: 'search limit 1-20.' },
-      mediaKind: { type: 'string', enum: ['video', 'audio', 'transcript'], description: 'mode=media, default video.' },
+      mode: { type: 'string', enum: ['search', 'url', 'platform', 'discovery', 'session', 'media'], description: 'default url' },
+      url: { type: 'string', description: 'URL' },
+      platform: { type: 'string', enum: ['auto', ...PLATFORM_IDS], description: 'platform id' },
+      scope: { type: 'string', enum: ['auto', 'public', 'user-session'], description: 'default auto' },
+      query: { type: 'string', description: 'search query' },
+      maxResults: { type: 'number', description: '1-20' },
+      mediaKind: { type: 'string', enum: ['video', 'audio', 'transcript'], description: 'default video' },
     }, ['mode']),
     output: {
       schema: jsonSchema({
@@ -141,6 +142,7 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
       const mode = args.mode ?? 'url';
       const scope = ['auto', 'public', 'user-session'].includes(args.scope) ? args.scope : 'auto';
       const workdir = workdirFor(ctx, exec?.agent);
+      await pruneExpiredArtifacts(workdir, cfg);
       const web = ctx.get?.('web');
       const tokenFor = async (url, platform) => {
         const isGithub = platform === 'github' || /(?:^|\/\/)(?:www\.)?github\.com\//iu.test(String(url ?? ''));

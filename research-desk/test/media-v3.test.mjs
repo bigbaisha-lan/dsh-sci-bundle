@@ -320,7 +320,7 @@ test('rd_video pack with VAD-only silence: no transcript -> asr-empty flag, no c
     op: 'pack', url: 'https://example.org/silent', claim: '不能凭空造主张',
     frameTimes: [20], proves: [{ t: 20, proves: '显示一张图', by: 'human' }],
   }, {});
-  assert.equal(r.status, 'ok');
+  assert.equal(r.status, 'partial', 'frames exist but no transcript: honest partial, not complete');
   assert.equal(r.result.transcript.available, false);
   assert.equal(r.result.claim, null);
   assert.deepEqual(r.result.supports, []);

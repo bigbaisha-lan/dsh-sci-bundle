@@ -13,6 +13,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { STATUS } from '../contracts/index.js';
+import { ytDlpSourceArgs } from './ytdlp-args.js';
 import { resolveProxyUrl } from './transport.js';
 import { ensureWorkBrowser, newTarget, closeTarget, CdpConnection } from './browser-broker.js';
 import { platformFromUrl, isHostAllowedForPlatform } from './platform-registry.js';
@@ -124,7 +125,7 @@ export async function downloadPlatformMedia(url, { platform, cfg = {}, kind = 'v
   let cookieRead = { ok: false, reason: 'disabled' };
   if (cfg.reuseWorkBrowserSessionForMedia !== false) cookieRead = await readDedicatedCookies(cfg);
   const args = [
-    '--no-playlist', '--no-progress', '--no-warnings', '--newline',
+    '--ignore-config', '--no-playlist', '--no-progress', '--no-warnings', '--newline',
     '--max-filesize', String(maxBytes),
     '--write-info-json',
   ];
@@ -139,6 +140,7 @@ export async function downloadPlatformMedia(url, { platform, cfg = {}, kind = 'v
   if (kind === 'audio') args.push('-f', 'bestaudio[ext=m4a]/bestaudio/best');
   else if (kind === 'video') args.push('-f', 'b[height<=720]/b');
   else args.push('--skip-download', '--write-subs', '--write-auto-subs', '--sub-langs', 'zh-Hans,zh-CN,zh-TW,zh,en-US,en-GB,en');
+  args.push(...ytDlpSourceArgs(url));
   args.push('-o', path.join(outDir, '%(id)s.%(ext)s'), '--', url);
   if (kind === 'transcript') {
     // Avoid downloading the full media list of automatic formats: yt-dlp may produce several subtitle files; fine.

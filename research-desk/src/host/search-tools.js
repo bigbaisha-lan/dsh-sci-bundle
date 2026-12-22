@@ -16,6 +16,8 @@
 import { promises as fs } from 'node:fs';
 import { execFile } from 'node:child_process';
 import os from 'node:os';
+import { pruneExpiredArtifacts } from '../core/hygiene.js';
+import { assertPublicHttpUrl } from '../adapters/url-policy.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -77,9 +79,16 @@ export async function resolveKey(ctx, name, workdir) {
   const credentials = ctx.get?.('credentials');
   if (credentials !== undefined && typeof credentials.resolve === 'function') {
     try {
-      const resolved = await credentials.resolve({ key: name });
-      const value = resolved?.value ?? resolved?.secret ?? resolved;
+      // Current DSH credentials service resolves a string/branded reference
+      // (credentialRef(name)); older mock-only callers used { key }.
+      let resolved = await credentials.resolve(name);
+      let value = resolved?.value ?? resolved?.secret ?? resolved;
       if (typeof value === 'string' && value !== '') return { value, source: 'host-credentials' };
+      try {
+        resolved = await credentials.resolve({ key: name });
+        value = resolved?.value ?? resolved?.secret ?? resolved;
+        if (typeof value === 'string' && value !== '') return { value, source: 'host-credentials' };
+      } catch { /* no legacy object-reference support */ }
     } catch { /* fall through */ }
   }
   if (typeof process.env[name] === 'string' && process.env[name] !== '') {
@@ -204,6 +213,22 @@ async function readLastSearchCache(workdir) {
   }
 }
 
+async function readSearchCache(workdir, queryId) {
+  const id = typeof queryId === 'string' ? queryId.trim() : '';
+  if (id === '') return readLastSearchCache(workdir);
+  // queryId is a file stem under .desk/searches; reject separators and dots
+  // that could escape the cache directory.
+  if (!/^[A-Za-z0-9_-]+$/u.test(id)) return null;
+  try {
+    const raw = await fs.readFile(path.join(workdir, '.desk', SEARCH_CACHE_DIR, `${id}.json`), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== 'object' || !Array.isArray(parsed.records)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 /** Find a cached record by hitId / sourceId / DOI / arXiv id / PMID / PMCID / canonical key. */
 function resolveCachedRecord(cache, identifier) {
   const needle = String(identifier ?? '').trim();
@@ -225,30 +250,30 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
 
   registerTool(ctx, {
     name: 'rd_search',
-    description:
-      'Literature: search (OpenAlex/Crossref/arXiv/Europe PMC; dedupe, filter, log), import, journal, journal_derive, fulltext, verify.',
+    description: 'Literature search (OpenAlex/Crossref/arXiv/Europe PMC), import, journal, journal_derive, fulltext, verify.',
     parameters: jsonSchema({
       op: {
         type: 'string',
         enum: ['search', 'import', 'journal', 'journal_derive', 'fulltext', 'verify'],
-        description: 'default search.',
+        description: 'default search',
       },
-      query: { type: 'string', description: 'Query; DOI/URL per op.' },
+      query: { type: 'string', description: 'Query; DOI/URL per op' },
       sources: {
         type: 'array',
         items: { type: 'string', enum: [...CORE_SOURCES] },
-        description: 'Default all four.',
+        description: 'default all four',
       },
-      limit: { type: 'number', description: 'Per source, 1-50; default 10.' },
-      page: { type: 'number', description: 'Page per source (1-based, default 1).' },
-      yearFrom: { type: 'number', description: 'Min year.' },
-      topic: { type: 'string', description: 'Topic terms; mismatches filtered.' },
-      applyFilter: { type: 'boolean', description: 'Visible filter, default true.' },
-      reviewSlug: { type: 'string', description: 'Log slug; omit = .desk/search_log.json.' },
-      identifiers: { type: 'array', items: { type: 'string' }, description: 'op=import: hitIds.' },
+      limit: { type: 'number', description: 'Per source 1-50; default 10' },
+      page: { type: 'number', description: 'Per source, 1-based' },
+      yearFrom: { type: 'number', description: 'Min year' },
+      topic: { type: 'string', description: 'Topic filter terms' },
+      applyFilter: { type: 'boolean', description: 'Visible filter; default true' },
+      reviewSlug: { type: 'string', description: 'Log slug; default .desk/search_log.json' },
+      identifiers: { type: 'array', items: { type: 'string' }, description: 'import: hitIds' },
+      queryId: { type: 'string', description: 'import: saved queryId; default last' },
       citation: {
         type: 'object',
-        description: 'op=verify: citation.',
+        description: 'verify: citation',
         properties: {
           title: { type: 'string' },
           authors: { type: 'array', items: { type: 'string' } },
@@ -256,9 +281,9 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
           doi: { type: 'string' },
         },
       },
-      issn: { type: 'string', description: 'op=journal: ISSN.' },
-      doi: { type: 'string', description: 'op=fulltext: DOI.' },
-      url: { type: 'string', description: 'op=fulltext: URL.' },
+      issn: { type: 'string', description: 'journal: ISSN' },
+      doi: { type: 'string', description: 'fulltext: DOI' },
+      url: { type: 'string', description: 'fulltext: URL' },
     }, ['op']),
     output: {
       schema: jsonSchema({
@@ -315,6 +340,7 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
     execute: async (args, exec) => {
       const op = args.op ?? 'search';
       const workdir = workdirFor(ctx, exec?.agent);
+      await pruneExpiredArtifacts(workdir, cfg);
       try {
         if (op === 'search') return await doSearch(ctx, args, exec, workdir);
         if (op === 'import') return await doImport(ctx, args, exec, workdir);
@@ -342,12 +368,12 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
   registerTool(ctx, {
     name: 'rd_snowball',
     description:
-      'Snowball forward (citing) or backward (references) from DOI/OpenAlex/arXiv id; logs .desk/.',
+      'Snowball forward (citing) or backward (references) from DOI/OpenAlex/arXiv id; logs to .desk.',
     parameters: jsonSchema({
-      seed: { type: 'string', description: 'DOI, OpenAlex id (W...), or arXiv id.' },
-      direction: { type: 'string', enum: ['forward', 'backward'], description: 'forward=citing; backward=references.' },
-      limit: { type: 'number', description: '1-50; default 20.' },
-      reviewSlug: { type: 'string', description: 'Review slug.' },
+      seed: { type: 'string', description: 'DOI, OpenAlex W id, or arXiv id' },
+      direction: { type: 'string', enum: ['forward', 'backward'] },
+      limit: { type: 'number', description: '1-50; default 20' },
+      reviewSlug: { type: 'string', description: 'Review slug' },
     }, ['seed', 'direction']),
     output: {
       schema: jsonSchema({
@@ -512,26 +538,26 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
   registerTool(ctx, {
     name: 'rd_review',
     description:
-      'PRISMA review under .desk/reviews/<slug>: init, log, screen, extract, status, figure (SVG).',
+      'PRISMA review under .desk/reviews/<slug>: init, log, screen, extract, status, figure.',
     parameters: jsonSchema({
       op: {
         type: 'string',
         enum: ['init', 'log', 'screen', 'extract', 'status', 'figure'],
-        description: 'Op.'
+        description: 'Operation'
       },
-      slug: { type: 'string', description: 'Slug [a-z0-9-].' },
-      title: { type: 'string', description: 'op=init: title.' },
-      question: { type: 'string', description: 'op=init: question.' },
-      recordId: { type: 'string', description: 'Record id.' },
+      slug: { type: 'string', description: 'Slug [a-z0-9-]' },
+      title: { type: 'string', description: 'init: title' },
+      question: { type: 'string', description: 'init: question' },
+      recordId: { type: 'string', description: 'Record id' },
       source: { type: 'string' },
       doi: { type: 'string' },
       recordTitle: { type: 'string' },
       decision: { type: 'string', enum: ['include', 'exclude'] },
-      reason: { type: 'string', enum: [...SCREEN_REASONS], description: 'Needed if exclude.' },
+      reason: { type: 'string', enum: [...SCREEN_REASONS], description: 'Needed if exclude' },
       stage: { type: 'string', enum: ['title-abstract', 'fulltext'] },
       note: { type: 'string' },
-      finding: { type: 'string', description: 'op=extract: finding.' },
-      logEntry: { type: 'object', description: 'op=log: log line.' },
+      finding: { type: 'string', description: 'extract: finding' },
+      logEntry: { type: 'object', description: 'log: line' },
     }, ['op']),
     output: {
       schema: jsonSchema({
@@ -729,16 +755,19 @@ async function doImport(ctx, args, exec, workdir) {
   if (list.length === 0) {
     return { op: 'import', status: STATUS.EMPTY, records: [], filtered: {}, failures: [], partial: false, notes: ['identifiers 为空：先把 rd_search 结果的 hitId 传进来。'] };
   }
-  const cache = await readLastSearchCache(workdir);
+  const requestedQueryId = typeof args.queryId === 'string' ? args.queryId.trim() : '';
+  const cache = await readSearchCache(workdir, requestedQueryId);
   if (cache === null) {
     return {
       op: 'import',
       status: STATUS.EMPTY,
       records: [],
       filtered: {},
-      failures: [{ source: 'cache', status: STATUS.EMPTY, reason: 'no-cached-search' }],
+      failures: [{ source: 'cache', status: STATUS.EMPTY, reason: requestedQueryId ? 'cached-search-not-found' : 'no-cached-search', ...(requestedQueryId ? { queryId: requestedQueryId } : {}) }],
       partial: false,
-      notes: ['缓存里没有上一次检索结果：先调用 rd_search(op=search)（或 rd_snowball），再传它返回的 hitId。'],
+      notes: [requestedQueryId
+        ? `没有找到 queryId=${requestedQueryId} 的搜索快照（只保留最新 10 个；也可省略 queryId 用 last.json）。`
+        : '缓存里没有上一次检索结果：先调用 rd_search(op=search)（或 rd_snowball），再传它返回的 hitId。'],
     };
   }
   const out = [];
@@ -931,31 +960,66 @@ async function extractPdfText(buffer) {
 async function fetchFulltextResource(url, { timeoutMs = 20000 } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs);
+  const maxBytes = 15 * 1024 * 1024;
   try {
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: {
-        'user-agent': 'ResearchDesk/2.0 (+academic evidence ledger; mailto:research-desk@example.invalid)',
-        accept: 'text/html,application/xhtml+xml,application/xml,application/pdf,*/*',
-      },
-      redirect: 'follow',
-      signal: controller.signal,
-    });
+    let currentUrl = url;
+    let res;
+    for (let hops = 0; hops <= 5; hops += 1) {
+      // Validate every URL, including redirect targets, against private/loopback addresses.
+      // eslint-disable-next-line no-await-in-loop
+      currentUrl = await assertPublicHttpUrl(currentUrl);
+      // eslint-disable-next-line no-await-in-loop
+      res = await fetch(currentUrl, {
+        method: 'GET',
+        headers: {
+          'user-agent': 'ArgumentLedger/3.1 (+academic evidence ledger; mailto:research-desk@example.invalid)',
+          accept: 'text/html,application/xhtml+xml,application/xml,application/pdf,*/*',
+        },
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      if (![301, 302, 303, 307, 308].includes(res.status)) break;
+      const location = res.headers?.get?.('location');
+      if (!location) break;
+      if (hops === 5) return { ok: false, status: res.status, contentType: '', reason: 'too-many-redirects' };
+      currentUrl = new URL(location, currentUrl).toString();
+    }
     const contentType = String(res.headers?.get?.('content-type') ?? '').split(';')[0].trim().toLowerCase();
     if (res.status < 200 || res.status >= 400) return { ok: false, status: res.status, contentType, reason: `http_${res.status}` };
-    // Read bytes first: PDFs are often served as application/octet-stream or
-    // from URLs without a .pdf suffix, and decoding them as UTF-8 would corrupt them.
-    const buffer = Buffer.from(await res.arrayBuffer());
+    // Read with a hard byte cap: PDFs are often served as octet-stream/without
+    // a .pdf suffix, so decode as bytes first, but never read an unbounded body.
+    const declaredLength = Number(res.headers?.get?.('content-length') ?? 0);
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) return { ok: false, status: res.status, contentType, reason: 'response-too-large' };
+    const chunks = [];
+    let total = 0;
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      for (;;) {
+        // eslint-disable-next-line no-await-in-loop
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > maxBytes) { try { await reader.cancel(); } catch { /* ignore */ } return { ok: false, status: res.status, contentType, reason: 'response-too-large' }; }
+        chunks.push(Buffer.from(value));
+      }
+    } else {
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > maxBytes) return { ok: false, status: res.status, contentType, reason: 'response-too-large' };
+      chunks.push(buf);
+    }
+    const buffer = Buffer.concat(chunks);
     const isPdf = buffer.subarray(0, 5).toString('latin1') === '%PDF-';
     if (isPdf) return { ok: true, status: res.status, contentType, isPdf, buffer, text: '' };
-    const declaredPdf = contentType === 'application/pdf' || /\.pdf(?:[?#]|$)/iu.test(url);
+    const declaredPdf = contentType === 'application/pdf' || /\.pdf(?:[?#]|$)/iu.test(currentUrl);
     if (declaredPdf) return { ok: true, status: res.status, contentType, isPdf: false, buffer: null, text: '', reason: 'declared-pdf-but-not-pdf-bytes' };
     return { ok: true, status: res.status, contentType, isPdf: false, buffer: null, text: buffer.toString('utf8') };
   } catch (error) {
+    const message = String(error?.message ?? error);
+    const policyReason = /private-address-blocked|credentials-in-url-rejected|unsupported-url-scheme|invalid-url|dns-resolution-failed/u.test(message) ? message : null;
     return {
       ok: false, status: 0,
-      reason: /abort|timeout/iu.test(String(error?.message ?? error)) ? 'timeout' : 'network',
-      detail: String(error?.message ?? error).slice(0, 200),
+      reason: policyReason ?? (/abort|timeout/iu.test(message) ? 'timeout' : 'network'),
+      detail: message.slice(0, 200),
     };
   } finally {
     clearTimeout(timer);

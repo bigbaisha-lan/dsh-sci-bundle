@@ -25,6 +25,7 @@ import { STATUS } from '../contracts/index.js';
 import { resolveProxyUrl } from './transport.js';
 import { readDedicatedCookies, toNetscapeCookies, COOKIE_DOMAIN_ALIASES, sanitizeYtStderr } from './platform-media.js';
 import { platformFromUrl } from './platform-registry.js';
+import { ytDlpSourceArgs } from './ytdlp-args.js';
 
 export const DEFAULT_ASR_TIMEOUT_MS = 30 * 60 * 1000;
 export const LOCAL_MODEL_FILES = Object.freeze(['model.bin', 'config.json', 'tokenizer.json', 'vocabulary.txt']);
@@ -137,7 +138,12 @@ export function inspectLocalAsr(cfg = {}, { probeRuntime = defaultRuntimeProbe, 
   if (!existsSync(withRuntime.modelPath)) {
     return { ...withRuntime, status: STATUS.PARTIAL, reason: 'model-not-found', missing: ['asrModelPath'] };
   }
-  const missingFiles = LOCAL_MODEL_FILES.filter((name) => !existsSync(path.join(withRuntime.modelPath, name)));
+  const missingFiles = LOCAL_MODEL_FILES.filter((name) => name !== 'vocabulary.txt' && !existsSync(path.join(withRuntime.modelPath, name)));
+  // Newer converted models (e.g. large-v3-turbo) ship vocabulary.json;
+  // older ones ship vocabulary.txt. Either satisfies the tokenizer vocabulary.
+  if (!existsSync(path.join(withRuntime.modelPath, 'vocabulary.txt')) && !existsSync(path.join(withRuntime.modelPath, 'vocabulary.json'))) {
+    missingFiles.push('vocabulary.txt|vocabulary.json');
+  }
   if (missingFiles.length > 0) {
     return { ...withRuntime, status: STATUS.PARTIAL, reason: 'model-incomplete', missing: ['asrModelPath'], missingModelFiles: missingFiles };
   }
@@ -287,7 +293,7 @@ function envelopeFromNormalized(normalized, meta) {
   };
 }
 
-function buildWorkerArgs({ modelPath, audioPath, language, device = 'cpu', computeType = 'int8', beamSize = 5, prompt = '' }) {
+function buildWorkerArgs({ modelPath, audioPath, language, device = 'cpu', computeType = 'int8', beamSize = 5, prompt = '', hotwords = '' }) {
   const args = [
     '-B', '-u', WORKER_PATH,
     '--model', modelPath,
@@ -299,6 +305,7 @@ function buildWorkerArgs({ modelPath, audioPath, language, device = 'cpu', compu
     '--beam-size', String(beamSize),
   ];
   if (typeof prompt === 'string' && prompt.trim() !== '') args.push('--prompt', prompt.trim().slice(0, 800));
+  if (typeof hotwords === 'string' && hotwords.trim() !== '') args.push('--hotwords', hotwords.trim().slice(0, 800));
   return args;
 }
 
@@ -357,7 +364,7 @@ function spawnCollected(bin, args, { timeoutMs = 5000, env, maxStderr = MAX_STDE
   });
 }
 
-async function defaultRunWorker({ pythonPath, modelPath, audioPath, language, timeoutMs, signal, prompt = '' }) {
+async function defaultRunWorker({ pythonPath, modelPath, audioPath, language, timeoutMs, signal, prompt = '', hotwords = '' }) {
   const env = {
     ...process.env,
     PYTHONUTF8: '1',
@@ -365,7 +372,7 @@ async function defaultRunWorker({ pythonPath, modelPath, audioPath, language, ti
     HF_HUB_OFFLINE: '1',
     TRANSFORMERS_OFFLINE: '1',
   };
-  const r = await spawnCollected(pythonPath, buildWorkerArgs({ modelPath, audioPath, language, prompt }), {
+  const r = await spawnCollected(pythonPath, buildWorkerArgs({ modelPath, audioPath, language, prompt, hotwords }), {
     timeoutMs, env, signal, maxStderr: MAX_STDERR_CHARS, maxStdout: MAX_RESULT_BYTES + 1024 * 1024,
   });
   if (r.timedOut || r.aborted || r.code !== 0) return r;
@@ -400,6 +407,7 @@ export async function transcribeAudioWithFasterWhisper({
       timeoutMs: effectiveTimeout,
       signal,
       prompt: typeof cfg?.asrPrompt === 'string' ? cfg.asrPrompt : '',
+      hotwords: typeof cfg?.asrHotwords === 'string' ? cfg.asrHotwords : '',
     });
     if (r?.timedOut) return localFailure({ attempted: true, engineVersion: inspected.engineVersion, model: inspected.model }, STATUS.TIMEOUT, 'asr-timeout', { timeoutMs: effectiveTimeout });
     if (r?.aborted) return localFailure({ attempted: true, engineVersion: inspected.engineVersion, model: inspected.model }, STATUS.ERROR, 'asr-cancelled');
@@ -424,7 +432,7 @@ export async function transcribeAudioWithFasterWhisper({
 async function defaultDownloadAudio({ ytdlpPath, url, tempDir, timeoutMs, signal, cfg = {} }) {
   const env = { ...process.env };
   const args = [
-    '--no-playlist', '--no-warnings', '-f', 'bestaudio/bestaudio[ext=m4a]/best[acodec!=none]',
+    '--ignore-config', '--no-playlist', '--no-warnings', '-f', 'bestaudio/bestaudio[ext=m4a]/best[acodec!=none]',
     '--write-info-json',
   ];
   let isLoopback = false;
@@ -456,6 +464,7 @@ async function defaultDownloadAudio({ ytdlpPath, url, tempDir, timeoutMs, signal
       }
     } catch { /* cookie reuse is best-effort; yt-dlp may still download anonymously */ }
   }
+  args.push(...ytDlpSourceArgs(url));
   args.push('-o', path.join(tempDir, 'audio.%(ext)s'), '--', url);
   let r;
   try {

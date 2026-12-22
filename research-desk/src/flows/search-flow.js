@@ -214,10 +214,15 @@ export function filterHits(hits, options = {}) {
 
 /** Default log location relative to the working directory (`.desk/`). */
 export const DESK_DIRNAME = '.desk';
+const REVIEW_SLUG_RE = /^[a-z0-9][a-z0-9-]{1,62}$/u;
 
 export function deskRootFor(workdir, reviewSlug) {
   const root = path.join(workdir, DESK_DIRNAME);
-  return reviewSlug ? path.join(root, 'reviews', reviewSlug) : root;
+  if (reviewSlug === undefined || reviewSlug === null || reviewSlug === '') return root;
+  if (typeof reviewSlug !== 'string' || !REVIEW_SLUG_RE.test(reviewSlug)) {
+    throw Object.assign(new Error(`review slug must be lowercase letters/digits/hyphen (2-63 chars), got: ${String(reviewSlug).slice(0, 80)}`), { code: 'bad-slug' });
+  }
+  return path.join(root, 'reviews', reviewSlug);
 }
 
 /**
@@ -301,7 +306,7 @@ export async function appendSearchLog(workdir, reviewSlug, entries) {
     if (!Array.isArray(existing)) existing = [];
   } catch { existing = []; }
   existing.push(...entries);
-  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 10)}.tmp`;
   await fs.writeFile(tmp, `${JSON.stringify(existing, null, 2)}\n`, 'utf8');
   await fs.rename(tmp, file);
   return { file, entries: entries.length, total: existing.length };
