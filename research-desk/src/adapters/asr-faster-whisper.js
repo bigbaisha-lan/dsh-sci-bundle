@@ -427,13 +427,23 @@ async function defaultDownloadAudio({ ytdlpPath, url, tempDir, timeoutMs, signal
     '--no-playlist', '--no-warnings', '-f', 'bestaudio/bestaudio[ext=m4a]/best[acodec!=none]',
     '--write-info-json',
   ];
-  const proxy = await resolveProxyUrl().catch(() => '');
-  if (proxy) args.push('--proxy', proxy);
+  let isLoopback = false;
+  try {
+    const h = new URL(url).hostname.toLowerCase();
+    isLoopback = h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]' || h.endsWith('.localhost');
+  } catch { /* treat as remote */ }
+  // A proxy must never intercept explicit loopback media (local server tests,
+  // localhost downloads); doing so yields a proxy 502/forwarding failure.
+  const proxy = isLoopback ? '' : await resolveProxyUrl().catch(() => '');
+  // Pass an explicit empty --proxy for loopback so a Windows system proxy
+  // (yt-dlp reads the registry, unlike Node fetch) cannot intercept localhost.
+  if (isLoopback) args.push('--proxy', '');
+  else if (proxy) args.push('--proxy', proxy);
   let cookieFile = '';
   // Reuse the dedicated work browser session when configured (same consent as
   // platform-media): only the target platform's cookies, in a 0600 temp file
   // passed to the local yt-dlp child and deleted in finally. Never logged.
-  if (cfg && cfg.reuseWorkBrowserSessionForMedia !== false) {
+  if (!isLoopback && cfg && cfg.reuseWorkBrowserSessionForMedia !== false) {
     try {
       const c = await readDedicatedCookies(cfg);
       if (c.ok && Array.isArray(c.cookies) && c.cookies.length > 0) {

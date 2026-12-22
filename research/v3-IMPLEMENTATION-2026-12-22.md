@@ -232,7 +232,19 @@ media failed. No captcha was bypassed.
   returns `No video formats found!` on this node. YouTube media had worked
   on the previous node; this is a network/site-side change, not a code
   regression. Bilibili media still succeeded on the new node.
+- **Self-review regression found and fixed — loopback/system proxy**: while
+  re-running the optional real tests, the yt-dlp loopback→worker test failed
+  with `HTTP Error 502: Bad Gateway` on `http://127.0.0.1:<port>/...`.
+  Root cause: the user's proxy client had enabled the Windows system proxy
+  (`ProxyEnable=1`), and yt-dlp (Python) read that system proxy for localhost
+  even though Node did not. The plugin now explicitly passes `--proxy ""` for
+  loopback/local URLs in the ASR audio downloader and `media.js` yt-dlp
+  probe/resolve helpers, and skips session cookies for loopback. With the
+  system proxy still enabled, the optional real suite passed **7/7** again
+  (real faster-whisper, AISHELL, silence VAD, loopback yt-dlp→worker, ffmpeg
+  JPEG). External URLs still use the resolved proxy.
 - **Final checks after cleanup**: `npm run check` → **123 tests, 116 pass, 0 fail,
   7 optional skipped**; package ok (69 files, 765.5 KiB); schema ok (13 tools,
-  9,957 chars); skills in sync; `git diff --check` clean. `git status` shows
+  9,957 chars); skills in sync; optional real suite 7/7 pass; `git diff --check`
+  clean. `git status` shows
   only our modified files plus untracked `research/usage-audit/`.
