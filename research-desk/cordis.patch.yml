@@ -18,6 +18,8 @@
         asrPythonPath: ''
         asrModelPath: ''
         asrLanguage: auto
+        # Optional <=800-char domain hint (names/terms) passed as initial_prompt.
+        asrPrompt: ''
         asrTimeoutMs: 1800000
         # Zotero data directory for the read-only DB-copy fallback.
         # Empty = $ZOTERO_DATA_DIR or ~/Zotero; only used when the local API is unreachable.

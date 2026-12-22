@@ -65,6 +65,20 @@
 - **VAD negative control**: 99.8 s Bilibili clip with no usable narration →
   `status=empty, reason=no-speech-after-vad` in 1.6 s; a no-VAD diagnostic run
   produced only hallucinated caption text, confirming VAD gate value.
+- **Longer-duration ASR stability**: concatenated the 60 s Chinese news clip
+  four times (3:59.91 audio, same real speech) and ran the local worker
+  directly: `status=ok`, `used=true`, 144 segments, 1,455 words, 125.188 s
+  inference + 0.911 s model load, wall 126.6 s (~1.9× realtime on CPU small).
+  No crash, no truncation, no error; this is a synthetic repeat, not a claim
+  about arbitrary multi-ten-minute public videos. Text errors remained the
+  same homophone/proper-name class.
+- **Optional domain prompt (`asrPrompt`, ≤800 chars)** was added to the
+  worker/host config and tested on the same 60 s clip with a hint list
+  (`DeepSeek V4.1、Qwen、千问、Token、算力、订阅与用量…`): wall 33.6 s,
+  25 segments, 365 words, `status=ok`; first mentions improved from
+  “Deepsea 4.1 / 两亿额度 / 当场近照” to “DeepSeek 4.1 / 每日2亿额度 / 进账”.
+  Later occurrences still had “Deepsea / 千问四 / 制补5.3”, so this is a
+  partial aid, not a guarantee. Only one clip was checked.
 - **Live curl fallback** (added after retesting Vimeo): Node TLS was reset on
   Vimeo/YouTube in this environment; `transport.js` now falls back to OS
   `curl` through the same proxy only for transport resets. Vimeo public

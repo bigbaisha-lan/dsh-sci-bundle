@@ -54,6 +54,7 @@ configuration:
 | `asrPythonPath` | `''` | Python interpreter for the local worker. Empty → env/local env `RD_ASR_PYTHON`. |
 | `asrModelPath` | `''` | Local CTranslate2/faster-whisper model directory. Empty → `RD_ASR_MODEL`. Missing model is reported, never downloaded. |
 | `asrLanguage` | `auto` | `auto` or ISO code such as `zh`/`en`. Explicit `zh` adds a Simplified-Chinese prompt. |
+| `asrPrompt` | `''` | Optional ≤800-char domain/name hint passed as `initial_prompt` (combines with the Simplified-Chinese prompt for `zh`). |
 | `asrTimeoutMs` | `1800000` | Wall-clock timeout per transcription. |
 | `proxy` | `auto` (bundle patch) | HTTP proxy for API/search requests: `''` follows env only, `auto` also probes common local ports, or explicit `http(s)://...`. Browser/yt-dlp use the same resolved proxy. |
 | `browserAccess` | `true` | Enable the dedicated work-browser platform layer. Disable for public-API-only use. |

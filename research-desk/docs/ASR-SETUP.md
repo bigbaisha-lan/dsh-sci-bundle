@@ -33,7 +33,10 @@ RD_ASR_MODEL=C:\path\to\models\faster-whisper-small
 
 `asrLanguage: zh` adds a Simplified-Chinese prompt and is recommended for
 Chinese-only work; `auto` detects language per file. `asrTimeoutMs` defaults
-to 30 minutes per transcription. `asr: host` remains the legacy 45-second
+to 30 minutes per transcription. `asrPrompt` is an optional ≤800-character
+domain hint (for example proper names, product terms, numbers) passed as
+`initial_prompt`; for `zh` it is combined with the Simplified-Chinese prompt.
+`asr: host` remains the legacy 45-second
 host-provider fallback; `asr: off` disables ASR; `endpoint` is not implemented.
 
 ## 4. What you get

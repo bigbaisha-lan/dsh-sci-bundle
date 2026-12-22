@@ -163,6 +163,7 @@ def main() -> int:
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--compute-type", default="int8")
     parser.add_argument("--beam-size", type=int, default=5)
+    parser.add_argument("--prompt", default="", help="optional short domain hint (term list, names, numbers)")
     args = parser.parse_args()
 
     model_path = Path(args.model).resolve()
@@ -208,11 +209,14 @@ def main() -> int:
             "condition_on_previous_text": False,
             "hallucination_silence_threshold": 2.0,
         }
+        custom_prompt = str(args.prompt or "").strip()[:800]
         prompt = ""
         if language is not None:
             kwargs["language"] = language
-            if language == "zh":
-                prompt = DEFAULT_ZH_PROMPT
+        if custom_prompt:
+            prompt = f"{DEFAULT_ZH_PROMPT} {custom_prompt}" if language == "zh" else custom_prompt
+        elif language == "zh":
+            prompt = DEFAULT_ZH_PROMPT
         if prompt:
             kwargs["initial_prompt"] = prompt
 

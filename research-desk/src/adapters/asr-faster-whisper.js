@@ -287,8 +287,8 @@ function envelopeFromNormalized(normalized, meta) {
   };
 }
 
-function buildWorkerArgs({ modelPath, audioPath, language, device = 'cpu', computeType = 'int8', beamSize = 5 }) {
-  return [
+function buildWorkerArgs({ modelPath, audioPath, language, device = 'cpu', computeType = 'int8', beamSize = 5, prompt = '' }) {
+  const args = [
     '-B', '-u', WORKER_PATH,
     '--model', modelPath,
     '--audio', audioPath,
@@ -298,6 +298,8 @@ function buildWorkerArgs({ modelPath, audioPath, language, device = 'cpu', compu
     '--compute-type', computeType,
     '--beam-size', String(beamSize),
   ];
+  if (typeof prompt === 'string' && prompt.trim() !== '') args.push('--prompt', prompt.trim().slice(0, 800));
+  return args;
 }
 
 function spawnCollected(bin, args, { timeoutMs = 5000, env, maxStderr = MAX_STDERR_CHARS, maxStdout = MAX_STDOUT_CHARS, signal } = {}) {
@@ -355,7 +357,7 @@ function spawnCollected(bin, args, { timeoutMs = 5000, env, maxStderr = MAX_STDE
   });
 }
 
-async function defaultRunWorker({ pythonPath, modelPath, audioPath, language, timeoutMs, signal }) {
+async function defaultRunWorker({ pythonPath, modelPath, audioPath, language, timeoutMs, signal, prompt = '' }) {
   const env = {
     ...process.env,
     PYTHONUTF8: '1',
@@ -363,7 +365,7 @@ async function defaultRunWorker({ pythonPath, modelPath, audioPath, language, ti
     HF_HUB_OFFLINE: '1',
     TRANSFORMERS_OFFLINE: '1',
   };
-  const r = await spawnCollected(pythonPath, buildWorkerArgs({ modelPath, audioPath, language }), {
+  const r = await spawnCollected(pythonPath, buildWorkerArgs({ modelPath, audioPath, language, prompt }), {
     timeoutMs, env, signal, maxStderr: MAX_STDERR_CHARS, maxStdout: MAX_RESULT_BYTES + 1024 * 1024,
   });
   if (r.timedOut || r.aborted || r.code !== 0) return r;
@@ -397,6 +399,7 @@ export async function transcribeAudioWithFasterWhisper({
       language: inspected.language === 'auto' ? null : inspected.language,
       timeoutMs: effectiveTimeout,
       signal,
+      prompt: typeof cfg?.asrPrompt === 'string' ? cfg.asrPrompt : '',
     });
     if (r?.timedOut) return localFailure({ attempted: true, engineVersion: inspected.engineVersion, model: inspected.model }, STATUS.TIMEOUT, 'asr-timeout', { timeoutMs: effectiveTimeout });
     if (r?.aborted) return localFailure({ attempted: true, engineVersion: inspected.engineVersion, model: inspected.model }, STATUS.ERROR, 'asr-cancelled');

@@ -71,6 +71,7 @@ export function apply(ctx, config = {}) {
     asrPythonPath: (typeof config?.asrPythonPath === 'string' && config.asrPythonPath.trim() !== '' ? config.asrPythonPath.trim() : localRuntimeSetting('RD_ASR_PYTHON')),
     asrModelPath: (typeof config?.asrModelPath === 'string' && config.asrModelPath.trim() !== '' ? config.asrModelPath.trim() : localRuntimeSetting('RD_ASR_MODEL')),
     asrLanguage: typeof config?.asrLanguage === 'string' && config.asrLanguage.trim() !== '' ? config.asrLanguage.trim() : 'auto',
+    asrPrompt: typeof config?.asrPrompt === 'string' ? config.asrPrompt.trim().slice(0, 800) : '',
     asrTimeoutMs: Number.isFinite(Number(config?.asrTimeoutMs)) && Number(config.asrTimeoutMs) > 0 ? Number(config.asrTimeoutMs) : 30 * 60 * 1000,
     cdpPort: Number.isInteger(config?.cdpPort) && config.cdpPort > 0 ? config.cdpPort : 9222,
     cdpAllowHosts: Array.isArray(config?.cdpAllowHosts) ? config.cdpAllowHosts.filter((h) => typeof h === 'string' && h !== '') : [],

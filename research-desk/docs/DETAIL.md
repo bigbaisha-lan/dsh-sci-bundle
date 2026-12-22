@@ -109,7 +109,10 @@ for generic `scope=user-session` URLs outside the known platforms.
   never silently fall back to host. Output marks `timestampPrecision='word'`
   only when every segment has real engine words and untruncated; otherwise it
   reports segment precision/truncation. Low confidence and repetitive
-  hallucinations carry flags. The legacy `asr=host` path remains available
+  hallucinations carry flags. Optional `asrPrompt` supplies a short domain
+  hint (names/terms) as `initial_prompt` and is combined with the zh prompt;
+  it helps some proper nouns but does not guarantee correction. The legacy
+  `asr=host` path remains available
   (45 s chunks, chunk-boundary timestamps).
 - `rd_writing(op=dissect)` reads 5–10 PDFs (TOC first, font-size fallback) and
   now returns real section-body statistics: sentence count, judgement count and
