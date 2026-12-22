@@ -81,7 +81,7 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
         query: { type: 'string' }, engine: { type: 'string' }, platform: { type: 'string' }, discovery: { type: 'object' },
         urls: { type: 'array' }, files: { type: 'array' }, errors: { type: 'array' }, notes: { type: 'array' },
         session: { type: 'object' }, diagnostics: { type: 'object' }, browser: { type: 'object' },
-        info: { type: 'object' }, kind: { type: 'string' }, needsUserAction: { type: 'boolean' }, total: { type: ['number', 'null'] },
+        info: { type: 'object' }, kind: { type: 'string' }, needsUserAction: { type: 'boolean' },
       }),
       render: renderText((v) => {
         if (v.mode === 'discovery') {
