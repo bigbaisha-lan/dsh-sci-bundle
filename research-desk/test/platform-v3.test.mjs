@@ -16,6 +16,8 @@ test('platform registry covers the 13 user-chosen platforms plus web', () => {
   }
   assert.ok(!PLATFORM_IDS.includes('reddit'), 'reddit was replaced by facebook');
   assert.equal(getPlatform('twitter').id, 'x');
+  const ttFallbacks = PLATFORM_DEFS.tiktok.fallbackSearchUrls.map((fn) => fn('deepseek'));
+  assert.deepEqual(ttFallbacks, ['https://www.tiktok.com/discover/deepseek', 'https://www.tiktok.com/tag/deepseek']);
 });
 
 test('host allowlist is exact per platform and rejects lookalike/private hosts', () => {

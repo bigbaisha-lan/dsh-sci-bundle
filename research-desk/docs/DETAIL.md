@@ -71,6 +71,9 @@ Accounts and Vimeo (+ generic `web`).
   domain (`engine=host-web-search-fallback`, `provenanceGrade=search-result-lead`).
   That is lead-only, explicitly not a logged-in search and never evidence
   until the item is opened.
+  Separately, when TikTok's standard `/search` page returns no items while
+  logged out, the handler retries the platform's public `/discover/<query>`
+  and `/tag/<query>` pages and labels results `engine=work-browser-discovery`.
 - `mode=url` / legacy `mode=platform`: GitHub/YouTube/Bilibili/Vimeo/X use
   stable public adapters first where sensible; browser-first platforms read
   the logged-in visible page. `scope=public` refuses the work profile for

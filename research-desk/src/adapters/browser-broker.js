@@ -268,14 +268,23 @@ const HARVEST_EXPRESSION = `(() => {
   for (const a of Array.from(document.querySelectorAll('a[href]'))) {
     const href = a.href || '';
     if (!/^https?:/i.test(href)) continue;
-    const text = norm(a.innerText || a.getAttribute('aria-label') || a.getAttribute('title') || '').slice(0, 300);
-    if (!text) continue;
+    const txt = norm(a.innerText || a.getAttribute('aria-label') || a.getAttribute('title') || '');
+    const imgAlt = norm((a.querySelector('img') && a.querySelector('img').getAttribute('alt')) || '');
+    const text = (imgAlt.length > txt.length ? imgAlt : txt).slice(0, 300);
     let context = '';
-    const holder = a.closest('article, li, [data-testid="tweet"], [data-testid="result"], [role="article"], .news-list li, .result, .note-item, .Card, .video-card, .bili-video-card');
+    const holder = a.closest('article, li, [data-testid="tweet"], [data-testid="result"], [role="article"], .news-list li, .result, .note-item, .Card, .video-card, .bili-video-card, [data-e2e="search-card-container"], [data-e2e="search_video-item"], [data-e2e*="video-item"]');
     if (holder && holder !== a) context = clean(holder.innerText || '', 500);
-    if (!context) {
+    if (!context || context === text || (context.length < text.length + 8 && text.length < 40)) {
       let p = a.parentElement;
-      for (let i = 0; i < 3 && p; i++) { const t = clean(p.innerText || '', 500); if (t && t.length >= text.length) context = t; p = p.parentElement; }
+      for (let i = 0; i < 7 && p; i++) {
+        const t = clean(p.innerText || '', 600);
+        const nt = norm(t);
+        if (nt && nt.length >= Math.max(txt.length + 8, 24)) {
+          context = t;
+          if (nt.length >= Math.min(120, txt.length + 40)) break;
+        }
+        p = p.parentElement;
+      }
     }
     links.push({ href, text, title: norm(a.getAttribute('title') || '').slice(0, 200), context });
     if (links.length >= 3000) break;

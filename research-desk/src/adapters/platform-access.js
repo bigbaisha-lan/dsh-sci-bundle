@@ -75,29 +75,50 @@ export async function searchPlatformBrowser(platform, query, { cfg, maxResults =
   const def = getPlatform(platform);
   if (!def || def.id === 'web' || typeof def.searchUrl !== 'function') return { status: STATUS.UNSUPPORTED, engine: 'none', items: [], errors: [{ status: STATUS.UNSUPPORTED, reason: 'platform-search-unsupported' }] };
   if (scope === 'public') return { status: STATUS.LOGIN_REQUIRED, engine: 'none', items: [], errors: [{ status: STATUS.LOGIN_REQUIRED, reason: 'public-search-unavailable', notes: [`Use scope=auto or user-session to search ${def.name} through the dedicated work browser.`] }] };
-  const r = await browsePage(cfg, {
-    url: def.searchUrl(query), scrollSteps: def.scrollSteps ?? 1, settleMs: def.settleMs ?? 4500, timeoutMs: 32000,
-  });
-  if (r.status !== STATUS.OK) {
-    if (r.status === STATUS.TIMEOUT) return { status: STATUS.TIMEOUT, engine: 'work-browser', items: [], errors: [{ status: STATUS.TIMEOUT, reason: 'browser-timeout', notes: [r.detail || 'page did not finish loading'] }] };
-    if (r.status === STATUS.ERROR || r.reason === 'browse-failed') {
-      return { status: STATUS.ERROR, engine: 'work-browser', items: [], errors: [{ status: STATUS.ERROR, reason: r.reason ?? 'browse-failed', notes: [r.detail || 'work browser failed to read the page'] }] };
+  const limit = Math.min(Math.max(1, Number(maxResults) || 10), 20);
+  const candidates = [{ url: def.searchUrl(query), kind: 'work-browser' }];
+  for (const makeUrl of def.fallbackSearchUrls ?? []) candidates.push({ url: makeUrl(query), kind: 'work-browser-discovery' });
+  let lastFailure = null; let lastEmpty = null;
+  for (const candidate of candidates) {
+    // eslint-disable-next-line no-await-in-loop
+    const r = await browsePage(cfg, {
+      url: candidate.url, scrollSteps: def.scrollSteps ?? 1, settleMs: def.settleMs ?? 4500, timeoutMs: 32000,
+    });
+    if (r.status !== STATUS.OK) {
+      if (r.status === STATUS.TIMEOUT) { lastFailure = { status: STATUS.TIMEOUT, engine: 'work-browser', items: [], errors: [{ status: STATUS.TIMEOUT, reason: 'browser-timeout', notes: [r.detail || 'page did not finish loading'] }], browser: { port: r.browser?.port, launched: r.browser?.launched } }; continue; }
+      if (r.status === STATUS.ERROR || r.reason === 'browse-failed') { lastFailure = { status: STATUS.ERROR, engine: 'work-browser', items: [], errors: [{ status: STATUS.ERROR, reason: r.reason ?? 'browse-failed', notes: [r.detail || 'work browser failed to read the page'] }], browser: { port: r.browser?.port, launched: r.browser?.launched } }; continue; }
+      lastFailure = {
+        status: r.status, engine: 'work-browser', items: [], errors: [{ status: r.status, reason: r.gate?.type === 'login' ? 'login-required' : r.gate?.type === 'captcha' ? 'human-verification' : (r.reason ?? 'blocked'), notes: r.gate ? [r.gate.note] : (r.notes ?? []) }],
+        browser: { port: r.browser?.port, launched: r.browser?.launched },
+      };
+      continue;
     }
-    return {
-      status: r.status, engine: 'work-browser', items: [], errors: [{ status: r.status, reason: r.gate?.type === 'login' ? 'login-required' : r.gate?.type === 'captcha' ? 'human-verification' : (r.reason ?? 'blocked'), notes: r.gate ? [r.gate.note] : (r.notes ?? []) }],
-      browser: { port: r.browser?.port, launched: r.browser?.launched },
+    const results = cleanBrowserResults(def, r.page, limit);
+    if (results.length > 0) {
+      const items = results.map((x) => browserItem(def.id, x, def, query));
+      const diagnostics = { title: String(r.page?.title || '').slice(0, 120), url: String(r.finalUrl || candidate.url).slice(0, 180), chars: String(r.page?.text || '').length, links: r.page?.links?.length ?? 0, gate: r.gate?.type ?? null };
+      return {
+        status: STATUS.OK, engine: candidate.kind, items, trunc: false,
+        ...(candidate.kind === 'work-browser-discovery' ? { notes: [`${def.name} standard search URL yielded no results; results came from the platform's public discovery/tag page for the same query.`] } : {}),
+        errors: [], diagnostics, browser: { port: r.browser?.port, launched: r.browser?.launched },
+      };
+    }
+    lastEmpty = {
+      r, candidate,
+      diagnostics: { title: String(r.page?.title || '').slice(0, 120), url: String(r.finalUrl || candidate.url).slice(0, 180), chars: String(r.page?.text || '').length, links: r.page?.links?.length ?? 0, gate: r.gate?.type ?? null },
     };
   }
-  const results = cleanBrowserResults(def, r.page, Math.min(Math.max(1, Number(maxResults) || 10), 20));
-  const items = results.map((x) => browserItem(def.id, x, def, query));
-  const diagnostics = { title: String(r.page?.title || '').slice(0, 120), url: String(r.finalUrl || '').slice(0, 180), chars: String(r.page?.text || '').length, links: r.page?.links?.length ?? 0, gate: r.gate?.type ?? null };
+  if (lastFailure && !lastEmpty) return lastFailure;
+  const r = lastEmpty?.r; const candidate = lastEmpty?.candidate ?? candidates[0];
+  const diagnostics = lastEmpty?.diagnostics ?? { title: '', url: candidate.url, chars: 0, links: 0, gate: null };
   return {
-    status: items.length > 0 ? STATUS.OK : STATUS.EMPTY, engine: 'work-browser', items, trunc: false,
-    errors: items.length > 0 ? [] : [{ status: STATUS.EMPTY, reason: r.gate?.type === 'login' ? 'login-required' : 'no-results-extracted', notes: [
-      r.gate ? r.gate.note : `No result links were extracted from the ${def.name} page. It may need the user to log in, complete verification, or the page layout may have changed.`,
+    status: STATUS.EMPTY, engine: 'work-browser', items: [], trunc: false,
+    errors: [{ status: STATUS.EMPTY, reason: 'no-results-extracted', notes: [
+      `No result links were extracted from the ${def.name} page${candidates.length > 1 ? ' (including its public discovery/tag fallback)' : ''}. It may need the user to log in, complete verification, or the page layout may have changed.`,
       `page title: ${diagnostics.title || '(empty)'}; visible chars: ${diagnostics.chars}`,
+      ...(lastFailure?.errors?.flatMap((e) => e.notes ?? []) ?? []),
     ] }],
-    diagnostics, browser: { port: r.browser?.port, launched: r.browser?.launched },
+    diagnostics, browser: { port: r?.browser?.port, launched: r?.browser?.launched },
   };
 }
 

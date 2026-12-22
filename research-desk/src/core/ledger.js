@@ -53,12 +53,19 @@ async function withWriteLock(kbRoot, fn) {
       handle = await fs.open(lockPath, 'wx');
       break;
     } catch (error) {
-      if (error?.code !== 'EEXIST') throw error;
+      // On Windows an exclusive open of a lock file that another writer is
+      // concurrently creating/releasing can surface EPERM/EACCES/EBUSY instead
+      // of EEXIST. Treat those as contention only when the lock path exists;
+      // if it vanished, retry the exclusive create. Other errors still throw.
+      if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(error?.code)) throw error;
       let stat;
       try {
         stat = await fs.stat(lockPath);
       } catch (statError) {
-        if (statError?.code === 'ENOENT') continue;
+        if (statError?.code === 'ENOENT') {
+          if (error?.code === 'EEXIST') continue;
+          throw error;
+        }
         throw statError;
       }
       if (Date.now() - stat.mtimeMs > LOCK_STALE_MS) {

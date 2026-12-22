@@ -41,6 +41,12 @@
 - `npm run check`: **122 tests, 115 pass, 0 fail, 7 skipped** (real-env tests are
   opt-in); skills in sync; package ok; schema budget ok
   (13 tools, 9,957 chars, headroom 43).
+- **Windows lock robustness**: a full-suite run once hit `EPERM` opening
+  `.write.lock` during the 12-way concurrent ledger test. `withWriteLock` now
+  treats Windows `EPERM/EACCES/EBUSY` as contention only when the lock path
+  exists (and still throws true permission errors when it does not); the
+  ledger-lock test was rerun 5× (3/3 pass each). Full `npm run check` then
+  passed 122/115/0/7.
 - `RD_ASR_REAL=1 RD_MEDIA_REAL=1 node --test test/asr-real.test.mjs test/media-real.test.mjs`:
   **7/7 pass** — real faster-whisper small, AISHELL human sample, silence
   negative control, loopback yt-dlp→worker, real ffmpeg JPEG frame (30,734 bytes).
@@ -130,7 +136,7 @@ Headless public probe with the local HTTP proxy `127.0.0.1:7897` on 2026-12-22:
 | Vimeo | public oEmbed ok via curl; page login hCaptcha in headless | public read verified; search/login pending user verification |
 | X | after manual login: search returned 5 real posts (`work-browser`, title `deepseek harness - Search / X`); post detail returned 455 chars of tweet text | logged-in search + detail verified |
 | Douyin | after manual login: search returned 6 videos (`work-browser`); detail `7695788511827365130` returned 82 visible chars + 12 images + 2 media entries | logged-in search + detail verified; media collection link still unsupported |
-| TikTok | regional page (“discontinued operating TikTok in Hong Kong”) | needs another authorized network node |
+| TikTok | on the first proxy node returned “discontinued operating TikTok in Hong Kong”; after the user switched to a non-HK authorized node: public video detail `@scout2015/video/6718335390845095173` → `ok`, 93 chars, extractor `video-desc`; standard `/search` returned no items while logged out, public `/discover/deepseek` returned real video leads → `engine=work-browser-discovery`, 5 items with titles. yt-dlp media failed with `Unexpected response from webpage request`. | search via public discovery + detail verified; media/yt-dlp still failed |
 | Facebook | after manual login: search returned 4 real posts (noise `Reels`/`Marketplace` filtered out); detail returned 3,242 chars of main post text, title + author `Alan Dao` | logged-in search + detail verified |
 | WeChat | public article read via work browser (`#js_content`) ok; host-search discovery fallback tested; Sogou page empty in headless | article read + fallback verified; Sogou search needs user verification |
 | Xiaohongshu | network-risk login restriction | needs user login/network |
@@ -158,24 +164,33 @@ manually logged in to X, Douyin and Facebook. Live logged-in checks on
   `facebook-main-post-article`. Regression test added for Facebook URL
   filtering.
 - TikTok search was retried after user login and still returns `blocked`
-  (`region` — “discontinued operating TikTok in Hong Kong”), so it cannot be
-  verified on the current proxy node. Xiaohongshu/Zhihu/Weibo/Kuaishou/Sogou
-  search were not logged in/verified.
+  (`region` — “discontinued operating TikTok in Hong Kong”) until the user
+  switched to another authorized node. After the switch, TikTok returned to
+  normal: the public video detail above worked, and although `/search` still
+  gave no items while logged out, the new public `/discover/<query>` fallback
+  returned 5 real video leads with titles/URLs
+  (`engine=work-browser-discovery`). The browser harvest was also improved to
+  read card context from wider ancestors and use image alt text, so TikTok
+  cards get descriptive titles. TikTok yt-dlp media download still failed
+  (`Unexpected response from webpage request`) and is reported honestly.
+  Xiaohongshu/Zhihu/Weibo/Kuaishou/Sogou search were not logged in/verified.
 
-Of the agreed minimum 8, **7 are now live verified** (GitHub, YouTube,
-Bilibili, X search+detail, Douyin search+detail, Facebook search+detail,
-WeChat read + fallback discovery). **TikTok is the only minimum-8 platform
-still blocked by the current network region.** Overall platforms with a live
-verified capability: **8** (the seven above + Vimeo public oEmbed; WeChat
-search is a lead-only host fallback, not a logged-in Sogou search).
-No captcha was bypassed.
+Of the agreed minimum 8, **all 8 are now live verified for search/read**
+(GitHub, YouTube, Bilibili, X search+detail, Douyin search+detail, Facebook
+search+detail, WeChat read + fallback discovery, TikTok public discovery
+search + detail). Overall platforms with a live verified capability: **9**
+(the eight above + Vimeo public oEmbed). Honest caveats: WeChat search is a
+lead-only host fallback (not logged-in Sogou search); TikTok search uses the
+public discovery/tag fallback (not logged-in `/search`) and TikTok yt-dlp
+media failed. No captcha was bypassed.
 
 ## Remaining limitations
 
 - X/Douyin/Facebook logged-in checks passed after the user's manual login.
-  TikTok is still region-blocked on the current proxy node; it needs another
-  authorized network or official API, not evasion. WeChat Sogou search and
-  Xiaohongshu/Zhihu/Weibo/Kuaishou remain unverified (no login/user
+  After switching to a non-HK authorized node, TikTok public discovery search
+  and detail passed; logged-in TikTok `/search` and yt-dlp media remain
+  unverified (yt-dlp failed on this environment). WeChat Sogou logged-in search
+  and Xiaohongshu/Zhihu/Weibo/Kuaishou remain unverified (no login/user
   verification in the dedicated window).
 - Platform DOM selectors are generic and may need updating when layouts change.
 - Local ASR is verified on short/medium real audio, not stress-tested on

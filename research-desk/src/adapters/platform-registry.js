@@ -135,6 +135,7 @@ export const PLATFORM_DEFS = Object.freeze({
     id: 'tiktok', name: 'TikTok', kind: 'video', hosts: ['tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com'],
     home: 'https://www.tiktok.com/', loginUrl: 'https://www.tiktok.com/login',
     searchUrl: (q) => `https://www.tiktok.com/search?q=${enc(q)}`,
+    fallbackSearchUrls: [(q) => `https://www.tiktok.com/discover/${enc(q)}`, (q) => `https://www.tiktok.com/tag/${enc(q)}`],
     canonicalize: canonicalTiktok, browserSearch: true, scrollSteps: 1, settleMs: 5000,
     detailSelectors: { content: ['[data-e2e="video-desc"]', '[data-e2e="browse-video-desc"]', '[data-e2e="search-video-desc"]', 'main'], title: ['h1[data-e2e="video-desc"]', 'h1'], author: ['[data-e2e="video-author-name"]', '[data-e2e="browse-username"]', '[data-e2e="user-name"]'] },
     media: { ytdlp: true, transcript: true },
