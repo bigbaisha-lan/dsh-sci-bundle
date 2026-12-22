@@ -74,9 +74,19 @@ function canonicalVimeo(href) {
   return m ? `https://vimeo.com/${m[1]}` : null;
 }
 function canonicalFacebook(href) {
-  if (!/facebook\.com\/(?:[^/]+\/(?:posts|videos|photos)\/|permalink\.php|watch\/?\?v=|reel\/|story\.php|share\/[a-zA-Z0-9]+|groups\/[^/]+\/posts\/)/u.test(href)) return null;
   try {
     const u = new URL(href);
+    const hostOk = /(?:^|\.)facebook\.com$/iu.test(u.hostname);
+    if (!hostOk) return null;
+    const path = u.pathname;
+    const reserved = /^(?:search|reel|watch|marketplace|share|permalink\.php|story\.php|photo\.php)$/iu;
+    const first = path.split('/').filter(Boolean)[0] ?? '';
+    const content = (/^\/(?:groups\/[^/]+\/posts\/[^/]+|[^/]+\/(?:posts|photos|videos)\/[^/]+)/u.test(path) && !reserved.test(first))
+      || (/^\/reel\/\d+/u.test(path))
+      || (/^\/share\/[A-Za-z0-9]+/u.test(path))
+      || (/^\/(?:permalink|story|photo)\.php$/u.test(path) && (u.searchParams.has('story_fbid') || u.searchParams.has('fbid')))
+      || (/^\/watch\/?$/u.test(path) && /^\d+$/u.test(u.searchParams.get('v') ?? ''));
+    if (!content) return null;
     for (const k of [...u.searchParams.keys()]) if (/^(utm_|__cft__|__tn__|ref$|mibextid$|rdid$)/iu.test(k)) u.searchParams.delete(k);
     return u.toString().replace(/\/$/u, '');
   } catch { return stripHash(href); }
@@ -282,11 +292,22 @@ export function buildDetailExpression(def) {
       const k = m.getAttribute('property') || m.getAttribute('name');
       if (k && /^(og:|twitter:|description|author|article:|video:|music:)/i.test(k)) meta[k] = norm(m.content || '').slice(0, 1000);
     }
-    const main = pick(${content});
+    const isFacebook = ${def.id === 'facebook'};
+    const fbArts = isFacebook ? Array.from(document.querySelectorAll('[role="article"]')) : [];
+    const pathKey = location.pathname.replace(/\\/+$/u, '');
+    const fbCandidates = isFacebook ? fbArts.filter((a) => { const t = norm(a.innerText); return t.length > 40 && !/(推荐帖子|Suggested for you|相关推荐)/iu.test(t); }) : [];
+    const fbPost = isFacebook ? (fbCandidates.find((a) => Array.from(a.querySelectorAll('a[href]')).some((x) => {
+      try { return new URL(x.href).pathname.replace(/\\/+$/u, '') === pathKey; } catch { return false; }
+    })) || fbCandidates.sort((a, b) => norm(b.innerText).length - norm(a.innerText).length)[0] || null) : null;
+    const main = fbPost ? { text: clean(fbPost.innerText || '', 40000), selector: 'facebook-main-post-article' } : pick(${content});
     const fallback = document.querySelector('article, main');
     const text = main ? main.text : clean((fallback && fallback.innerText) || (document.body && document.body.innerText) || '', 40000);
-    const title = pickText(${titleSels}) || meta['og:title'] || meta['twitter:title'] || norm(document.title || '');
-    const author = pickText(${authorSels}) || meta.author || meta['article:author'] || meta['twitter:creator'] || '';
+    const title = isFacebook ? norm((document.title || '').replace(/^\\(\\d+\\)\\s*/u, '').replace(/\\s*\\|\\s*Facebook$/iu, '')) : (pickText(${titleSels}) || meta['og:title'] || meta['twitter:title'] || norm(document.title || ''));
+    let author = isFacebook ? '' : (pickText(${authorSels}) || meta.author || meta['article:author'] || meta['twitter:creator'] || '');
+    if (isFacebook) {
+      const lines = (fbPost?.innerText || '').split(/\\n+/u).map((x) => norm(x)).filter(Boolean);
+      author = lines.find((l) => l !== '作者' && l !== 'Author' && l.length > 1 && l.length < 120 && !/^\\d|前$|ago$/u.test(l)) || '';
+    }
     const timeEl = document.querySelector('meta[property="article:published_time"]');
     const timeTag = document.querySelector('time[datetime]');
     const publishedAt = (timeEl && timeEl.content) || (timeTag && timeTag.getAttribute('datetime')) || '';

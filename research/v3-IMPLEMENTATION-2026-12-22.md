@@ -128,31 +128,55 @@ Headless public probe with the local HTTP proxy `127.0.0.1:7897` on 2026-12-22:
 | YouTube | search/audio/transcript/detail ok (browser + public oEmbed/watch via curl) | verified |
 | Bilibili | search/detail/audio ok | verified |
 | Vimeo | public oEmbed ok via curl; page login hCaptcha in headless | public read verified; search/login pending user verification |
-| X | public single-post page read ok in visible work browser; headless search HTTP 403; visible search redirects to login onboarding | public read verified; logged-in search needs user login |
-| Douyin | public short-video page read ok in visible work browser; headless search shows captcha (`验证码中间页`); media collection link unsupported | public read verified; search/media need login or direct video URL |
+| X | after manual login: search returned 5 real posts (`work-browser`, title `deepseek harness - Search / X`); post detail returned 455 chars of tweet text | logged-in search + detail verified |
+| Douyin | after manual login: search returned 6 videos (`work-browser`); detail `7695788511827365130` returned 82 visible chars + 12 images + 2 media entries | logged-in search + detail verified; media collection link still unsupported |
 | TikTok | regional page (“discontinued operating TikTok in Hong Kong”) | needs another authorized network node |
-| Facebook | login page / headless not-found | needs user login |
+| Facebook | after manual login: search returned 4 real posts (noise `Reels`/`Marketplace` filtered out); detail returned 3,242 chars of main post text, title + author `Alan Dao` | logged-in search + detail verified |
 | WeChat | public article read via work browser (`#js_content`) ok; host-search discovery fallback tested; Sogou page empty in headless | article read + fallback verified; Sogou search needs user verification |
 | Xiaohongshu | network-risk login restriction | needs user login/network |
 | Zhihu | HTTP 40362 anomaly restriction | needs user login/network |
 | Weibo | redirects to login | needs user login |
 | Kuaishou | JSON result 2 anti-bot | needs user login/network |
 
-A visible dedicated Edge was launched on port 9222 with login tabs for X,
-Douyin, TikTok, Facebook, WeChat/Sogou and Vimeo for the user to log in by hand.
-At the last check before handoff, no login had been completed. Of the required
-minimum 8, **6 have live verified public read/discovery/search capability**
-(GitHub, YouTube, Bilibili, X read, Douyin read, WeChat read + discovery
-fallback), but **logged-in search on X/Douyin and TikTok/Facebook remain
-pending user login or an authorized network node**. No captcha was bypassed.
-Overall platforms with a live verified capability: 7 (the six above + Vimeo
-public read; Xiaohongshu/Zhihu/Weibo/Kuaishou not yet verified live).
+A visible dedicated Edge was launched on port 9222 with login tabs. The user
+manually logged in to X, Douyin and Facebook. Live logged-in checks on
+2026-12-22:
+
+- X search `deepseek harness` → `status=ok`, `engine=work-browser`, 5 posts;
+  detail `x.com/tianyi/status/2133951673626144982` → `status=ok`,
+  `browser-cdp`, 455 chars, full tweet text. X search had returned
+  `login_required` before login, confirming the gate changed only after the
+  user's manual login.
+- Douyin search `deepseek harness` → `status=ok`, 6 videos; detail
+  `douyin.com/video/7695788511827365130` → `status=ok`, title, 82 visible
+  chars, 12 images, 2 media entries.
+- Facebook search `deepseek` → `status=ok`, 4 real posts after filtering
+  navigation (`Reels`, `Marketplace`). Detail of Alan Dao's post initially
+  picked a recommended-post article; the Facebook-specific extractor now
+  selects the article matching the post path / excluding “推荐帖子” and returns
+  title, author `Alan Dao`, 3,242 chars of the actual post, extractor
+  `facebook-main-post-article`. Regression test added for Facebook URL
+  filtering.
+- TikTok search was retried after user login and still returns `blocked`
+  (`region` — “discontinued operating TikTok in Hong Kong”), so it cannot be
+  verified on the current proxy node. Xiaohongshu/Zhihu/Weibo/Kuaishou/Sogou
+  search were not logged in/verified.
+
+Of the agreed minimum 8, **7 are now live verified** (GitHub, YouTube,
+Bilibili, X search+detail, Douyin search+detail, Facebook search+detail,
+WeChat read + fallback discovery). **TikTok is the only minimum-8 platform
+still blocked by the current network region.** Overall platforms with a live
+verified capability: **8** (the seven above + Vimeo public oEmbed; WeChat
+search is a lead-only host fallback, not a logged-in Sogou search).
+No captcha was bypassed.
 
 ## Remaining limitations
 
-- Live X/Douyin/TikTok/Facebook/WeChat verification depends on user login in
-  the dedicated window; TikTok region block may require a different authorized
-  network, not evasion.
+- X/Douyin/Facebook logged-in checks passed after the user's manual login.
+  TikTok is still region-blocked on the current proxy node; it needs another
+  authorized network or official API, not evasion. WeChat Sogou search and
+  Xiaohongshu/Zhihu/Weibo/Kuaishou remain unverified (no login/user
+  verification in the dedicated window).
 - Platform DOM selectors are generic and may need updating when layouts change.
 - Local ASR is verified on short/medium real audio, not stress-tested on
   multi-ten-minute videos; word timestamps lack external alignment validation;

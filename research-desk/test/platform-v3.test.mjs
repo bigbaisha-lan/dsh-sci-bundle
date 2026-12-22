@@ -56,6 +56,16 @@ test('harvestResults canonicalizes, dedupes and drops navigation noise', () => {
   assert.equal(bili.length, 1);
   assert.equal(bili[0].canonical, 'https://www.bilibili.com/video/BV1i24P6rEmt/');
   assert.match(bili[0].title, /DeepSeek Harness/);
+
+  const fb = harvestResults(PLATFORM_DEFS.facebook, { links: [
+    { href: 'https://www.facebook.com/reel/?s=tab', title: 'Reels' },
+    { href: 'https://www.facebook.com/search/videos/?q=deepseek', title: 'Marketplace' },
+    { href: 'https://www.facebook.com/alandaonet/posts/pfbid02syZ4FqPWSa8MPQEXxefNNcNnbV9aDYsst5hjZi7ahYTzBP9jvCvRkyfRX33BWRyul', title: 'Alan Dao', context: 'DeepSeek post' },
+    { href: 'https://www.facebook.com/permalink.php?story_fbid=pfbid123&id=61577175485744', title: 'Nova Buddy Bytes' },
+  ] }, 10);
+  assert.equal(fb.length, 2);
+  assert.ok(fb.some((x) => x.canonical.includes('/alandaonet/posts/pfbid02')));
+  assert.ok(fb.some((x) => x.canonical.includes('/permalink.php?story_fbid=pfbid123')));
 });
 
 test('detail expression is a self-contained browser expression with platform selectors', () => {
