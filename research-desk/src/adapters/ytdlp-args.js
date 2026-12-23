@@ -7,11 +7,11 @@ export function isYouTubeUrl(url) {
 }
 
 /**
- * Some networks/YouTube endpoints reject the default clients with "No video
- * formats found" while embedded/VR/tv clients still expose the same public
- * formats. This is a yt-dlp client selection only; no access control or
- * authentication is bypassed, and cookie/session rules remain unchanged.
+ * youtube-dl/yt-dlp version-appropriate default client selection is the path
+ * that actually works: yt-dlp 2026.12.12 defaults succeeded with authorized
+ * browser cookies while the previously pinned web_embedded/android_vr/tv list
+ * exposed only a single 403-prone format. Do not pin a stale client list here.
  */
 export function ytDlpSourceArgs(url) {
-  return isYouTubeUrl(url) ? ['--extractor-args', 'youtube:player_client=web_embedded,android_vr,tv'] : [];
+  return [];
 }

@@ -205,6 +205,17 @@ export async function ensureWorkBrowser(cfg = {}, { openUrl = '', headless = fal
   return { status: 'error', reason: 'browser-did-not-start', ...settings };
 }
 
+/** Read-only live status: never launches/restarts the work browser. */
+export async function inspectWorkBrowser(cfg = {}) {
+  const settings = workBrowserSettings(cfg);
+  if (!settings.enabled) return { status: 'unsupported', reason: 'browser-access-disabled', port: settings.port };
+  const endpoint = await probeWorkBrowserEndpoint(settings.port);
+  if (!endpoint.up) return { status: 'not-running', port: settings.port };
+  const marker = readMarker(settings.profileDir);
+  if (!(await markerMatchesProcess(marker, settings))) return { status: 'blocked', reason: 'stale-or-unverified-marker', port: settings.port };
+  return { status: 'ok', port: settings.port, pid: Number(marker.pid), browser: endpoint.browser ?? null, profileBound: true };
+}
+
 class CdpConnection {
   constructor(wsUrl) {
     this.wsUrl = wsUrl;
@@ -361,8 +372,20 @@ async function evaluateValue(conn, expression, timeoutMs = 30000) {
  */
 export async function browsePage(cfg = {}, {
   url, scrollSteps = 0, settleMs = 2500, timeoutMs = 30000, harvestExpression = HARVEST_EXPRESSION,
-  keepOpen = false, beforeHarvestExpression = '',
+  keepOpen = false, beforeHarvestExpression = '', signal,
 } = {}) {
+  const pause = (ms) => {
+    if (signal?.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(finish, ms);
+      function finish() { clearTimeout(timer); signal?.removeEventListener('abort', finish); resolve(); }
+      signal?.addEventListener('abort', finish, { once: true });
+    });
+  };
+  const checkAbort = () => {
+    if (signal?.aborted) throw new Error('aborted');
+  };
+  if (signal?.aborted) return { status: 'error', reason: 'aborted', detail: 'Operation cancelled.' };
   let target = null;
   const browser = await ensureWorkBrowser(cfg, { headless: cfg.browserHeadless === true });
   if (browser.status !== 'ok') return { status: browser.status, reason: browser.reason, notes: browser.notes, browser };
@@ -375,33 +398,39 @@ export async function browsePage(cfg = {}, {
     await conn.send('Page.enable').catch(() => {});
     await conn.send('Runtime.enable').catch(() => {});
     const nav = conn.send('Page.navigate', { url }, timeoutMs).catch((e) => ({ error: String(e.message) }));
-    await Promise.race([nav, delay(Math.min(timeoutMs, 12000))]);
+    await Promise.race([nav, pause(Math.min(timeoutMs, 12000))]);
+    checkAbort();
     const deadline = Date.now() + timeoutMs;
     let ready = '';
     while (Date.now() < deadline) {
+      checkAbort();
       // eslint-disable-next-line no-await-in-loop
-      await delay(500);
+      await pause(500);
       try {
         // eslint-disable-next-line no-await-in-loop
         ready = await evaluateValue(conn, 'document.readyState', 5000).catch(() => '');
         if (ready === 'complete') break;
       } catch { /* navigating */ }
     }
-    await delay(Math.min(Math.max(settleMs, 0), timeoutMs));
+    await pause(Math.min(Math.max(settleMs, 0), timeoutMs));
+    checkAbort();
     if (typeof beforeHarvestExpression === 'string' && beforeHarvestExpression.trim() !== '') {
       await evaluateValue(conn, beforeHarvestExpression, timeoutMs).catch(() => null);
     }
     for (let i = 0; i < Math.max(0, scrollSteps); i += 1) {
       await evaluateValue(conn, 'window.scrollBy(0, Math.max(window.innerHeight * 0.9, 500)); true', 5000).catch(() => false);
       // eslint-disable-next-line no-await-in-loop
-      await delay(1800);
+      await pause(1800);
+      checkAbort();
     }
+    checkAbort();
     const data = await evaluateValue(conn, harvestExpression, timeoutMs);
     if (!data || typeof data !== 'object') throw new Error('empty-page-harvest');
     const gate = classifyGate({ url: String(data.url || url), title: String(data.title || ''), text: String(data.text || '') });
     return { status: gate ? (gate.type === 'login' ? 'login_required' : 'blocked') : 'ok', gate, page: data, finalUrl: data.url || url, browser: { port, launched: browser.launched, proxy: browser.proxy } };
   } catch (error) {
-    return { status: 'error', reason: 'browse-failed', detail: String(error?.message ?? error).slice(0, 240) };
+    const aborted = signal?.aborted || /aborted/u.test(String(error?.message ?? error));
+    return { status: 'error', reason: aborted ? 'aborted' : 'browse-failed', detail: aborted ? 'Operation cancelled.' : String(error?.message ?? error).slice(0, 240) };
   } finally {
     try { conn?.close(); } catch { /* ignore */ }
     if (!keepOpen) await closeTarget(port, target?.id).catch(() => {});

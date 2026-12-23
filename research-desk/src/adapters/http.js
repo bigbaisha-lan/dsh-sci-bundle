@@ -8,10 +8,37 @@
 
 import { STATUS } from '../contracts/index.js';
 import { resolveProxyUrl, transportRequest, setProxySetting } from './transport.js';
+import { isPublicHttpUrlShape } from './url-policy.js';
 
 export { setProxySetting };
 
-const UA = 'ResearchDesk/2.0 (+academic evidence ledger; mailto:research-desk@example.invalid)';
+const UA = 'ArgumentLedger/3.2 (+academic evidence ledger; mailto:research-desk@example.invalid)';
+const DEFAULT_MAX_BYTES = 32 * 1024 * 1024;
+
+async function readResponseText(response, maxBytes) {
+  const declared = Number(response.headers?.get?.('content-length') ?? 0);
+  if (Number.isFinite(declared) && declared > maxBytes) throw Object.assign(new Error('response-too-large'), { code: 'response-too-large' });
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    for (;;) {
+      // eslint-disable-next-line no-await-in-loop
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch { /* ignore */ }
+        throw Object.assign(new Error('response-too-large'), { code: 'response-too-large' });
+      }
+      chunks.push(value);
+    }
+    return Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
+  }
+  const text = await response.text();
+  if (Buffer.byteLength(text, 'utf8') > maxBytes) throw Object.assign(new Error('response-too-large'), { code: 'response-too-large' });
+  return text;
+}
 
 /** Map an HTTP status + Retry-After into a unified envelope status. */
 export function classifyHttp(status, bodyText = '', headers = {}) {
@@ -45,11 +72,17 @@ function parseRetry(value) {
  * Network exceptions map to timeout/error without exposing request headers.
  */
 export async function fetchText(url, options = {}) {
-  const { headers = {}, timeoutMs = 15000, method = 'GET', body, signal } = options;
+  const { headers = {}, timeoutMs = 15000, method = 'GET', body, signal, maxBytes = DEFAULT_MAX_BYTES, allowLoopback = false } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs);
   const onAbort = () => controller.abort(signal?.reason);
   if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) onAbort();
+  if (controller.signal.aborted) {
+    clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
+    return { status: STATUS.ERROR, reason: 'cancelled', message: String(signal?.reason?.message ?? 'aborted').slice(0, 240), text: '', httpStatus: 0 };
+  }
   try {
     // When a proxy is configured (plugin setting or proxy env), use the
     // zero-dependency transport so search/retrieval work even when the host
@@ -59,7 +92,7 @@ export async function fetchText(url, options = {}) {
     try { proxyUrl = await resolveProxyUrl(); } catch { proxyUrl = ''; }
     if (proxyUrl !== '') {
       const raw = await transportRequest(url, {
-        method, headers: { 'user-agent': UA, ...headers }, body, timeoutMs, signal,
+        method, headers: { 'user-agent': UA, ...headers }, body, timeoutMs, signal, maxBytes,
       });
       const responseHeaders = new Headers();
       for (const [k, v] of Object.entries(raw.headers || {})) {
@@ -69,27 +102,56 @@ export async function fetchText(url, options = {}) {
       const classified = classifyHttp(raw.statusCode, raw.text.slice(0, 500), responseHeaders);
       return { ...classified, httpStatus: raw.statusCode, text: raw.text, headers: responseHeaders, finalUrl: raw.finalUrl || url };
     }
-    const response = await fetch(url, {
-      method,
-      headers: { 'user-agent': UA, ...headers },
-      body,
-      redirect: 'follow',
-      signal: controller.signal,
-    });
-    const text = await response.text();
+    let currentUrl = url;
+    let currentMethod = method;
+    let currentBody = body;
+    let currentHeaders = { 'user-agent': UA, ...headers };
+    let response = null;
+    for (let hop = 0; hop <= 5; hop += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      if (!allowLoopback && !isPublicHttpUrlShape(currentUrl)) throw new Error('private-address-blocked');
+      // eslint-disable-next-line no-await-in-loop
+      response = await fetch(currentUrl, {
+        method: currentMethod,
+        headers: currentHeaders,
+        body: currentBody,
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      if (![301, 302, 303, 307, 308].includes(response.status)) break;
+      const location = response.headers?.get?.('location');
+      if (!location) break;
+      if (hop === 5) throw new Error('too-many-redirects');
+      const nextUrl = new URL(location, currentUrl).toString();
+      if (new URL(nextUrl).origin !== new URL(currentUrl).origin) {
+        currentHeaders = Object.fromEntries(Object.entries(currentHeaders).filter(([k]) => !/authorization|proxy-authorization|cookie/iu.test(k)));
+      }
+      if (response.status === 303 || ((response.status === 301 || response.status === 302) && currentMethod === 'POST')) {
+        currentMethod = 'GET';
+        currentBody = undefined;
+        delete currentHeaders['content-type'];
+        delete currentHeaders['content-length'];
+      }
+      currentUrl = nextUrl;
+    }
+    const text = await readResponseText(response, maxBytes);
+    if (!allowLoopback && !isPublicHttpUrlShape(response.url || currentUrl)) throw new Error('private-address-blocked');
     const classified = classifyHttp(response.status, text.slice(0, 500), response.headers);
     return {
       ...classified,
       httpStatus: response.status,
       text,
       headers: response.headers,
-      finalUrl: response.url || url,
+      finalUrl: response.url || currentUrl,
     };
   } catch (error) {
     const isTimeout = error?.name === 'AbortError' || /timeout|aborted/iu.test(String(error?.message ?? ''));
+    const tooLarge = error?.code === 'response-too-large' || /response-too-large/u.test(String(error?.message ?? ''));
+    const policy = /private-address-blocked|credentials-in-url-rejected|unsupported-url-scheme|invalid-url|dns-resolution-failed|too-many-redirects/u.test(String(error?.message ?? ''));
+    const callerCancelled = signal?.aborted;
     return {
-      status: isTimeout ? STATUS.TIMEOUT : STATUS.ERROR,
-      reason: isTimeout ? 'timeout' : 'network',
+      status: policy || tooLarge ? STATUS.BLOCKED : callerCancelled ? STATUS.ERROR : isTimeout ? STATUS.TIMEOUT : STATUS.ERROR,
+      reason: policy ? String(error?.message ?? 'url-policy-blocked') : tooLarge ? 'response-too-large' : callerCancelled ? 'cancelled' : isTimeout ? 'timeout' : 'network',
       message: String(error?.message ?? error).slice(0, 240),
       text: '',
       httpStatus: 0,
@@ -135,17 +197,19 @@ export async function fetchTextWithRetry(url, options = {}) {
   const attempts = Math.min(Math.max(1, Math.floor(Number(retryAttempts) || 3)), 5);
   const baseMs = Math.max(0, Number.isFinite(Number(retryBaseMs)) ? Number(retryBaseMs) : 500);
   const maxMs = Math.max(0, Number.isFinite(Number(retryMaxDelayMs)) ? Number(retryMaxDelayMs) : 5000);
+  const totalDeadline = Date.now() + Math.max(0, Number.isFinite(Number(fetchOptions.timeoutMs)) ? Number(fetchOptions.timeoutMs) : 15000) * attempts;
   let res;
   let used = 0;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    res = await fetchText(url, fetchOptions);
+    const remaining = Math.max(1000, totalDeadline - Date.now());
+    res = await fetchText(url, { ...fetchOptions, timeoutMs: Math.min(remaining, Number(fetchOptions.timeoutMs) || 15000) });
     used = attempt;
     if (attempt === attempts || !isRetryable(res) || fetchOptions.signal?.aborted) break;
     const retryAfterMs = Number.isFinite(res.retryAfterSec) && res.retryAfterSec >= 0 ? res.retryAfterSec * 1000 : null;
     const backoff = baseMs * (2 ** (attempt - 1));
-    const wait = Math.min(maxMs, Math.max(retryAfterMs ?? 0, backoff));
+    const wait = Math.min(maxMs, Math.max(0, totalDeadline - Date.now() - 500), Math.max(retryAfterMs ?? 0, backoff));
     await delay(wait, fetchOptions.signal);
-    if (fetchOptions.signal?.aborted) break;
+    if (fetchOptions.signal?.aborted || Date.now() >= totalDeadline) break;
   }
   res.attempts = used;
   return res;

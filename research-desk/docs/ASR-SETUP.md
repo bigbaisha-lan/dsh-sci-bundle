@@ -21,10 +21,27 @@ Any converted faster-whisper model directory works (it must contain
 `model.bin`, `config.json`, `tokenizer.json`, and `vocabulary.txt` or
 `vocabulary.json`). We evaluated:
 
-| model | AISHELL-1 subset (20 speakers) | notes |
-|---|---|---|
-| `faster-whisper-small` | 7.67% CER (base: 19.75%) | fastest; recommended when CPU/RAM is tight |
-| `faster-whisper-large-v3-turbo` | see `research/asr-eval/RESULTS-2026-12-22.md` | larger download; better accuracy when available |
+| model | AISHELL-1 subset (20 speakers) | speed on the same ~60 s Bilibili clip | notes |
+|---|---|---|---|
+| `faster-whisper-base` | 19.75% CER | — | old baseline; noticeably worse on Chinese |
+| `faster-whisper-small` | 7.67% CER | ~31 s total (464 MB model) | fastest; recommended when CPU/RAM is tight |
+| `faster-whisper-large-v3-turbo` | **2.55% CER** | ~57 s total (1.61 GB model) | clearly better accuracy; slower and larger |
+
+**How to read CER (character error rate):** CER is the share of characters
+that had to be inserted, deleted or substituted to match the reference
+transcript. 2.55% means roughly 2–3 character errors per 100 Chinese
+characters; 7.67% means roughly 7–8 per 100. On this fixed 20-sentence
+read-speech subset turbo cuts the error rate to about one third of small (14 of
+20 sentences had 0% error), so **yes, the improvement is large and
+repeatable**. It is not a guarantee for every video: noisy speech, music,
+accents, proper names and numbers still fail, and 20 AISHELL-1 sentences are
+too small to extrapolate to all domains. On the real Bilibili clip, small and
+turbo both produced complete word timestamps, while turbo reduced
+low-confidence words from 16 to 3. `asrPrompt` and `asrHotwords` bias toward
+given names/terms but have no human gold standard here, so they are hints,
+not a proven accuracy gain. Full evidence:
+`research/asr-eval/RESULTS-2026-12-22.md` (in the git checkout; not shipped in
+the installed plugin tarball).
 
 Model directories are large and are not bundled. Download once with your own
 tooling (or let `huggingface_hub` cache a snapshot and pass its path); do not
@@ -54,7 +71,9 @@ Options:
 - `asrHotwords` is an optional ≤800-character list of names/terms passed to
   faster-whisper's `hotwords` biasing. Use it for repeated proper nouns,
   product names and numbers; it is a hint, not a guarantee.
-- `asrTimeoutMs` defaults to 30 minutes per transcription.
+- `asrTimeoutMs` defaults to 30 minutes for the whole URL→download→transcribe
+  path (download and worker share one total budget; neither gets a fresh full
+  timeout).
 - `asr: host` remains the legacy 45-second host-provider fallback; `asr: off`
   disables ASR; `endpoint` is not implemented; an unknown `asr` value is
   rejected at load time.
@@ -78,6 +97,7 @@ system proxies; external media uses the normal proxy setting.
 ## 5. Verification commands
 
 ```powershell
+# Source checkout only (test/ is not in the installed plugin tarball):
 # offline worker + real audio integration tests (opt-in)
 $env:RD_ASR_REAL='1'; $env:RD_MEDIA_REAL='1'
 node --test test/asr-real.test.mjs test/media-real.test.mjs

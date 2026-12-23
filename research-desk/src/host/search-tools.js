@@ -39,6 +39,7 @@ import {
   reviewInit,
   reviewScreen,
   computePrisma,
+  recordExtraction,
   prismaSvg,
   SCREEN_REASONS,
 } from '../flows/review-flow.js';
@@ -250,6 +251,7 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
 
   registerTool(ctx, {
     name: 'rd_search',
+    timeoutMs: 180000,
     description: 'Literature search (OpenAlex/Crossref/arXiv/Europe PMC), import, journal, journal_derive, fulltext, verify.',
     parameters: jsonSchema({
       op: {
@@ -347,7 +349,7 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
         if (op === 'journal') return await doJournal(ctx, args, workdir);
         if (op === 'journal_derive') return await doJournalDerive(ctx, args, workdir);
         if (op === 'fulltext') return await doFulltext(ctx, args, exec, workdir);
-        if (op === 'verify') return await doVerify(ctx, args, workdir);
+        if (op === 'verify') return await doVerify(ctx, args, workdir, exec?.signal);
         return { op, status: STATUS.ERROR, records: [], filtered: {}, failures: [{ source: 'rd_search', status: STATUS.ERROR, reason: `unknown op ${op}` }], partial: true, notes: [] };
       } catch (error) {
         return {
@@ -367,6 +369,7 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
 
   registerTool(ctx, {
     name: 'rd_snowball',
+    timeoutMs: 120000,
     description:
       'Snowball forward (citing) or backward (references) from DOI/OpenAlex/arXiv id; logs to .desk.',
     parameters: jsonSchema({
@@ -407,7 +410,7 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
       let openAlexId = seed;
       if (/^10\./u.test(seed) || /^arxiv:/iu.test(seed) || /^\d{4}\.\d{4,5}/u.test(seed)) {
         const resolved = /^\d{4}\.\d{4,5}/u.test(seed) ? `https://doi.org/10.48550/arxiv.${seed}` : (normalizeDoi(seed) || seed);
-        const r = await fetchText(`https://api.openalex.org/works/https://doi.org/${encodeURIComponent(resolved.replace(/^https?:\/\/doi\.org\//iu, ''))}${key ? `?api_key=${key.value}` : ''}`, { timeoutMs: 12000 });
+        const r = await fetchText(`https://api.openalex.org/works/https://doi.org/${encodeURIComponent(resolved.replace(/^https?:\/\/doi\.org\//iu, ''))}${key ? `?api_key=${key.value}` : ''}`, { timeoutMs: 12000, signal: exec?.signal });
         const data = parseJson(r.text);
         openAlexId = data?.id ? String(data.id).replace('https://openalex.org/', '') : '';
       }
@@ -425,7 +428,7 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
         ? `https://api.openalex.org/works?${params.toString()}`
         : `https://api.openalex.org/works/${openAlexId}?${key ? `api_key=${key.value}` : ''}`;
       if (direction === 'backward') {
-        const r = await fetchText(url, { timeoutMs: 12000 });
+        const r = await fetchText(url, { timeoutMs: 12000, signal: exec?.signal });
         if (r.status !== STATUS.OK) {
           envStatus = r.status;
           failures.push({ source: 'openalex', status: r.status, reason: r.reason ?? null });
@@ -436,7 +439,7 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
             const ids = refs.map((x) => String(x).replace('https://openalex.org/', '')).join('|');
             const batchParams = new URLSearchParams({ filter: `openalex_id:${ids}`, per_page: String(limit) });
             if (key) batchParams.set('api_key', key.value);
-            const br = await fetchText(`https://api.openalex.org/works?${batchParams.toString()}`, { timeoutMs: 15000 });
+            const br = await fetchText(`https://api.openalex.org/works?${batchParams.toString()}`, { timeoutMs: 15000, signal: exec?.signal });
             if (br.status === STATUS.OK) {
               const bd = parseJson(br.text);
               records = (bd?.results ?? []).map((w) => ({
@@ -457,7 +460,7 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
           }
         }
       } else {
-        const r = await fetchText(url, { timeoutMs: 15000 });
+        const r = await fetchText(url, { timeoutMs: 15000, signal: exec?.signal });
         if (r.status !== STATUS.OK) {
           envStatus = r.status;
           failures.push({ source: 'openalex', status: r.status, reason: r.reason ?? null });
@@ -595,6 +598,9 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
           return { op, status: STATUS.OK, result: row };
         }
         if (op === 'log') {
+          if (typeof args.slug !== 'string' || !/^[a-z0-9][a-z0-9-]{1,62}$/u.test(args.slug)) {
+            return { op, status: STATUS.ERROR, result: { error: 'valid review slug is required for op=log', code: 'bad-slug' } };
+          }
           const entry = args.logEntry ?? {};
           const written = await appendSearchLog(workdir, args.slug, [{
             id: entry.id ?? `manual-${Date.now()}`,
@@ -612,22 +618,14 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
             cost: entry.cost ?? null,
             budget_remaining: entry.budget_remaining ?? null,
             result_count: entry.result_count ?? 0,
+            manual: true,
+            provenance: 'manual-log',
+            note: 'Recorded via rd_review(op=log); reported separately and excluded from recomputed PRISMA counts.',
           }]);
           return { op, status: STATUS.OK, result: written };
         }
         if (op === 'extract') {
-          if (!['string', 'undefined'].includes(typeof args.recordId) || !args.recordId) {
-            return { op, status: STATUS.ERROR, result: { error: 'recordId is required for extract' } };
-          }
-          const row = {
-            at: new Date().toISOString(),
-            recordId: String(args.recordId),
-            finding: typeof args.finding === 'string' ? args.finding : '',
-            note: typeof args.note === 'string' ? args.note : undefined,
-          };
-          const dir = path.join(workdir, '.desk', 'reviews', String(args.slug ?? ''));
-          await fs.mkdir(dir, { recursive: true });
-          await fs.appendFile(path.join(dir, 'extractions.jsonl'), `${JSON.stringify(row)}\n`, 'utf8');
+          const row = await recordExtraction(workdir, args.slug, { recordId: args.recordId, finding: args.finding, note: args.note });
           return { op, status: STATUS.OK, result: row };
         }
         if (op === 'status') {
@@ -672,6 +670,7 @@ async function doSearch(ctx, args, exec, workdir) {
     yearFrom: args.yearFrom,
     apiKey: key?.value,
     timeoutMs: 15000,
+    signal: exec?.signal,
   });
 
   const failures = envelopes
@@ -957,9 +956,14 @@ async function extractPdfText(buffer) {
   }
 }
 
-async function fetchFulltextResource(url, { timeoutMs = 20000 } = {}) {
+async function fetchFulltextResource(url, { timeoutMs = 20000, signal } = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error('timeout')), timeoutMs);
+  const onAbort = () => controller.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  }
   const maxBytes = 15 * 1024 * 1024;
   try {
     let currentUrl = url;
@@ -1023,6 +1027,7 @@ async function fetchFulltextResource(url, { timeoutMs = 20000 } = {}) {
     };
   } finally {
     clearTimeout(timer);
+    if (signal) signal.removeEventListener('abort', onAbort);
   }
 }
 
@@ -1037,8 +1042,8 @@ async function extractResourceText(resource) {
   return { ok: text.length > 0, kind, text, pages: null };
 }
 
-async function tryFetchFulltext(url, label, failures) {
-  const res = await fetchFulltextResource(url);
+async function tryFetchFulltext(url, label, failures, signal) {
+  const res = await fetchFulltextResource(url, { signal });
   if (!res.ok) {
     const status = res.status === 0 ? (res.reason === 'timeout' ? STATUS.TIMEOUT : STATUS.ERROR) : STATUS.ERROR;
     failures.push({ source: label, url, status, reason: res.reason ?? `http_${res.status}` });
@@ -1065,7 +1070,7 @@ async function doFulltext(ctx, args, exec, workdir) {
 
   // ---- direct URL: actually fetch and extract the body (HTML / XML / PDF).
   if (doi === '') {
-    const res = await fetchFulltextResource(url);
+    const res = await fetchFulltextResource(url, { signal: exec?.signal });
     if (!res.ok) {
       const status = res.status === 0 ? (res.reason === 'timeout' ? STATUS.TIMEOUT : STATUS.ERROR) : STATUS.ERROR;
       return {
@@ -1106,13 +1111,13 @@ async function doFulltext(ctx, args, exec, workdir) {
   // ---- DOI: Europe PMC (JATS) first.
   let record = null;
   const target = `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=DOI:${encodeURIComponent(doi)}&format=json&resultType=core`;
-  const r = await fetchText(target, { timeoutMs: 15000 });
+  const r = await fetchText(target, { timeoutMs: 15000, signal: exec?.signal });
   if (r.status === STATUS.OK) {
     const data = parseJson(r.text);
     const it = data?.resultList?.result?.[0];
     if (it?.pmcid) {
       const xmlUrl = `https://www.ebi.ac.uk/europepmc/webservices/rest/${it.pmcid}/fullTextXML`;
-      const xr = await fetchText(xmlUrl, { timeoutMs: 20000 });
+      const xr = await fetchText(xmlUrl, { timeoutMs: 20000, signal: exec?.signal });
       if (xr.status === STATUS.OK && xr.text.trim() !== '') {
         const text = markupToText(xr.text);
         if (text.length > 0) record = { doi, pmcid: it.pmcid, via: 'europepmc', source: 'europepmc-jats', url: xmlUrl, chars: text.length, text };
@@ -1131,7 +1136,7 @@ async function doFulltext(ctx, args, exec, workdir) {
   if (record === null) {
     const key = await resolveKey(ctx, 'OPENALEX_API_KEY', workdir);
     const oaUrl = `https://api.openalex.org/works/https://doi.org/${encodeURIComponent(doi)}${key ? `?api_key=${key.value}` : ''}`;
-    const oa = await fetchText(oaUrl, { timeoutMs: 15000 });
+    const oa = await fetchText(oaUrl, { timeoutMs: 15000, signal: exec?.signal });
     if (oa.status === STATUS.OK) {
       const w = parseJson(oa.text);
       const candidates = [];
@@ -1161,7 +1166,7 @@ async function doFulltext(ctx, args, exec, workdir) {
       }
       if (candidates.length === 0) failures.push({ source: 'openalex', status: STATUS.EMPTY, reason: 'no-oa-url' });
       for (const cand of candidates) {
-        const got = await tryFetchFulltext(cand.url, cand.label, failures);
+        const got = await tryFetchFulltext(cand.url, cand.label, failures, exec?.signal);
         if (got !== null) { record = { doi, oaUrl: cand.url, via: 'oa-fallback', ...got }; break; }
       }
     } else {
@@ -1251,7 +1256,7 @@ function crossrefActual(found) {
   };
 }
 
-async function doVerify(ctx, args, workdir) {
+async function doVerify(ctx, args, workdir, signal) {
   const citation = args.citation ?? {};
   const key = await resolveKey(ctx, 'CROSSREF_API_KEY', workdir);
   const title = typeof citation.title === 'string' ? citation.title.trim() : '';
@@ -1266,7 +1271,7 @@ async function doVerify(ctx, args, workdir) {
   let found = null;
   if (givenDoi !== '') {
     const doiNorm = normalizeDoi(givenDoi) || givenDoi.toLowerCase();
-    const res = await fetchTextWithRetry(`https://api.crossref.org/works/${encodeURIComponent(doiNorm)}`, { timeoutMs: 12000 });
+    const res = await fetchTextWithRetry(`https://api.crossref.org/works/${encodeURIComponent(doiNorm)}`, { timeoutMs: 12000, signal });
     if (res.status === STATUS.OK) {
       const data = parseJson(res.text);
       found = data?.message ?? null;
@@ -1278,7 +1283,7 @@ async function doVerify(ctx, args, workdir) {
   if (found === null) {
     const params = new URLSearchParams({ query: query || title || givenDoi, rows: '5' });
     if (key?.value) params.set('api_key', key.value);
-    const res = await fetchTextWithRetry(`https://api.crossref.org/works?${params.toString()}`, { timeoutMs: 15000 });
+    const res = await fetchTextWithRetry(`https://api.crossref.org/works?${params.toString()}`, { timeoutMs: 15000, signal });
     if (res.status === STATUS.OK) {
       const data = parseJson(res.text);
       const items = Array.isArray(data?.message?.items) ? data.message.items : [];

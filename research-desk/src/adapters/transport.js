@@ -24,6 +24,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
+import { minimalChildEnv, killProcessTree, restrictFileToCurrentUser } from './process-utils.js';
+import { isPublicHttpUrlShape } from './url-policy.js';
 
 const MAX_REDIRECTS = 5;
 const LOCAL_PROXY_PORTS = [7897, 7890, 10809, 1080];
@@ -108,8 +110,9 @@ function proxyAuthHeader(proxyUrl) {
   return `Basic ${Buffer.from(raw).toString('base64')}`;
 }
 
-function connectTunnel(proxyUrl, targetHost, targetPort, timeoutMs) {
+function connectTunnel(proxyUrl, targetHost, targetPort, timeoutMs, signal) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(new Error('aborted')); return; }
     const p = new URL(proxyUrl);
     const headers = { host: `${targetHost}:${targetPort}` };
     const auth = proxyAuthHeader(proxyUrl);
@@ -125,26 +128,34 @@ function connectTunnel(proxyUrl, targetHost, targetPort, timeoutMs) {
     req.once('connect', (res, socket) => {
       if (res.statusCode !== 200) {
         socket.destroy();
+        signal?.removeEventListener('abort', onAbort);
         reject(new Error(`proxy CONNECT failed (HTTP ${res.statusCode})`));
         return;
       }
+      signal?.removeEventListener('abort', onAbort);
       resolve(socket);
     });
-    req.once('timeout', () => { req.destroy(new Error('proxy-connect-timeout')); });
-    req.once('error', reject);
+    const onAbort = () => { req.destroy(new Error('aborted')); reject(new Error('aborted')); };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    req.once('timeout', () => { req.destroy(new Error('proxy-connect-timeout')); reject(new Error('proxy-connect-timeout')); });
+    req.once('error', (error) => { signal?.removeEventListener('abort', onAbort); reject(error); });
     req.end();
   });
 }
 
-function tlsOverSocket(socket, host, timeoutMs) {
+function tlsOverSocket(socket, host, timeoutMs, signal) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) { socket.destroy(); reject(new Error('aborted')); return; }
     const tlsSocket = tls.connect({ socket, servername: host, rejectUnauthorized: true, ALPNProtocols: ['http/1.1'] });
     const timer = setTimeout(() => {
       tlsSocket.destroy();
+      signal?.removeEventListener('abort', onAbort);
       reject(new Error('tls-timeout'));
     }, timeoutMs);
-    tlsSocket.once('secureConnect', () => { clearTimeout(timer); resolve(tlsSocket); });
-    tlsSocket.once('error', (err) => { clearTimeout(timer); reject(err); });
+    const onAbort = () => { clearTimeout(timer); tlsSocket.destroy(); reject(new Error('aborted')); };
+    signal?.addEventListener('abort', onAbort, { once: true });
+    tlsSocket.once('secureConnect', () => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); resolve(tlsSocket); });
+    tlsSocket.once('error', (err) => { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); reject(err); });
   });
 }
 
@@ -188,7 +199,11 @@ function rawRequestOnce(target, { method = 'GET', headers = {}, body, timeoutMs,
       try { tlsSocket?.destroy(); } catch { /* ignore */ }
       reject(error);
     };
-    const onAbort = () => { try { req?.destroy(new Error('aborted')); } catch { /* ignore */ } fail(new Error('aborted')); };
+    const onAbort = () => {
+      try { req?.destroy(new Error('aborted')); } catch { /* ignore */ }
+      try { tlsSocket?.destroy(); } catch { /* ignore */ }
+      fail(new Error('aborted'));
+    };
     const timer = setTimeout(() => { try { req?.destroy(new Error('timeout')); } catch { /* ignore */ } fail(new Error('timeout')); }, timeoutMs);
     if (signal?.aborted) { fail(new Error('aborted')); return; }
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -211,9 +226,9 @@ function rawRequestOnce(target, { method = 'GET', headers = {}, body, timeoutMs,
             };
             req = http.request(options);
           } else {
-            const socket = await connectTunnel(proxyUrl, u.hostname, Number(u.port || 443), timeoutMs);
+            const socket = await connectTunnel(proxyUrl, u.hostname, Number(u.port || 443), timeoutMs, signal);
             if (settled) { socket.destroy(); return; }
-            tlsSocket = await tlsOverSocket(socket, u.hostname, timeoutMs);
+            tlsSocket = await tlsOverSocket(socket, u.hostname, timeoutMs, signal);
             if (settled) { tlsSocket.destroy(); return; }
             options = {
               host: u.hostname,
@@ -286,18 +301,30 @@ function curlRequestOnce(target, { method = 'GET', headers = {}, body, timeoutMs
     const headerFile = path.join(tmp, 'headers.txt');
     const bodyFile = path.join(tmp, 'body.bin');
     const requestFile = path.join(tmp, 'request.bin');
+    const configFile = path.join(tmp, 'curl.config');
     const cleanup = () => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ } };
     const u = new URL(target);
+    if (u.username || u.password) { cleanup(); reject(new Error('credentials-in-url-rejected')); return; }
     const args = [
-      '-sS', '-L', '--compressed', '--max-redirs', '5', '--max-time', String(Math.max(1, Math.ceil(timeoutMs / 1000))),
+      // No -L: transportRequest performs per-hop URL policy checks on redirects.
+      '-sS', '--compressed', '--max-time', String(Math.max(1, Math.ceil(timeoutMs / 1000))),
       '-D', headerFile, '-o', bodyFile,
       '-w', '\n__RD_META__%{http_code} %{url_effective}\n',
     ];
-    if (proxyUrl) args.push('--proxy', proxyUrl);
+    args.push('--proto', '=http,https', '--proto-redir', '=http,https');
+    if (maxBytes && maxBytes > 0) args.push('--max-filesize', String(maxBytes));
+    // Headers travel in a current-user-only config file, never in argv:
+    // Authorization/Cookie values must not be visible to other local processes.
+    const configLines = [];
     for (const [k, v] of Object.entries(headers)) {
       if (/^(accept-encoding|content-length|host)$/iu.test(k) || v === undefined) continue;
-      args.push('-H', `${k}: ${v}`);
+      const value = String(v).replace(/[\r\n]/gu, ' ');
+      configLines.push(`-H ${JSON.stringify(`${k}: ${value}`)}`);
     }
+    if (proxyUrl) configLines.push(`--proxy ${JSON.stringify(proxyUrl)}`);
+    fs.writeFileSync(configFile, `${configLines.join('\n')}\n`, { mode: 0o600 });
+    restrictFileToCurrentUser(configFile).catch(() => {});
+    args.push('-K', configFile);
     if (method !== 'GET') args.push('-X', method);
     if (body !== undefined) {
       const buf = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
@@ -307,7 +334,12 @@ function curlRequestOnce(target, { method = 'GET', headers = {}, body, timeoutMs
     args.push('--', target);
     let child;
     try {
-      child = spawn('curl', args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+      const childEnv = minimalChildEnv(proxyUrl ? {
+        // Proxy URL is also supplied via configFile; env is a fallback for curl proxies.
+        HTTPS_PROXY: proxyUrl, HTTP_PROXY: proxyUrl, ALL_PROXY: proxyUrl,
+        https_proxy: proxyUrl, http_proxy: proxyUrl, all_proxy: proxyUrl,
+      } : {});
+      child = spawn('curl', args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: childEnv });
     } catch (error) {
       cleanup();
       reject(error);
@@ -320,15 +352,25 @@ function curlRequestOnce(target, { method = 'GET', headers = {}, body, timeoutMs
       if (settled) return;
       settled = true;
       if (onAbort) signal?.removeEventListener('abort', onAbort);
-      cleanup();
       fn(value);
     };
-    onAbort = () => { try { child.kill(); } catch { /* ignore */ } finish(reject, new Error('aborted')); };
+    const cleanupAfterClose = (fn, value) => {
+      // On abort, wait for child exit before deleting temp headers/cookies;
+      // Windows can refuse to delete files still held by the child.
+      if (signal?.aborted && child.exitCode === null) {
+        const timer = setTimeout(() => { cleanup(); finish(fn, value); }, 1500);
+        child.once('close', () => { clearTimeout(timer); cleanup(); finish(fn, value); });
+        return;
+      }
+      cleanup();
+      finish(fn, value);
+    };
+    onAbort = () => { killProcessTree(child); cleanupAfterClose(reject, new Error('aborted')); };
     if (signal?.aborted) { onAbort(); return; }
     signal?.addEventListener('abort', onAbort, { once: true });
     child.stdout.on('data', (d) => { if (out.length < 64 && out.reduce((n, x) => n + x.length, 0) < 65536) out.push(d); });
     child.stderr.on('data', (d) => { if (err.length < 32) err.push(d); });
-    child.once('error', (error) => finish(reject, error?.code === 'ENOENT' ? new Error('curl-unavailable') : error));
+    child.once('error', (error) => cleanupAfterClose(reject, error?.code === 'ENOENT' ? new Error('curl-unavailable') : error));
     child.once('close', (code) => {
       if (settled) return;
       try {
@@ -337,7 +379,7 @@ function curlRequestOnce(target, { method = 'GET', headers = {}, body, timeoutMs
         if (code !== 0 || marker < 0) {
           const msg = Buffer.concat(err).toString('utf8').slice(-300);
           if (code === 63 || /maximum file size|too large/iu.test(msg)) return finish(reject, new Error('response-too-large'));
-          return finish(reject, new Error(`curl-failed(${code}): ${msg.replace(/\s+/gu, ' ').slice(0, 200)}`));
+          return cleanupAfterClose(reject, new Error(`curl-failed(${code}): ${msg.replace(/\s+/gu, ' ').slice(0, 200)}`));
         }
         const tail = meta.slice(marker + '__RD_META__'.length).trim().split(/\s+/u);
         const statusCode = Number(tail[0]) || 0;
@@ -350,16 +392,20 @@ function curlRequestOnce(target, { method = 'GET', headers = {}, body, timeoutMs
           const i = line.indexOf(':');
           if (i > 0) hdrs[line.slice(0, i).trim().toLowerCase()] = line.slice(i + 1).trim();
         }
-        let rawBuffer = fs.existsSync(bodyFile) ? fs.readFileSync(bodyFile) : Buffer.alloc(0);
-        if (maxBytes && rawBuffer.length > maxBytes) return finish(reject, new Error('response-too-large'));
+        const declared = Number(hdrs['content-length'] ?? 0);
+        if (maxBytes && Number.isFinite(declared) && declared > maxBytes) return cleanupAfterClose(reject, new Error('response-too-large'));
+        const fileSize = fs.existsSync(bodyFile) ? fs.statSync(bodyFile).size : 0;
+        if (maxBytes && fileSize > maxBytes) return cleanupAfterClose(reject, new Error('response-too-large'));
+        let rawBuffer = fileSize > 0 ? fs.readFileSync(bodyFile) : Buffer.alloc(0);
         if (hdrs['content-encoding'] && !/identity/iu.test(hdrs['content-encoding'])) {
           // curl --compressed normally decodes, but handle a server-declared encoding defensively.
           const decoded = decodeBody(rawBuffer, hdrs['content-encoding']);
+          if (maxBytes && decoded.length > maxBytes) return cleanupAfterClose(reject, new Error('response-too-large'));
           if (decoded !== rawBuffer) { rawBuffer = decoded; delete hdrs['content-encoding']; }
         }
-        finish(resolve, { statusCode, headers: hdrs, rawBuffer, location: hdrs.location });
+        cleanupAfterClose(resolve, { statusCode, headers: hdrs, rawBuffer, location: hdrs.location, finalUrl });
       } catch (error) {
-        finish(reject, error);
+        cleanupAfterClose(reject, error);
       }
     });
   });
@@ -401,15 +447,16 @@ except Exception as exc:
     sys.exit(2)
 `;
 
-function pythonRequestOnce(target, { method = 'GET', headers = {}, body, timeoutMs, signal, proxyUrl, maxBytes = 8 * 1024 * 1024 }) {
+async function pythonRequestOnce(target, { method = 'GET', headers = {}, body, timeoutMs, signal, proxyUrl, maxBytes = 8 * 1024 * 1024 }) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-py-http-'));
   const scriptFile = path.join(tmp, 'request.py');
   const optsFile = path.join(tmp, 'options.json');
   const bodyFile = path.join(tmp, 'request.bin');
   const outFile = path.join(tmp, 'response.bin');
   const cleanup = () => { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ } };
-  const u = new URL(target);
-  if (u.username || u.password) { cleanup(); return Promise.reject(new Error('credentials-in-url-rejected')); }
+    const u = new URL(target);
+    if (u.username || u.password) { cleanup(); return Promise.reject(new Error('credentials-in-url-rejected')); }
+    if (signal?.aborted) { cleanup(); return Promise.reject(new Error('aborted')); }
   const bodyBuf = body === undefined ? null : (Buffer.isBuffer(body) ? body : Buffer.from(String(body)));
   if (bodyBuf !== null) fs.writeFileSync(bodyFile, bodyBuf);
   const opts = {
@@ -419,14 +466,17 @@ function pythonRequestOnce(target, { method = 'GET', headers = {}, body, timeout
   };
   fs.writeFileSync(optsFile, JSON.stringify(opts), { mode: 0o600 });
   fs.writeFileSync(scriptFile, PY_FALLBACK_SCRIPT, 'utf8');
+  await restrictFileToCurrentUser(tmp);
+  await restrictFileToCurrentUser(optsFile);
   const candidates = process.platform === 'win32' ? [{ bin: 'python', prefix: [] }, { bin: 'py', prefix: ['-3'] }, { bin: 'python3', prefix: [] }] : [{ bin: 'python3', prefix: [] }, { bin: 'python', prefix: [] }];
   return new Promise((resolve, reject) => {
     const tryNext = (index) => {
+      if (signal?.aborted) { cleanup(); reject(new Error('aborted')); return; }
       if (index >= candidates.length) { cleanup(); reject(new Error('python-unavailable')); return; }
       const { bin, prefix } = candidates[index];
       let child;
       try {
-        child = spawn(bin, [...prefix, '-B', scriptFile, optsFile, outFile], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+        child = spawn(bin, [...prefix, '-B', scriptFile, optsFile, outFile], { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true, env: minimalChildEnv() });
       } catch (error) {
         if (error?.code === 'ENOENT') { tryNext(index + 1); return; }
         cleanup(); reject(error); return;
@@ -434,7 +484,7 @@ function pythonRequestOnce(target, { method = 'GET', headers = {}, body, timeout
       const err = [];
       let settled = false;
       let timer = null;
-      const onAbort = () => { try { child.kill(); } catch { /* ignore */ } finish(reject, new Error('aborted')); };
+      const onAbort = () => { killProcessTree(child); finish(reject, new Error('aborted')); };
       const finish = (fn, value) => {
         if (settled) return;
         settled = true;
@@ -445,7 +495,7 @@ function pythonRequestOnce(target, { method = 'GET', headers = {}, body, timeout
       };
       if (signal?.aborted) { finish(reject, new Error('aborted')); return; }
       signal?.addEventListener('abort', onAbort, { once: true });
-      timer = setTimeout(() => { try { child.kill(); } catch { /* ignore */ } finish(reject, new Error('timeout')); }, timeoutMs + 1500);
+      timer = setTimeout(() => { killProcessTree(child); finish(reject, new Error('timeout')); }, timeoutMs + 1500);
       child.stderr.on('data', (d) => { if (err.length < 16) err.push(d); });
       child.once('error', (error) => {
         if (error?.code === 'ENOENT') {
@@ -463,8 +513,10 @@ function pythonRequestOnce(target, { method = 'GET', headers = {}, body, timeout
           try {
             const meta = JSON.parse(fs.readFileSync(`${outFile}.json`, 'utf8'));
             const rawBuffer = fs.readFileSync(outFile);
-            if (maxBytes && rawBuffer.length > maxBytes) return finish(reject, new Error('response-too-large'));
-            return finish(resolve, { statusCode: meta.statusCode, headers: meta.headers ?? {}, rawBuffer, finalUrl: meta.finalUrl ?? target });
+            if (maxBytes && rawBuffer.length > maxBytes) { killProcessTree(child); return finish(reject, new Error('response-too-large')); }
+            const headers = {};
+            for (const [k, v] of Object.entries(meta.headers ?? {})) headers[String(k).toLowerCase()] = v;
+            return finish(resolve, { statusCode: meta.statusCode, headers, rawBuffer, location: headers.location, finalUrl: meta.finalUrl ?? target });
           } catch (error) { return finish(reject, error); }
         }
         const msg = Buffer.concat(err).toString('utf8').slice(-300);
@@ -547,6 +599,7 @@ export async function transportRequest(url, options = {}) {
       if (redirects >= maxRedirects) throw new Error('too-many-redirects');
       redirects += 1;
       const nextUrl = new URL(res.location, currentUrl).toString();
+      if (!isPublicHttpUrlShape(nextUrl)) throw new Error('private-address-blocked');
       // Strip auth on cross-origin redirects.
       if (new URL(nextUrl).origin !== new URL(currentUrl).origin) {
         currentHeaders = Object.fromEntries(Object.entries(currentHeaders).filter(([k]) => !/authorization|proxy-authorization|cookie/iu.test(k)));

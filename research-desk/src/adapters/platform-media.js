@@ -6,7 +6,6 @@
  *
  * @module @research-desk/adapters/platform-media
  */
-import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -17,28 +16,17 @@ import { ytDlpSourceArgs } from './ytdlp-args.js';
 import { resolveProxyUrl } from './transport.js';
 import { ensureWorkBrowser, newTarget, closeTarget, CdpConnection } from './browser-broker.js';
 import { platformFromUrl, isHostAllowedForPlatform } from './platform-registry.js';
+import { runChild, minimalChildEnv, restrictFileToCurrentUser, cleanStaleCookieFiles } from './process-utils.js';
+import { withDirectoryLock } from '../core/file-lock.js';
 
-function run(bin, args, { timeoutMs = 300000, env = process.env } = {}) {
-  return new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env });
-    } catch (error) {
-      resolve({ code: -1, stdout: '', stderr: String(error?.message ?? error), timedOut: false });
-      return;
-    }
-    const out = []; const err = [];
-    let outLen = 0; let errLen = 0; let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; try { child.kill(); } catch { /* ignore */ } }, timeoutMs);
-    child.stdout.on('data', (d) => { if (outLen < 1024 * 1024) { out.push(d); outLen += d.length; } });
-    child.stderr.on('data', (d) => { if (errLen < 16384) { err.push(d); errLen += d.length; } });
-    child.on('error', (error) => { clearTimeout(timer); resolve({ code: -1, stdout: Buffer.concat(out).toString('utf8'), stderr: String(error?.message ?? error), timedOut }); });
-    child.on('close', (code) => { clearTimeout(timer); resolve({ code: code ?? -1, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), timedOut }); });
+async function sha256File(file) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(file);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('error', reject);
+    stream.on('end', () => resolve(hash.digest('hex')));
   });
-}
-
-function sha256File(file) {
-  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
 function mimeFor(ext) {
@@ -91,15 +79,17 @@ export function sanitizeYtStderr(stderr, cookieFile) {
 }
 
 /** Read cookies from the dedicated work browser over local CDP (not printed). */
-export async function readDedicatedCookies(cfg = {}) {
+export async function readDedicatedCookies(cfg = {}, { signal } = {}) {
   let target = null;
   let conn = null;
-  const browser = await ensureWorkBrowser(cfg);
+  if (signal?.aborted) return { ok: false, reason: 'aborted' };
+  const browser = await ensureWorkBrowser(cfg, { headless: cfg.browserHeadless === true });
   if (browser.status !== 'ok') return { ok: false, reason: browser.reason ?? browser.status };
   try {
     target = await newTarget(browser.port, 'about:blank');
     conn = new CdpConnection(target.webSocketDebuggerUrl);
     await conn.open();
+    if (signal?.aborted) return { ok: false, reason: 'aborted' };
     const res = await conn.send('Storage.getCookies', {});
     return { ok: true, cookies: Array.isArray(res.cookies) ? res.cookies : [] };
   } catch (error) {
@@ -110,12 +100,62 @@ export async function readDedicatedCookies(cfg = {}) {
   }
 }
 
-export async function downloadPlatformMedia(url, { platform, cfg = {}, kind = 'video', workdir = process.cwd(), maxBytes = 500 * 1024 * 1024 } = {}) {
+/**
+ * Create a short-lived, current-user-only Netscape cookie file for one URL's
+ * platform. Shared by platform media/ASR/probe paths; callers must await
+ * cleanup() in finally. Cookie values never leave this local temp file.
+ */
+export async function createCookieFileForUrl(url, cfg = {}, { signal } = {}) {
+  const cleanup = async () => {};
+  if (cfg.reuseWorkBrowserSessionForMedia === false) {
+    return { file: '', cookieDir: '', cookiesAvailable: false, cookieAccessError: 'disabled', cleanup };
+  }
+  if (signal?.aborted) return { file: '', cookieDir: '', cookiesAvailable: false, cookieAccessError: 'aborted', cleanup };
+  let cookieRead;
+  try { cookieRead = await readDedicatedCookies(cfg, { signal }); } catch (error) {
+    cookieRead = { ok: false, reason: String(error?.message ?? error).slice(0, 160) };
+  }
+  if (!cookieRead.ok || !Array.isArray(cookieRead.cookies) || cookieRead.cookies.length === 0) {
+    return { file: '', cookieDir: '', cookiesAvailable: false, cookieAccessError: cookieRead.reason ?? 'no-cookies', cleanup };
+  }
+  let cookieFile = '';
+  let cookieDir = '';
+  try {
+    await cleanStaleCookieFiles(os.tmpdir());
+    cookieDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'rd-yt-cookies-'));
+    cookieFile = path.join(cookieDir, `cookies-${process.pid}-${crypto.randomBytes(4).toString('hex')}.txt`);
+    let targetHost = '';
+    try { targetHost = new URL(url).hostname.toLowerCase(); } catch { /* ignore */ }
+    const def = platformFromUrl(url);
+    await fsp.writeFile(cookieFile, toNetscapeCookies(cookieRead.cookies, targetHost, COOKIE_DOMAIN_ALIASES[def?.id] ?? []), { encoding: 'utf8', mode: 0o600 });
+    await restrictFileToCurrentUser(cookieFile);
+    await restrictFileToCurrentUser(cookieDir);
+  } catch (error) {
+    if (cookieFile) { try { await fsp.unlink(cookieFile); } catch { /* ignore */ } }
+    if (cookieDir) { try { await fsp.rmdir(cookieDir); } catch { /* ignore */ } }
+    return { file: '', cookieDir: '', cookiesAvailable: false, cookieAccessError: String(error?.message ?? error).slice(0, 160), cleanup };
+  }
+  return {
+    file: cookieFile, cookieDir, cookiesAvailable: true, cleanup: async () => {
+      try { await fsp.unlink(cookieFile); } catch { /* ignore */ }
+      try { await fsp.rmdir(cookieDir); } catch { /* ignore */ }
+    },
+  };
+}
+
+export async function downloadPlatformMedia(url, { platform, cfg = {}, kind = 'video', workdir = process.cwd(), maxBytes = 500 * 1024 * 1024, signal, ffmpegPath = '' } = {}) {
+  return withDirectoryLock(path.resolve(workdir), async () => downloadPlatformMediaLocked(url, { platform, cfg, kind, workdir, maxBytes, signal, ffmpegPath }), {
+    lockFile: '.desk/.media.lock', waitMs: 300000, staleMs: 300000, timeoutCode: 'media-busy',
+  });
+}
+
+async function downloadPlatformMediaLocked(url, { platform, cfg = {}, kind = 'video', workdir = process.cwd(), maxBytes = 500 * 1024 * 1024, signal, ffmpegPath = '' } = {}) {
   const def = platformFromUrl(url);
   if (!def || (platform && def.id !== platform) || !isHostAllowedForPlatform(def, url)) {
     return { status: STATUS.BLOCKED, platform: platform ?? 'unknown', files: [], errors: [{ status: STATUS.BLOCKED, reason: 'host-not-allowed-for-platform' }] };
   }
   if (!['video', 'audio', 'transcript'].includes(kind)) kind = 'video';
+  if (signal?.aborted) return { status: STATUS.ERROR, platform: def.id, kind, files: [], errors: [{ status: STATUS.ERROR, reason: 'aborted', notes: ['Operation cancelled before download.'] }] };
   const ytdlp = process.env.RD_YTDLP || 'yt-dlp';
   const proxy = await resolveProxyUrl().catch(() => '');
   const safeWorkdir = path.resolve(workdir);
@@ -123,22 +163,21 @@ export async function downloadPlatformMedia(url, { platform, cfg = {}, kind = 'v
   fs.mkdirSync(outDir, { recursive: true });
   let cookieFile = '';
   let cookieRead = { ok: false, reason: 'disabled' };
-  if (cfg.reuseWorkBrowserSessionForMedia !== false) cookieRead = await readDedicatedCookies(cfg);
+  const cookieSource = await createCookieFileForUrl(url, cfg, { signal });
+  cookieFile = cookieSource.file;
+  cookieRead = { ok: cookieSource.cookiesAvailable, reason: cookieSource.cookieAccessError };
+  const hasCookies = cookieSource.cookiesAvailable && cookieFile !== '';
   const args = [
     '--ignore-config', '--no-playlist', '--no-progress', '--no-warnings', '--newline',
     '--max-filesize', String(maxBytes),
     '--write-info-json',
   ];
-  if (proxy) args.push('--proxy', proxy);
-  if (cookieRead.ok && cookieRead.cookies.length > 0) {
-    cookieFile = path.join(os.tmpdir(), `rd-yt-cookies-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.txt`);
-    let targetHost = '';
-    try { targetHost = new URL(url).hostname.toLowerCase(); } catch { /* ignore */ }
-    await fsp.writeFile(cookieFile, toNetscapeCookies(cookieRead.cookies, targetHost, COOKIE_DOMAIN_ALIASES[def.id] ?? []), { encoding: 'utf8', mode: 0o600 });
-    args.push('--cookies', cookieFile);
-  }
+  if (cookieSource.cookiesAvailable && cookieFile !== '') args.push('--cookies', cookieFile);
   if (kind === 'audio') args.push('-f', 'bestaudio[ext=m4a]/bestaudio/best');
-  else if (kind === 'video') args.push('-f', 'b[height<=720]/b');
+  else if (kind === 'video') {
+    args.push('-f', 'bv*[height<=720]+ba/b[height<=720]/bv*[height<=720]/b', '--merge-output-format', 'mp4');
+    if (ffmpegPath) args.push('--ffmpeg-location', ffmpegPath);
+  }
   else args.push('--skip-download', '--write-subs', '--write-auto-subs', '--sub-langs', 'zh-Hans,zh-CN,zh-TW,zh,en-US,en-GB,en');
   args.push(...ytDlpSourceArgs(url));
   args.push('-o', path.join(outDir, '%(id)s.%(ext)s'), '--', url);
@@ -157,26 +196,34 @@ export async function downloadPlatformMedia(url, { platform, cfg = {}, kind = 'v
   };
   let result;
   try {
-    result = await run(ytdlp, args, { timeoutMs: Number(cfg.mediaTimeoutMs) > 0 ? Number(cfg.mediaTimeoutMs) : 300000 });
+    // Proxy (including any credentials) travels only in the child env, never argv.
+    const childEnv = minimalChildEnv(proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy } : {});
+    result = await runChild(ytdlp, args, { timeoutMs: Number(cfg.mediaTimeoutMs) > 0 ? Number(cfg.mediaTimeoutMs) : 300000, env: childEnv, signal });
   } finally {
-    if (cookieFile) { try { await fsp.unlink(cookieFile); } catch { /* ignore */ } }
+    await cookieSource.cleanup();
   }
   if (result.code !== 0) {
     // Remove this run's internal metadata/partial leftovers; keep previously
     // completed media files and report the failure honestly.
     cleanupFreshSidecars();
-    const status = result.timedOut ? STATUS.TIMEOUT : STATUS.ERROR;
+    const status = result.aborted ? STATUS.ERROR : result.timedOut ? STATUS.TIMEOUT : STATUS.ERROR;
     let stderr = sanitizeYtStderr(result.stderr, cookieFile);
     if (/invalid Netscape format cookies file/iu.test(stderr)) stderr = 'yt-dlp could not parse the temporary session file.';
     const loginHint = /sign in|login|not a bot|confirm you're not a bot|sign in to confirm|captcha|challenge/iu.test(stderr);
     return {
       status: loginHint ? STATUS.LOGIN_REQUIRED : status, platform: def.id, kind, files: [],
-      errors: [{ status: loginHint ? STATUS.LOGIN_REQUIRED : status, reason: result.timedOut ? 'ytdlp-timeout' : loginHint ? 'login-required-or-verified-required' : 'ytdlp-failed', notes: [stderr || 'yt-dlp exited with a non-zero status.'] }],
-      session: { cookiesAvailable: cookieRead.ok && cookieRead.cookies.length > 0 },
+      errors: [{ status: loginHint ? STATUS.LOGIN_REQUIRED : status, reason: result.aborted ? 'aborted' : result.timedOut ? 'ytdlp-timeout' : loginHint ? 'login-required-or-verified-required' : 'ytdlp-failed', notes: [result.aborted ? 'Operation cancelled.' : stderr || 'yt-dlp exited with a non-zero status.'] }],
+      session: { cookiesAvailable: hasCookies },
     };
   }
-  const entries = fs.readdirSync(outDir, { withFileTypes: true }).filter((e) => e.isFile());
+  const entries = fs.readdirSync(outDir, { withFileTypes: true }).filter((e) => e.isFile() && !/\.(?:info\.json|part|ytdl)$/u.test(e.name));
   const fresh = entries.map((e) => path.join(outDir, e.name)).filter((f) => fs.statSync(f).mtimeMs >= startedAt - 1000);
+  const totalBytes = fresh.reduce((sum, f) => sum + fs.statSync(f).size, 0);
+  if (maxBytes > 0 && totalBytes > maxBytes) {
+    cleanupFreshSidecars();
+    for (const f of fresh) { try { fs.unlinkSync(f); } catch { /* ignore */ } }
+    return { status: STATUS.BLOCKED, platform: def.id, kind, files: [], errors: [{ status: STATUS.BLOCKED, reason: 'response-too-large', notes: [`Downloaded artifacts exceed the configured ${maxBytes}-byte budget.`] }], session: { cookiesAvailable: hasCookies } };
+  }
   const infoFiles = fresh.filter((f) => f.endsWith('.info.json'));
   let info = null;
   for (const f of infoFiles) { try { info = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { /* ignore */ } }
@@ -184,20 +231,21 @@ export async function downloadPlatformMedia(url, { platform, cfg = {}, kind = 'v
   // returned below, so remove them instead of leaving cache junk next to media.
   cleanupFreshSidecars();
   const subtitleExts = new Set(['.vtt', '.srt', '.json3', '.ass', '.lrc', '.srv3', '.srv2', '.srv1', '.ttml']);
-  const files = fresh.filter((f) => !f.endsWith('.info.json') && !f.endsWith('.part') && !/\.ytdl$/u.test(f)).map((f) => {
+  const files = [];
+  for (const f of fresh) {
     const st = fs.statSync(f); const ext = path.extname(f).toLowerCase();
-    return {
+    files.push({
       path: path.relative(safeWorkdir, f).replace(/\\/gu, '/'), bytes: st.size, mime: mimeFor(ext.slice(1)),
-      sha256: sha256File(f), role: subtitleExts.has(ext) ? 'subtitle' : /^audio\//u.test(mimeFor(ext.slice(1))) ? 'audio' : /^video\//u.test(mimeFor(ext.slice(1))) ? 'video' : 'file',
-    };
-  });
+      sha256: await sha256File(f), role: subtitleExts.has(ext) ? 'subtitle' : /^audio\//u.test(mimeFor(ext.slice(1))) ? 'audio' : /^video\//u.test(mimeFor(ext.slice(1))) ? 'video' : 'file',
+    });
+  }
   if (files.length === 0) {
-    return { status: STATUS.EMPTY, platform: def.id, kind, files: [], info: info ? { id: info.id ?? null, title: info.title ?? null, durationSec: info.duration ?? null } : null, errors: [{ status: STATUS.EMPTY, reason: 'no-media-files-produced', notes: ['yt-dlp reported success but produced no files; it may be a transcript-only or unsupported format.'] }], session: { cookiesAvailable: cookieRead.ok && cookieRead.cookies.length > 0 } };
+    return { status: STATUS.EMPTY, platform: def.id, kind, files: [], info: info ? { id: info.id ?? null, title: info.title ?? null, durationSec: info.duration ?? null } : null, errors: [{ status: STATUS.EMPTY, reason: 'no-media-files-produced', notes: ['yt-dlp reported success but produced no files; it may be a transcript-only or unsupported format.'] }], session: { cookiesAvailable: hasCookies } };
   }
   return {
     status: STATUS.OK, platform: def.id, kind, files,
     info: info ? { id: info.id ?? null, title: info.title ?? null, uploader: info.uploader ?? info.channel ?? null, durationSec: info.duration ?? null, webpageUrl: info.webpage_url ?? url, extractor: info.extractor ?? null } : null,
-    session: { cookiesAvailable: cookieRead.ok && cookieRead.cookies.length > 0, cookieAccessError: cookieRead.ok ? undefined : cookieRead.reason },
+    session: { cookiesAvailable: hasCookies, cookieAccessError: cookieRead.ok ? undefined : cookieRead.reason },
     notes: ['Media saved under .desk/retrieval/media (a deletable cache). Cookies were used only inside this local yt-dlp process and never returned or logged.'],
   };
 }

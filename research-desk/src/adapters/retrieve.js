@@ -17,7 +17,7 @@
 
 import { STATUS } from '../contracts/index.js';
 import { fetchText, parseJson } from './http.js';
-import { assertPublicHttpUrl } from './url-policy.js';
+import { assertPublicHttpUrl, isPublicHttpUrlShape } from './url-policy.js';
 
 export const PLATFORMS = Object.freeze(['github', 'youtube', 'bilibili', 'x', 'web', 'douyin', 'tiktok', 'auto']);
 
@@ -370,6 +370,12 @@ export async function retrieveWeb(url, options = {}) {
   if (web !== undefined && typeof web.fetch === 'function') {
     try {
       const res = await web.fetch({ url }, options.signal);
+      const finalUrl = typeof res?.url === 'string' ? res.url : (typeof res?.finalUrl === 'string' ? res.finalUrl : '');
+      if (finalUrl !== '') {
+        try { await assertPublicHttpUrl(finalUrl); } catch (error) {
+          return failedItem('web', url, { status: STATUS.BLOCKED, reason: 'url-policy-blocked-final', missing: [], notes: [`Final URL refused by outbound policy: ${String(error?.message ?? error)}`] });
+        }
+      }
       if (res?.body && typeof res.body.content === 'string') {
         text = res.body.content;
         if (res.statusCode && res.statusCode >= 400) {
@@ -386,6 +392,9 @@ export async function retrieveWeb(url, options = {}) {
   } else {
     const res = await fetchText(url, { timeoutMs: 15000, signal: options.signal });
     via = { method: 'native-http', provider: 'research-desk', endpoint: 'fetch' };
+    if (res.finalUrl && !isPublicHttpUrlShape(res.finalUrl)) {
+      return failedItem('web', url, { status: STATUS.BLOCKED, reason: 'url-policy-blocked-final', missing: [], notes: ['Final URL refused by outbound policy.'] });
+    }
     if (res.status !== STATUS.OK) {
       status = res.status;
       notes.push('Native transport failed; check the proxy setting or configure host web_fetch.');

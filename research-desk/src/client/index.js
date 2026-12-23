@@ -46,6 +46,19 @@ window.__ModuleLoader__.load({
         'line.readiness': 'Ready to draft',
         'line.next': 'Next action',
         'line.problems': 'Integrity problems',
+        'block.integrity': 'Evidence integrity',
+        'integrity.intact': 'Passages intact',
+        'integrity.legacy': 'Legacy (informational)',
+        'integrity.modified': 'Digest mismatch',
+        'integrity.stale': 'Stale human signatures',
+        'integrity.scope': 'Hashes prove record integrity only, not source truth.',
+        'problems.showing': 'Showing',
+        'hint.add-claims': 'Use rd_claim_add to write your first falsifiable claim.',
+        'hint.bind-evidence': 'Use rd_passage_add / rd_claim_add to bind evidence.',
+        'hint.rule-on-gaps': 'Human ruling: /rule <gapId> accept|reject',
+        'hint.sign-claims': 'Human signature: /sign <claimId> verified|disputed|unsupported',
+        'hint.write-from-passages': 'Use rd_claim_add to cite these passages.',
+        'hint.draft': 'Use rd_writing(op=prepare) to assemble the drafting task.',
         'fallback.empty': '(status result has no readable content)',
       },
       zh: {
@@ -75,6 +88,19 @@ window.__ModuleLoader__.load({
         'line.readiness': '能否开写',
         'line.next': '下一步',
         'line.problems': '完整性问题',
+        'block.integrity': '证据完整性',
+        'integrity.intact': '段落完整',
+        'integrity.legacy': '旧记录（信息性，非篡改）',
+        'integrity.modified': '摘要不符',
+        'integrity.stale': '人签证据摘要过期',
+        'integrity.scope': '哈希只证明记录未被改动，不证明来源为真或引文准确。',
+        'problems.showing': '显示',
+        'hint.add-claims': '用 rd_claim_add 写下第一条可证伪主张。',
+        'hint.bind-evidence': '用 rd_passage_add / rd_claim_add 绑定证据。',
+        'hint.rule-on-gaps': '人工裁定：/rule <gapId> accept|reject',
+        'hint.sign-claims': '人工签字：/sign <claimId> verified|disputed|unsupported',
+        'hint.write-from-passages': '用 rd_claim_add 引用这些材料。',
+        'hint.draft': '用 rd_writing(op=prepare) 组装起草任务。',
         'fallback.empty': '（状态结果没有可读内容）',
       },
     };
@@ -114,6 +140,16 @@ window.__ModuleLoader__.load({
           problems.push({ message: `证据完整性告警：段落摘要不符 ${integrity.passages.modified} 段，人签证据摘要过期 ${integrity.signedClaims.stale} 条` });
         }
       }
+      // Preserve the rendered "完整性问题 N 处：" bullet list (dangling refs,
+      // integrity failures, etc.) instead of hiding it behind a partial card.
+      const problemBlock = /完整性问题\s*(\d+)\s*处：\n([\s\S]*?)(?:\n\n|$)/u.exec(text);
+      if (problemBlock !== null) {
+        const seen = new Set(problems.map((p) => p.message));
+        for (const line of problemBlock[2].split('\n')) {
+          const m = /^[·•]\s*(.+)$/u.exec(line.trim());
+          if (m && !seen.has(m[1])) { seen.add(m[1]); problems.push({ message: m[1] }); }
+        }
+      }
       return {
         counts: { sources: +head[1], passages: +head[2], claims: +head[3], gaps: +head[4] },
         attention: att === null ? null : { unsourced: +att[1], unresolved: +att[2], unsigned: +att[3], orphans: +att[4] },
@@ -128,11 +164,27 @@ window.__ModuleLoader__.load({
     function readStatus(block, phase) {
       if (phase !== 'result') return null;
       const meta = block?.meta;
-      if (meta !== null && typeof meta === 'object' && meta.rd_status !== null && typeof meta.rd_status === 'object') {
-        return meta.rd_status;
-      }
+      const structured = meta !== null && typeof meta === 'object' ? meta.rd_status : null;
       const text = textOf(block);
-      return text === null ? null : parseStatusText(text);
+      const parsed = text === null ? null : parseStatusText(text);
+      const structuredProblems = structured !== null && typeof structured === 'object' && Array.isArray(structured.problems)
+        ? structured.problems : null;
+      if (structured !== null && typeof structured === 'object'
+        && structured.counts !== null && typeof structured.counts === 'object'
+        && structuredProblems !== null) {
+        // Merge any rendered problem bullets that structured meta omits; never
+        // lose a problem line just because meta was partial.
+        if (parsed !== null && parsed.problems.length > structuredProblems.length) {
+          const seen = new Set(structuredProblems.map((p) => p.message ?? String(p)));
+          const merged = [...structuredProblems];
+          for (const p of parsed.problems) {
+            if (!seen.has(p.message ?? String(p))) { seen.add(p.message ?? String(p)); merged.push(p); }
+          }
+          return { ...structured, problems: merged };
+        }
+        return structured;
+      }
+      return parsed;
     }
 
     /* --------------------------------------------------------------- styles */
@@ -142,55 +194,69 @@ window.__ModuleLoader__.load({
         margin: '6px 0',
         padding: '12px 14px',
         borderRadius: '8px',
-        border: '1px solid var(--dsw-alias-border-subtle, rgba(127,127,127,0.22))',
-        background: 'var(--dsw-alias-surface-sunken, rgba(127,127,127,0.05))',
+        border: '1px solid var(--dsw-alias-border-l1, rgba(127,127,127,0.22))',
+        background: 'var(--dsw-alias-bg-layer-2, rgba(127,127,127,0.06))',
         fontFamily: 'inherit',
         fontSize: '12px',
         lineHeight: 1.6,
+        color: 'var(--dsw-alias-label-primary, inherit)',
       },
-      head: { display: 'flex', alignItems: 'baseline', gap: '8px', marginBottom: '10px' },
+      head: { display: 'flex', alignItems: 'baseline', gap: '8px', flexWrap: 'wrap', minWidth: 0, marginBottom: '10px' },
       title: { fontSize: '12px', fontWeight: 600 },
-      caption: { fontSize: '11px', opacity: 0.6 },
+      caption: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, inherit)', opacity: 0.85 },
       row: { display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '10px' },
       tile: {
         flex: '1 1 78px',
         minWidth: '70px',
         padding: '7px 9px',
         borderRadius: '6px',
-        border: '1px solid var(--dsw-alias-border-subtle, rgba(127,127,127,0.18))',
+        border: '1px solid var(--dsw-alias-border-l1, rgba(127,127,127,0.18))',
+        background: 'var(--dsw-alias-bg-layer-1, transparent)',
       },
-      tileLabel: { fontSize: '10px', opacity: 0.6 },
+      tileLabel: { fontSize: '10px', color: 'var(--dsw-alias-label-secondary, inherit)', opacity: 0.9 },
       tileValue: { fontSize: '17px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', marginTop: '1px' },
       block: { marginBottom: '10px' },
-      blockTitle: { fontSize: '11px', fontWeight: 600, opacity: 0.82, marginBottom: '5px' },
+      blockTitle: { fontSize: '11px', fontWeight: 600, color: 'var(--dsw-alias-label-primary, inherit)', opacity: 0.9, marginBottom: '5px' },
       track: {
         display: 'flex',
         height: '7px',
         borderRadius: '4px',
         overflow: 'hidden',
-        background: 'var(--dsw-alias-surface-sunken, rgba(127,127,127,0.14))',
+        background: 'var(--dsw-alias-bg-layer-1, rgba(127,127,127,0.14))',
       },
-      legend: { display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '5px', fontSize: '10.5px', opacity: 0.76 },
+      legend: { display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '5px', fontSize: '10.5px', color: 'var(--dsw-alias-label-secondary, inherit)', opacity: 0.9 },
       dot: { display: 'inline-block', width: '6px', height: '6px', borderRadius: '50%', marginRight: '4px' },
       line: { fontSize: '11.5px', marginBottom: '3px' },
       note: {
         padding: '8px 10px',
         borderRadius: '6px',
         fontSize: '11.5px',
-        background: 'var(--dsw-alias-surface-sunken, rgba(127,127,127,0.07))',
+        background: 'var(--dsw-alias-bg-layer-1, rgba(127,127,127,0.07))',
         whiteSpace: 'pre-wrap',
         wordBreak: 'break-word',
       },
+      warning: {
+        padding: '8px 10px',
+        borderRadius: '6px',
+        borderLeft: '3px solid var(--dsw-alias-state-error-primary, #c2483f)',
+        fontSize: '11.5px',
+        background: 'var(--dsw-alias-bg-layer-1, rgba(127,127,127,0.07))',
+        color: 'var(--dsw-alias-label-primary, inherit)',
+        whiteSpace: 'pre-wrap',
+        wordBreak: 'break-word',
+      },
+      alert: { color: 'var(--dsw-alias-state-error-primary, #c2483f)', fontWeight: 600 },
+      muted: { color: 'var(--dsw-alias-label-secondary, inherit)' },
     };
 
-    // Artwork-like role colors; tokens used for surfaces/text so light/dark keeps contrast.
+    // Artwork-like role/depth accents; surfaces, text and state use real DSH theme tokens.
     const COLOR = {
       foundation: '#4a7fbf',
       support: '#3f9d5a',
       dispute: '#c2483f',
       limitation: '#b8860b',
-      unset: 'rgba(127,127,127,0.34)',
-      stub: 'rgba(127,127,127,0.34)',
+      unset: 'var(--dsw-alias-label-secondary, #6b7280)',
+      stub: 'var(--dsw-alias-label-secondary, #6b7280)',
       indexed: '#8a8f98',
       read: '#4a7fbf',
       evidence: '#3f9d5a',
@@ -237,6 +303,10 @@ window.__ModuleLoader__.load({
       const att = data.attention ?? null;
       const byRole = data.byRole ?? null;
       const byLevel = data.byLevel ?? null;
+      const integrity = data.integrity ?? null;
+      const problems = Array.isArray(data.problems) ? data.problems : [];
+      const shownProblems = problems.slice(0, 5);
+      const sep = t('line.tension').includes('：') ? '：' : ': ';
 
       return h('div', { style: S.wrap },
         h('div', { style: S.head },
@@ -276,20 +346,35 @@ window.__ModuleLoader__.load({
 
         att === null ? null : h('div', { style: S.block },
           h('div', { style: S.blockTitle }, t('block.attention')),
-          h('div', { style: S.line },
+          h('div', { style: { ...S.line, ...(Object.values(att).some((v) => Number(v) > 0) ? { color: 'var(--dsw-alias-state-warn-primary, #b8860b)' } : {}) } },
             `${t('att.unsourced')} ${att.unsourced ?? 0} · ${t('att.unresolved')} ${att.unresolved ?? 0} · ${t('att.unsigned')} ${att.unsigned ?? 0} · ${t('att.orphans')} ${att.orphans ?? 0}`)),
 
+        integrity === null ? null : h('div', { style: S.block },
+          h('div', { style: S.blockTitle }, t('block.integrity')),
+          h('div', { style: S.line },
+            `${t('integrity.intact')} ${integrity.passages?.intact ?? 0} · `,
+            h('span', { style: S.muted }, `${t('integrity.legacy')} ${integrity.passages?.legacy ?? 0} · `),
+            h('span', { style: (integrity.passages?.modified ?? 0) > 0 ? S.alert : S.muted }, `${t('integrity.modified')} ${integrity.passages?.modified ?? 0} · `),
+            h('span', { style: (integrity.signedClaims?.stale ?? 0) > 0 ? S.alert : S.muted }, `${t('integrity.stale')} ${integrity.signedClaims?.stale ?? 0}`)),
+          h('div', { style: { ...S.line, ...S.muted, fontSize: '10.5px' } }, t('integrity.scope'))),
+
         typeof data.tension === 'string' && data.tension !== ''
-          ? h('div', { style: S.line }, `${t('line.tension')}：${data.tension}`)
+          ? h('div', { style: S.line }, `${t('line.tension')}${sep}${data.tension}`)
           : null,
         typeof data.readiness === 'string' && data.readiness !== ''
-          ? h('div', { style: S.line }, `${t('line.readiness')}：${data.readiness}`)
+          ? h('div', { style: S.line }, `${t('line.readiness')}${sep}${data.readiness}`)
           : null,
         data.nextAction !== null && typeof data.nextAction?.reason === 'string'
-          ? h('div', { style: S.note }, `${t('line.next')}：${data.nextAction.reason}`)
+          ? h('div', { style: S.note },
+            `${t('line.next')}${sep}${data.nextAction.reason}`,
+            DICT.en[`hint.${data.nextAction.action}`] !== undefined
+              ? h('div', { style: { marginTop: '4px', fontSize: '11px', opacity: 0.88 } }, t(`hint.${data.nextAction.action}`))
+              : null)
           : null,
-        Array.isArray(data.problems) && data.problems.length > 0
-          ? h('div', { style: S.note }, `${t('line.problems')}：${data.problems.length}\n${data.problems.slice(0, 5).map((p) => `· ${p.message ?? p}`).join('\n')}`)
+        problems.length > 0
+          ? h('div', { style: S.warning },
+            `${t('line.problems')}${sep}${problems.length}${problems.length > shownProblems.length ? ` (${t('problems.showing')} ${shownProblems.length}/${problems.length})` : ''}\n`,
+            ...shownProblems.map((p, i) => h('div', { key: i }, `· ${p.message ?? String(p)}`)))
           : null);
     }
 

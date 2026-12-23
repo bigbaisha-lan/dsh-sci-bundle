@@ -66,6 +66,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
 
   registerTool(ctx, {
     name: 'rd_video',
+    timeoutMs: (Number(cfg.asrTimeoutMs) > 0 ? Number(cfg.asrTimeoutMs) : 1800000) + 60000,
     description:
       'Video URL to argument card: probe metadata/subtitles/coverage; pack frame-gated claims needing proves; ASR optional; no invented timestamps.',
     parameters: jsonSchema({
@@ -115,6 +116,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
       }),
     },
     execute: async (args, exec) => {
+      const signal = exec?.signal;
       const url = String(args.url ?? '').trim();
       if (url === '') return { op: args.op, status: STATUS.ERROR, result: { error: 'url is required' } };
       try { await assertPublicHttpUrl(url); } catch (error) {
@@ -125,7 +127,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
         const runtimeCfg = resolveAsrRuntimeCfg(cfg, workdir);
         const asrMode = canonicalAsrMode(runtimeCfg?.asr);
         const bins = await deps.findBinaries();
-        const yt = await deps.ytdlpProbe(url, { ytdlpPath: bins.ytdlp });
+        const yt = await deps.ytdlpProbe(url, { ytdlpPath: bins.ytdlp, signal, cfg: runtimeCfg });
         const subtitleSegments = Array.isArray(yt.segments) ? yt.segments : [];
         let segments = subtitleSegments;
         let transcriptSource = subtitleSegments.length > 0 ? 'ytdlp' : 'none';
@@ -140,6 +142,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
             ytdlpPath: bins.ytdlp,
             ffmpegPath: bins.ffmpeg,
             language: runtimeCfg.asrLanguage && runtimeCfg.asrLanguage !== 'auto' ? runtimeCfg.asrLanguage : undefined,
+            signal,
           });
           const { segments: asrSegments, ...meta } = r;
           asrInfo = { requested: 'host', ...meta };
@@ -174,7 +177,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
         }
         if (args.op === 'probe') {
           const platform = /youtu/u.test(url) ? 'youtube' : /bilibili|b23\.tv/u.test(url) ? 'bilibili' : 'other';
-          const base = await deps.retrieveByUrl(url, { web: ctx.get?.('web') });
+          const base = await deps.retrieveByUrl(url, { web: ctx.get?.('web'), signal });
           const durationSec = yt.durationSec ?? base.raw?.durationSec ?? 0;
           const transcript = buildTranscriptView({
             segments,
@@ -205,26 +208,37 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
         // op=pack
         const durationSec = yt.durationSec ?? 0;
         const chapters = normalizeChapters(yt.chapters ?? []);
-        const times = Array.isArray(args.frameTimes) && args.frameTimes.length > 0
-          ? args.frameTimes.map(Number).filter((n) => Number.isFinite(n) && n >= 2)
+        const requestedTimes = Array.isArray(args.frameTimes) ? args.frameTimes.map(Number).filter((n) => Number.isFinite(n) && n >= 0) : [];
+        if (requestedTimes.length > 12) {
+          return { op: 'pack', status: STATUS.ERROR, result: { error: 'frameTimes accepts at most 12 timestamps per call.' } };
+        }
+        const uniqueTimes = [...new Set(requestedTimes.map((n) => Math.round(n * 100) / 100))].sort((a, b) => a - b)
+          .filter((n) => n >= 2 && (durationSec <= 0 || n <= durationSec + 1));
+        if (args.frameTimes.length > 0 && uniqueTimes.length === 0) {
+          return { op: 'pack', status: STATUS.ERROR, result: { error: 'frameTimes contains no valid timestamps (need >= 2s and <= video duration); pass none to auto-select candidates.' } };
+        }
+        const times = uniqueTimes.length > 0
+          ? uniqueTimes
           : candidateTimes({ chapters, segments, durationSec, maxCandidates: 8 });
         await pruneExpiredArtifacts(workdir, cfg);
         const frames = [];
         let gateImplemented = false;
         let frameNote = null;
+        const frameDeadline = Date.now() + 180000;
         if (bins.ffmpeg !== null && times.length > 0) {
           // ffmpeg cannot open a watch page directly; resolve a direct stream
           // URL first (lowest quality is enough for frame statistics).
           let source = url;
           {
-            const stream = await deps.ytdlpResolveStream(url, { ytdlpPath: bins.ytdlp });
+            const stream = await deps.ytdlpResolveStream(url, { ytdlpPath: bins.ytdlp, timeoutMs: Math.max(1000, frameDeadline - Date.now()), signal, cfg: runtimeCfg });
             if (stream.status === STATUS.OK) source = stream.url;
             else frameNote = `${stream.status}:${stream.reason ?? 'no-stream'}`;
           }
           if (frameNote === null) {
             for (const t of times) {
+              if (signal?.aborted || Date.now() >= frameDeadline) { frameNote ??= signal?.aborted ? 'error:aborted' : 'error:frame-budget-exhausted'; break; }
               const framePath = frameArtifactPath(workdir, url, t);
-              const st = await deps.frameStatsAt(bins.ffmpeg, source, t, { timeoutMs: 15000, framePath, referer: url });
+              const st = await deps.frameStatsAt(bins.ffmpeg, source, t, { timeoutMs: Math.max(1000, Math.min(15000, frameDeadline - Date.now())), framePath, referer: url, signal });
               if (!st.ok) continue;
               gateImplemented = true;
               const gate = frameGate({ t, std: st.std, centerStd: st.centerStd });

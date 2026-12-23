@@ -200,8 +200,10 @@ test('PRISMA recomputes unique/deduped from log ID sets; screen validates record
   const inc2 = await call('rd_review', { op: 'screen', slug: 'demo', recordId: 'doi:10.1234/abc', decision: 'include' });
   assert.equal(inc2.status, 'ok');
   const fig1 = await call('rd_review', { op: 'figure', slug: 'demo' });
-  assert.equal(fig1.result.counts.included, 2, 'figure recomputes after new decisions');
-  assert.equal(fig1.result.counts.excluded, 1);
+  assert.equal(fig1.result.counts.included, 2, 'same paper via DOI alias is included once, using the latest decision');
+  assert.equal(fig1.result.counts.excluded, 0, 'latest decision supersedes earlier exclude; never counts one paper as both');
+  assert.equal(fig1.result.counts.conflictingRecords, 1);
+  assert.equal(fig1.result.counts.decisionsRecorded, 3);
 
   // A review with no search log refuses screening.
   await call('rd_review', { op: 'init', slug: 'empty-one', title: 'Empty' });

@@ -10,6 +10,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { shortHash } from '../adapters/http.js';
+import { withDirectoryLock } from '../core/file-lock.js';
 
 /** Version of the visibility filter rule set; recorded in every log line. */
 export const FILTER_RULE_VERSION = 'rd-filter-1';
@@ -298,18 +299,28 @@ export function logEntriesFor({ envelopes, query, options = {}, retrievedAt, que
 /** Append log entries to the review log (or the default `.desk/search_log.json`). */
 export async function appendSearchLog(workdir, reviewSlug, entries) {
   const dir = deskRootFor(workdir, reviewSlug);
-  await fs.mkdir(dir, { recursive: true });
   const file = path.join(dir, 'search_log.json');
-  let existing = [];
-  try {
-    existing = JSON.parse(await fs.readFile(file, 'utf8'));
-    if (!Array.isArray(existing)) existing = [];
-  } catch { existing = []; }
-  existing.push(...entries);
-  const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 10)}.tmp`;
-  await fs.writeFile(tmp, `${JSON.stringify(existing, null, 2)}\n`, 'utf8');
-  await fs.rename(tmp, file);
-  return { file, entries: entries.length, total: existing.length };
+  return withDirectoryLock(dir, async () => {
+    let existing = [];
+    try {
+      existing = JSON.parse(await fs.readFile(file, 'utf8'));
+    } catch (error) {
+      if (error?.code === 'ENOENT') existing = [];
+      else {
+        // Never silently erase a corrupted audit log: preserve a copy and fail.
+        try { await fs.copyFile(file, `${file}.corrupt.${Date.now()}`); } catch { /* best effort */ }
+        throw Object.assign(new Error(`search log is corrupted at ${file}; preserved a .corrupt copy`), { code: 'search-log-corrupt' });
+      }
+    }
+    if (!Array.isArray(existing)) {
+      throw Object.assign(new Error(`search log at ${file} must be a JSON array`), { code: 'search-log-corrupt' });
+    }
+    existing.push(...entries);
+    const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 10)}.tmp`;
+    await fs.writeFile(tmp, `${JSON.stringify(existing, null, 2)}\n`, 'utf8');
+    await fs.rename(tmp, file);
+    return { file, entries: entries.length, total: existing.length };
+  }, { lockFile: '.search.lock', timeoutCode: 'search-log-busy' });
 }
 
 /** Read search logs for a workdir (optionally one review). */
@@ -317,8 +328,11 @@ export async function readSearchLog(workdir, reviewSlug) {
   const file = path.join(deskRootFor(workdir, reviewSlug), 'search_log.json');
   try {
     const data = JSON.parse(await fs.readFile(file, 'utf8'));
-    return Array.isArray(data) ? data : [];
-  } catch {
-    return [];
+    if (!Array.isArray(data)) throw Object.assign(new Error(`search log at ${file} must be a JSON array`), { code: 'search-log-corrupt' });
+    return data;
+  } catch (error) {
+    if (error?.code === 'ENOENT') return [];
+    if (error?.code === 'search-log-corrupt') throw error;
+    throw Object.assign(new Error(`cannot read search log at ${file}: ${String(error?.message ?? error).slice(0, 160)}`), { code: 'search-log-corrupt' });
   }
 }

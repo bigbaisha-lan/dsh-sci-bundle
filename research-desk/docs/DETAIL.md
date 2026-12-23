@@ -67,9 +67,12 @@ failed route. Pagination is explicit; auto-exhausting all pages is not done.
 
 ## Retrieval
 
-`rd_retrieve` supports 13 platforms: GitHub, YouTube, Bilibili, X, Douyin,
-TikTok, Xiaohongshu, Zhihu, Weibo, Kuaishou, Facebook, WeChat Official
-Accounts and Vimeo (+ generic `web`).
+`rd_retrieve` supports 9 platforms: GitHub, YouTube, Bilibili, X, Douyin,
+TikTok, Facebook, WeChat Official Accounts (article-by-URL only) and Vimeo
+(+ generic `web`). WeChat/Sogou search and Xiaohongshu/Zhihu/Weibo/Kuaishou
+were removed in 3.2.0; `mode=search, platform=wechat` returns `unsupported`
+with a note, while `mode=url` on `mp.weixin.qq.com/s/...` still reads the
+article. All outbound retrieval is bounded by a tool timeout and AbortSignal.
 
 - `mode=search, platform=<id>, query=...` searches that platform. GitHub uses
   REST (optional `GITHUB_TOKEN`/`GH_TOKEN`); the others drive the platform's
@@ -95,8 +98,13 @@ Accounts and Vimeo (+ generic `web`).
 - `mode=media, url=..., mediaKind=video|audio|transcript` runs optional local
   yt-dlp for YouTube/Bilibili/X/Douyin/TikTok/Facebook/Vimeo. Files land in
   `.desk/retrieval/media/<platform>` with path/size/MIME/SHA-256 and duration.
+  yt-dlp uses version-appropriate default clients (no pinned stale client
+  list) and DASH video+audio merge via the discovered FFmpeg binary; Windows
+  media runs are serialized by a directory lock so concurrent downloads cannot
+  misattribute files. Total produced size is checked against `maxBytes` and
+  SHA-256 is streamed rather than loading whole files into memory.
   Cookies come only from the dedicated profile over local CDP, are written to a
-  short-lived 0600 temp file for the child process and deleted; they are never
+  short-lived current-user-only temp file for the child process and deleted; they are never
   returned, logged or sent elsewhere.
 - `mode=discovery` lists platforms and available host search tools.
 
@@ -169,24 +177,31 @@ for generic `scope=user-session` URLs outside the known platforms.
 - Local ASR is verified on real Chinese/English fixtures, a loopback
   media→worker path, a 4-minute repeated-speech stability run, and a real
   Bilibili ~60 s clip. On the fixed AISHELL-1 20-sample subset: base 19.75%,
-  small 7.67%, large-v3-turbo 2.55% mean CER. Arbitrary multi-ten-minute
+  small 7.67%, large-v3-turbo 2.55% mean CER (roughly 2–3 character errors
+  per 100 Chinese characters vs 7–8 for small — a large, repeatable
+  improvement on that subset, ~1.8× slower on the same Bilibili clip; see
+  `docs/ASR-SETUP.md` for how to interpret CER). Arbitrary multi-ten-minute
   public videos are not stress-guaranteed; word timelines have not been
   externally validated. Chinese homophones, names and numbers still need
   human review. Optional `asrHotwords` biasing is implemented; a persistent
-  worker/model cache is not.
-- Platform pages change their DOM; extraction is generic and may need selector
-  updates. The current network may region-block TikTok/X or trigger captchas
-  (Douyin/Vimeo/WeChat Sogou observed); the tool stops and asks the user. Live
-  verification depends on manual login in the dedicated window. As of the
-  2026-12-22 checks: X/Douyin/Facebook passed logged-in search+detail;
-  TikTok passed public discovery search/detail and yt-dlp video download after
-  upgrading yt-dlp to 2026.12.12; WeChat passed article read + host-search
-  lead fallback; YouTube metadata/subtitles still pass but media bytes on the
-  switched node returned HTTP 403; Xiaohongshu/Zhihu/Weibo/Kuaishou/Sogou
-  search were not logged-in verified.
-- Only one writer at a time. A `kbDir` inside the plugin package is refused.
+  worker/model cache is not. The download and worker share one total timeout.
+- Platform pages change their DOM; extraction tries platform selectors first,
+  then a semantic-scored container, then JSON-LD/body text. Any non-platform
+  path sets `raw.extractorFallback=true`, `raw.extractorStrategy` and
+  `raw.fieldProvenance` so a selector miss is visible rather than mistaken for
+  a clean platform extraction. Live verification depends on manual login in
+  the dedicated window. On 2026-12-23: YouTube media download with authorized
+  dedicated-profile cookies + FFmpeg merge produced a 475,989-byte valid MP4
+  (the earlier 403 was caused by the plugin's stale pinned client list and
+  muxed-only selector); TikTok, Bilibili, GitHub and Vimeo public paths also
+  pass; X/Douyin/Facebook logged-in pages were verified on 2026-12-22 and
+  rechecked on 2026-12-23. WeChat is article-by-URL only.
+- Concurrent writers serialize via heartbeat-aware directory locks
+  (`kb/.write.lock`, `.desk/.search.lock`, `.desk/reviews/<slug>/.review.lock`,
+  `.desk/.media.lock`); a corrupt `search_log.json` is preserved as `.corrupt`
+  and reported instead of silently erased. A `kbDir` inside the plugin package
+  is refused.
 - `ToolResultNode` presentation meta is used by the status view when
   available, with a text-parse fallback; the fallback preserves counts,
-  tension/readiness and now also surfaces integrity problems. Live visual
-  rendering in the DSH page (light/dark/390px) still needs a manual UI check;
-  the CLI/isolated install and host registration were verified.
+  tension/readiness, integrity warnings, and all rendered problem bullets
+  (dangling refs, integrity failures).

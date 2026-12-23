@@ -21,12 +21,11 @@ import {
 } from '../adapters/platform-access.js';
 import { registerTool, renderText, jsonSchema } from './tool-kit.js';
 import { resolveKey, workdirFor } from './search-tools.js';
+import { findBinaries } from '../adapters/media.js';
 
 const HOST_SEARCH_SITE = {
   x: 'site:x.com', douyin: 'site:douyin.com', tiktok: 'site:tiktok.com', facebook: 'site:facebook.com',
-  xiaohongshu: 'site:xiaohongshu.com', zhihu: 'site:zhihu.com', weibo: 'site:weibo.com',
-  kuaishou: 'site:kuaishou.com', vimeo: 'site:vimeo.com', wechat: 'site:mp.weixin.qq.com',
-  youtube: 'site:youtube.com', bilibili: 'site:bilibili.com',
+  vimeo: 'site:vimeo.com', youtube: 'site:youtube.com', bilibili: 'site:bilibili.com',
 };
 
 function hostToolNames(ctx, scope) {
@@ -73,7 +72,8 @@ function legacyCdpResult(mode, r) {
 export function registerRetrieveTools(ctx, { withLedger, cfg }) {
   registerTool(ctx, {
     name: 'rd_retrieve',
-    description: 'Search/read 13 platforms (public APIs or logged-in dedicated work browser); download audio/video/subtitles via yt-dlp; open login session; list discovery. No ledger writes.',
+    timeoutMs: 180000,
+    description: 'Search/read 9 platforms (public APIs or dedicated work browser); WeChat articles open by URL (no search); yt-dlp media; open login; discovery. No ledger writes.',
     parameters: jsonSchema({
       mode: { type: 'string', enum: ['search', 'url', 'platform', 'discovery', 'session', 'media'], description: 'default url' },
       url: { type: 'string', description: 'URL' },
@@ -162,9 +162,11 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
       if (mode === 'media') {
         if (typeof args.url !== 'string' || args.url.trim() === '') return fail(STATUS.ERROR, 'url is required for mode=media');
         const platform = args.platform && args.platform !== 'auto' ? getPlatform(args.platform)?.id : platformFromUrl(args.url)?.id;
-        if (!platform) return fail(STATUS.UNSUPPORTED, 'unknown-platform', ['media mode supports GitHub-video sites? No: use YouTube/Bilibili/X/Douyin/TikTok/Facebook/Vimeo URLs.']);
+        if (!platform) return fail(STATUS.UNSUPPORTED, 'unknown-platform', ['media mode supports URLs from YouTube, Bilibili, X, Douyin, TikTok, Facebook and Vimeo.']);
         const kind = ['video', 'audio', 'transcript'].includes(args.mediaKind) ? args.mediaKind : 'video';
-        const r = await retrievePlatformMedia(args.url.trim(), { platform, cfg, kind, workdir });
+        let bins = { ytdlp: null, ffmpeg: null };
+        try { bins = await findBinaries(); } catch { /* optional binaries */ }
+        const r = await retrievePlatformMedia(args.url.trim(), { platform, cfg, kind, workdir, signal: exec?.signal, ffmpegPath: bins.ffmpeg ?? '' });
         return { mode, platform, kind, item: {}, discovery: {}, query: '', ...r };
       }
 
@@ -177,10 +179,10 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
           let r;
           if (platformId === 'github') {
             const token = await tokenFor('', 'github');
-            r = await searchGithub(query, { maxResults, token });
+            r = await searchGithub(query, { maxResults, token, signal: exec?.signal });
             return { mode, status: r.status, platform: 'github', engine: r.engine, items: r.items, query, urls: r.items.map((x) => x.canonicalUrl), discovery: {}, errors: r.errors ?? [], total: r.total ?? null };
           }
-          r = await searchPlatformBrowser(platformId, query, { cfg, maxResults, scope });
+          r = await searchPlatformBrowser(platformId, query, { cfg, maxResults, scope, signal: exec?.signal });
           // If the platform search page is login/captcha-gated or its DOM
           // yields nothing, fall back to host web discovery restricted to the
           // platform's own domain. This is honestly labelled as a lead-only
@@ -238,25 +240,25 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
           // Generic URL or explicit public scope: legacy public path.
           if (!def || def.id === 'web') {
             const token = await tokenFor(url);
-            const item = await retrieveByUrl(url, { web, token });
+            const item = await retrieveByUrl(url, { web, token, signal: exec?.signal });
             return { mode, status: item.capability.status, item, discovery: {}, errors: [] };
           }
         }
       }
       if (!def || def.id === 'web') {
         if (scope === 'user-session') {
-          const r = await retrieveViaCdp(url, { port: cfg.cdpPort, allowHosts: cfg.cdpAllowHosts });
+          const r = await retrieveViaCdp(url, { port: cfg.cdpPort, allowHosts: cfg.cdpAllowHosts, signal: exec?.signal });
           return legacyCdpResult(mode, r);
         }
         const token = await tokenFor(url);
-        const item = await retrieveByUrl(url, { web, token });
+        const item = await retrieveByUrl(url, { web, token, signal: exec?.signal });
         return { mode, status: item.capability.status, item, discovery: {}, errors: [] };
       }
       if (args.scope === 'user-session' && def.id !== 'github') {
         // still use platform-aware work browser below; legacy CDP only for unknown hosts
       }
       const token = await tokenFor(url, def.id);
-      const r = await retrievePlatformUrl(url, { platform: def.id, scope, cfg, token, web });
+      const r = await retrievePlatformUrl(url, { platform: def.id, scope, cfg, token, web, signal: exec?.signal });
       return { mode, status: r.status, platform: def.id, item: r.item, discovery: {}, errors: r.status === STATUS.OK || r.status === STATUS.PARTIAL || r.status === STATUS.EMPTY ? [] : [{ status: r.status, reason: r.item?.capability?.reason ?? r.status, notes: r.item?.capability?.notes ?? [] }], ...(r.browser ? { browser: r.browser } : {}) };
     },
   });

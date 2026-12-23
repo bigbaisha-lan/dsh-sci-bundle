@@ -18,6 +18,9 @@ readable, diffable, portable.
    missing with hints; the ledger and writing tools work without them.
 3. Try this prompt:
    > 用论证台为“<主题>”建立一条证据链：先读这篇材料，记录一条可证伪主张，提交给我签。
+   The bundled `research-desk` skill is auto-suggested for literature reviews,
+   proposals, and argument-driven writing; load it explicitly if you want the
+   full ledger discipline.
 4. A human signs with `/sign <claimId> verified` (or `disputed` / `unsupported`)
    and rules gaps with `/rule <gapId> accept|reject`. Only a human command can
    write a signature; the model can never sign for you.
@@ -38,13 +41,24 @@ and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
   `verified | mismatch | partial | unknown | not-given` plus an overall
   `verified | mismatch | inconclusive` verdict. It never auto-fixes a DOI and
   rejects low-similarity search hits (title similarity < 0.7).
-- **Platform retrieval (v3)** — `rd_retrieve` searches/reads 13 platforms
-  (GitHub, YouTube, Bilibili, X, Douyin, TikTok, Xiaohongshu, Zhihu, Weibo,
-  Kuaishou, Facebook, WeChat Official Accounts, Vimeo) using stable public
+- **Platform retrieval (v3.2)** — `rd_retrieve` covers **9 platforms**
+  (GitHub, YouTube, Bilibili, X, Douyin, TikTok, Facebook, WeChat Official
+  Accounts, Vimeo) using stable public
   APIs where available and a **dedicated work browser** (separate Edge
   profile) for logged-in pages. `mode=session` opens the platform login page;
   `mode=media` downloads audio/video/subtitles with optional local `yt-dlp`
   reusing the dedicated profile's session. It never writes the ledger.
+  **WeChat is article-by-URL only**: WeChat Official Account search (the old
+  Sogou backend) and Xiaohongshu/Zhihu/Weibo/Kuaishou were intentionally
+  removed in 3.2.0; `mode=search, platform=wechat` returns `unsupported` with
+  a clear note. `mode=url` on an `mp.weixin.qq.com/s/...` article still reads
+  the visible article through the dedicated browser.
+  YouTube media was live-verified on 2026-12-23 with yt-dlp `2026.12.12`:
+  default clients + authorized dedicated-profile cookies + FFmpeg merge
+  downloaded `jNQXAC9IVRw` as a valid 475,989-byte MP4 (AV1+Opus, SHA-256
+  `488c5108c18e9ac4993e58eb3e561149f4fe05cf4abf7bf2c91afa9e162153cd`);
+  the earlier 403 was caused by the plugin pinning a stale client list and a
+  muxed-only format selector, both removed.
   TikTok public video media was live-verified after upgrading local yt-dlp to
   `2026.12.12` (10 s MP4, 1,542,130 bytes).
 - **Video argument cards** — `rd_video` (subtitles, coverage, frame gate,
@@ -52,7 +66,13 @@ and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
   backend (`asr=faster-whisper`, alias `local`) provides word timestamps and
   confidence flags when subtitles are absent. A local large-v3-turbo model
   reached 2.55% mean CER on the fixed AISHELL-1 20-speaker subset (small:
-  7.67%); optional `asrHotwords` enables faster-whisper hotword biasing. The legacy host fallback
+  7.67%); optional `asrHotwords` enables faster-whisper hotword biasing. **How to
+  read CER:** 2.55% means roughly 2–3 character errors per 100 Chinese
+  characters; small's 7.67% means roughly 7–8 per 100. On the same fixed
+  AISHELL-1 subset turbo cuts the error rate to about one third of small and
+  is a large, repeatable improvement, but it is still a machine transcript on
+  read speech (20 samples), not a guarantee on noisy videos; it is ~1.8× slower
+  than small on our Bilibili test. The legacy host fallback
   (`asr=host`) remains. Models are never downloaded automatically.
 - **Writing checks** — `rd_writing` (real section-body rhythm statistics from
   dissect, real grouped drafting tasks from prepare, sentence-level argument
@@ -63,7 +83,7 @@ and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
 
 ## Install
 
-The package is a DSH bundle (`argument-ledger-bundle`, version 3.1.0).
+The package is a DSH bundle (`argument-ledger-bundle`, version 3.2.0).
 Install the directory with DSH's Plugin Manager (Plugins → Add plugin) or
 `plugin_manager install_bundle` pointing at this directory. For a fresh
 profile from a terminal, the tested path is
@@ -114,23 +134,28 @@ configuration:
 
 - **Does not bypass** paywalls, login walls, captchas or regional blocks; does not read passwords or form values; does not forge fingerprints or solve human verification. When a gate appears it returns `login_required`/`blocked` and asks the user to handle it in the visible window.
 - **Dedicated work browser.** The user logs in by hand once in a separate Edge profile. The plugin auto-searches/navigates that window over local CDP and extracts visible page text/metadata. It never touches the daily browser profile and never returns cookies. `scope=public` avoids the session; `scope=auto`/`user-session` use the dedicated profile. `mode=session, platform=<id>` opens the login page for you.
-- **Platform coverage and honesty.** GitHub uses its REST API; YouTube/Bilibili/Vimeo have public metadata adapters plus browser; X/Douyin/TikTok/Facebook/WeChat/Xiaohongshu/Zhihu/Weibo/Kuaishou rely on the work browser. Live checks (2026-12-22): GitHub search/detail; YouTube search/audio/subtitle; Bilibili search/detail/audio; Vimeo public oEmbed; WeChat public article read + host-search fallback; after manual login, X search (5 real posts) + post detail, Douyin search (6 videos) + video detail, Facebook search (4 real posts) + post detail. TikTok public detail and `/discover/<query>` search fallback returned real video leads (engine `work-browser-discovery`); after yt-dlp was upgraded to 2026.12.12, TikTok public video media downloaded successfully in a temp test (10 s MP4). On the switched proxy node YouTube oEmbed works, but yt-dlp media bytes returned HTTP 403/no formats even with alternate player clients (YouTube metadata/subtitle probe was rechecked; media remains network-dependent). Xiaohongshu/Zhihu/Weibo/Kuaishou were not logged in/verified. Failed or gated states are reported, not faked; domain-restricted host search leads are labelled `search-result-lead`.
+- **Platform coverage and honesty.** GitHub uses its REST API; YouTube/Bilibili/Vimeo have public metadata adapters plus browser; X/Douyin/TikTok/Facebook use the work browser; WeChat reads article URLs only (no search). Live checks (2026-12-22/23): GitHub search/detail; YouTube **media download + FFmpeg merge**, oEmbed/search/detail/subtitle; Bilibili search/detail/audio; Vimeo public oEmbed; WeChat public article read; after manual login, X search + post detail, Douyin search + video detail, Facebook search + post detail; TikTok public `/discover` search fallback + detail + video download. Failed or gated states are reported, not faked; domain-restricted host search leads are labelled `search-result-lead`. DOM extraction has three tiers: platform selectors, a semantic-scored fallback, and JSON-LD/body fallback; any non-platform-selector path sets `raw.extractorFallback=true` and explains which strategy was used.
 - **Zotero is read-only.** The local API is preferred. If it is unreachable and a local `zotero.sqlite` exists, the plugin copies the database (plus `-wal`/`-shm` when present) to a temporary directory under the system temp directory, reads the copy through Node's built-in `node:sqlite`, and deletes the copy in `finally`; it never writes to Zotero and never opens a Zotero window. Top-level items include their **annotations** (highlight/underline/note/text/image metadata, text, comment, page label, position) mapped through the attachment's parent item; both API and DB-copy paths expose the same `annotations` shape. Only `highlight` type mapping is live-verified; other numeric DB type codes are shown as `type-<n>` until confirmed.
 - **No OCR, no local VLM.** Subtitles/user transcripts remain first choice. When they are absent and local ASR is enabled with a present interpreter/model, faster-whisper runs offline with VAD, word timestamps and `condition_on_previous_text=False`; it reports `word` precision only when every segment has real engine words and nothing was truncated, otherwise it downgrades to segment precision and marks truncation. Low-confidence segments/words are flagged; small/base models still make Chinese homophone/proper-name/number errors, so human review is required. `asrPrompt` supplies an initial-prompt hint and `asrHotwords` enables faster-whisper hotword biasing for names/terms; stress testing on arbitrary multi-ten-minute videos and external word-timing validation are not done; "保证精准" is not claimed. Legacy `asr=host` timestamps remain 45 s chunk boundaries, not word-level.
 - **Optional binaries** (`yt-dlp`, `ffmpeg`, Python + PyMuPDF, the isolated
   faster-whisper venv/model) are not
   bundled. `rd_capability` reports what is missing; tools degrade with a
   status instead of crashing.
-- **Ledger write lock.** Writers take a short-lived exclusive `kb/.write.lock`
-  (wait up to 3 s, then `ledger-locked`; a lock older than 30 s is reclaimed).
-  Readers stay lock-free. This serializes processes sharing one kb directory;
-  it is not a multi-record transaction.
+- **Ledger and audit-log writes.** Writers take a short-lived exclusive lock
+  (`kb/.write.lock`, `.desk/.search.lock`, `.desk/reviews/<slug>/.review.lock`)
+  with a heartbeat refreshed while holding it; wait up to 3 s for the ledger,
+  then `ledger-locked`. A lock whose recorded PID is dead (or a legacy lock
+  older than 30 s) is reclaimed; a live PID's heartbeat lock is never stolen.
+  Readers stay lock-free. Search/PRISMA logs use the same mechanism, so
+  concurrent appends do not lose rows; it is still not a multi-record
+  transaction across several ledger files.
 - **Network behavior:** HTTP transport is proxy-aware (env, explicit URL, or
   `auto` local-port probe) with zero npm dependencies. Some origins reset
   Node's TLS handshake (observed on Vimeo/YouTube in this environment); for
   those transport errors only, the transport falls back to the operating
-  system's `curl` through the same proxy, or Python's standard-library
-  HTTP client if curl is unavailable (no extra npm dependency). The
+  system's `curl` through the same proxy (proxy credentials travel in the
+  child environment, never argv), or Python's standard-library HTTP client if
+  curl is unavailable (no extra npm dependency). The
   platform layer still uses the work browser for logged-in pages.
   Generic `rd_retrieve` prefers the host `web` service when present.
 - **Data retention:** `.desk/` is a deletable cache/audit directory; the
@@ -164,7 +189,7 @@ plugin will create a fresh one when needed.
 | `rd_search` | search/import/journal/journal_derive/fulltext/verify |
 | `rd_snowball` | forward/backward citations |
 | `rd_review` | init/log/screen/extract/status/figure |
-| `rd_retrieve` | 13-platform search/read; `mode=session` opens login; `mode=media` downloads audio/video/transcripts; `mode=discovery` lists platforms and host discovery tools |
+| `rd_retrieve` | 9-platform search/read (WeChat article-only); `mode=session` opens login; `mode=media` downloads audio/video/transcripts; `mode=discovery` lists platforms and host discovery tools |
 | `rd_video` | probe/pack argument cards |
 | `rd_writing` | dissect/prepare/review/check |
 | `rd_capability` | capability probes |

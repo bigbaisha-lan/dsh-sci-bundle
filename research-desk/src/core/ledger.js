@@ -35,6 +35,7 @@ import {
   migrate,
   validateLedger,
 } from '../contracts/index.js';
+import { withDirectoryLock } from './file-lock.js';
 
 export const KB_DIRNAME = 'kb';
 const DIRS = Object.freeze({ source: 'sources', passage: 'passages', claim: 'claims', gap: 'gaps' });
@@ -43,66 +44,20 @@ const EVENTS_FILE = 'events.jsonl';
 const LOCK_FILE = '.write.lock';
 const LOCK_WAIT_MS = 3000;
 const LOCK_STALE_MS = 30000;
-const LOCK_RETRY_MS = 25;
 
-/** Serialize mutations with a short-lived exclusive lock file in kb/. */
+/** Serialize mutations with a heartbeat-aware exclusive lock in kb/. */
 async function withWriteLock(kbRoot, fn) {
-  const lockPath = path.join(kbRoot, LOCK_FILE);
-  const started = Date.now();
-  let handle = null;
-  let token = '';
-  for (;;) {
-    try {
-      handle = await fs.open(lockPath, 'wx');
-      break;
-    } catch (error) {
-      // On Windows an exclusive open of a lock file that another writer is
-      // concurrently creating/releasing can surface EPERM/EACCES/EBUSY instead
-      // of EEXIST. Treat those as contention only when the lock path exists;
-      // if it vanished, retry the exclusive create. Other errors still throw.
-      if (!['EEXIST', 'EPERM', 'EACCES', 'EBUSY'].includes(error?.code)) throw error;
-      let stat;
-      try {
-        stat = await fs.stat(lockPath);
-      } catch (statError) {
-        if (statError?.code === 'ENOENT') {
-          if (error?.code === 'EEXIST') continue;
-          throw error;
-        }
-        throw statError;
-      }
-      if (Date.now() - stat.mtimeMs > LOCK_STALE_MS) {
-        // Move the stale lock aside atomically before deleting it so a waiter
-        // cannot unlink a fresh lock another waiter just acquired.
-        const stalePath = `${lockPath}.stale.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
-        try {
-          await fs.rename(lockPath, stalePath);
-          await fs.unlink(stalePath).catch(() => {});
-        } catch (renameError) {
-          if (renameError?.code !== 'ENOENT') throw renameError;
-        }
-        continue;
-      }
-      if (Date.now() - started >= LOCK_WAIT_MS) {
-        throw new ContractError(`ledger is busy: another writer holds ${lockPath}; retry later`, ERROR_CODES.LEDGER_LOCKED);
-      }
-      await new Promise((resolve) => setTimeout(resolve, LOCK_RETRY_MS));
-    }
-  }
   try {
-    token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-    try {
-      await handle.writeFile(`${JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token })}\n`, 'utf8');
-    } catch { /* lock content is diagnostic only */ }
-    return await fn();
-  } finally {
-    try { await handle.close(); } catch { /* ignore */ }
-    try {
-      const raw = await fs.readFile(lockPath, 'utf8');
-      let ours = false;
-      try { ours = JSON.parse(raw).token === token; } catch { /* not ours */ }
-      if (ours) await fs.unlink(lockPath);
-    } catch { /* missing or unreadable: nothing to release */ }
+    return await withDirectoryLock(kbRoot, fn, {
+      lockFile: LOCK_FILE, waitMs: LOCK_WAIT_MS, staleMs: LOCK_STALE_MS,
+      timeoutCode: ERROR_CODES.LEDGER_LOCKED,
+      timeoutMessage: `ledger is busy: another writer holds ${path.join(kbRoot, LOCK_FILE)}; retry later`,
+    });
+  } catch (error) {
+    if (error?.code === ERROR_CODES.LEDGER_LOCKED && !(error instanceof ContractError)) {
+      throw new ContractError(error.message, ERROR_CODES.LEDGER_LOCKED);
+    }
+    throw error;
   }
 }
 
@@ -162,6 +117,23 @@ export async function openLedger(root) {
     events: () => readEvents(kbRoot),
     find: (query, options) => findRecords(kbRoot, query, options),
     withLock: (fn) => withWriteLock(kbRoot, fn),
+  };
+}
+
+/**
+ * Read-only ledger view: never creates directories or ledger.json. If the
+ * ledger is not initialized, load() returns an empty ledger so status/search
+ * can run without side effects.
+ */
+export async function peekLedger(root) {
+  const kbRoot = path.resolve(root);
+  let initialized = false;
+  try { await fs.access(path.join(kbRoot, META_FILE)); initialized = true; } catch { /* not initialized */ }
+  return {
+    root: kbRoot,
+    initialized,
+    load: async () => (initialized ? loadAll(kbRoot) : { sources: [], passages: [], claims: [], gaps: [] }),
+    find: (query, options) => findRecords(kbRoot, query, options),
   };
 }
 
@@ -643,6 +615,7 @@ export async function findRecords(kbRoot, query, options = {}) {
     ? options.kinds.filter((k) => RECORD_KINDS.includes(k))
     : [...RECORD_KINDS];
   const limit = Number.isInteger(options.limit) && options.limit > 0 ? Math.min(options.limit, 50) : 8;
+  const start = Number.isInteger(options.start) && options.start >= 0 ? options.start : 0;
   const all = await loadAll(kbRoot);
   const docs = [];
   for (const kind of kinds) {
@@ -678,5 +651,11 @@ export async function findRecords(kbRoot, query, options = {}) {
     if (score > 0) hits.push({ ...docs[i], score: Number(score.toFixed(4)), matched });
   }
   hits.sort((a, b2) => b2.score - a.score || (a.id < b2.id ? -1 : 1));
-  return { query: query ?? '', hits: hits.slice(0, limit), total: hits.length };
+  const page = hits.slice(start, start + limit);
+  const next = start + page.length;
+  return {
+    query: query ?? '', hits: page, total: hits.length, start,
+    truncated: next < hits.length,
+    ...(next < hits.length ? { nextStart: next } : {}),
+  };
 }

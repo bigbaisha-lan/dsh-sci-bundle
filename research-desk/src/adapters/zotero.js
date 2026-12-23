@@ -69,7 +69,7 @@ async function fetchAllIndexPages({ base, itemType, headers, timeoutMs, signal, 
   let httpStatus = 0;
   while (pages < maxPages) {
     const url = `${base}/items?itemType=${encodeURIComponent(itemType)}&limit=${pageSize}&start=${start}`;
-    const res = await fetchText(url, { headers, timeoutMs, signal });
+const res = await fetchText(url, { headers, timeoutMs, signal, allowLoopback: true });
     httpStatus = res.httpStatus ?? 0;
     if (res.status !== STATUS.OK) { status = res.status; reason = res.reason ?? res.status; break; }
     const page = parseJson(res.text);
@@ -138,11 +138,13 @@ export async function readZotero(options = {}) {
   const base = typeof options.baseUrl === 'string' && options.baseUrl !== '' ? options.baseUrl.replace(/\/$/u, '') : BASE;
   const limit = Math.min(Math.max(1, Number(options.limit) || 20), 100);
   const start = toNonNegativeInt(options.start, 0);
+  // Bounded index work: two sequential indexes (attachments + annotations)
+  // must not spend minutes on a huge library for a single rd_library_find.
   const pageSize = toPositiveInt(options.pageSize, 100, 100);
-  const maxPages = toPositiveInt(options.maxPages, 100, 1000);
+  const maxPages = toPositiveInt(options.maxPages, 20, 20);
   const headers = { 'Zotero-API-Version': '3' };
   if (options.apiKey) headers['Zotero-API-Key'] = options.apiKey;
-  const collectionsRes = await fetchText(`${base}/collections?limit=100`, { headers, timeoutMs: 5000, signal: options.signal });
+const collectionsRes = await fetchText(`${base}/collections?limit=100`, { headers, timeoutMs: 5000, signal: options.signal, allowLoopback: true });
   if (collectionsRes.status === STATUS.TIMEOUT || collectionsRes.httpStatus === 0) {
     return fallbackOr({ status: STATUS.UNSUPPORTED, reason: 'zotero-local-api-unreachable', items: [], collections: [], note: 'Zotero is not running or the local API is disabled (Settings → Advanced → Allow other applications on this computer to communicate with Zotero).' }, options);
   }
@@ -153,7 +155,7 @@ export async function readZotero(options = {}) {
   // qmode=everything so abstract/notes are searched like the DB-copy fallback;
   // the API default (titleCreatorYear) misses abstract-only matches.
   const q = typeof options.query === 'string' && options.query.trim() !== '' ? `&qmode=everything&q=${encodeURIComponent(options.query.trim())}` : '';
-  const itemsRes = await fetchText(`${base}/items/top?limit=${limit}&start=${start}${q}`, { headers, timeoutMs: 8000, signal: options.signal });
+const itemsRes = await fetchText(`${base}/items/top?limit=${limit}&start=${start}${q}`, { headers, timeoutMs: 8000, signal: options.signal, allowLoopback: true });
   if (itemsRes.status !== STATUS.OK) {
     return fallbackOr({ status: itemsRes.status, reason: itemsRes.reason ?? null, items: [], collections: Array.isArray(collections) ? collections : [], note: 'Items endpoint failed; collections (if any) were still read.' }, options);
   }

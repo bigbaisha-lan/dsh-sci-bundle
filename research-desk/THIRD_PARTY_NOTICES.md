@@ -1,4 +1,4 @@
-Argument Ledger v3.1 is original code written for this project.
+Argument Ledger v3.2 is original code written for this project.
 
 Runtime dependencies: none. The package uses only Node.js built-in modules and
 the DSH runtime APIs. It does not redistribute any Python package, model
@@ -23,7 +23,7 @@ separately; not bundled, not automatically downloaded):
 
 Network services called at runtime belong to their respective owners and are
 subject to their own terms: OpenAlex, Crossref, arXiv, Europe PMC, GitHub,
-YouTube, Bilibili, X, Douyin, TikTok, Xiaohongshu, Zhihu, Weibo, Kuaishou,
-Facebook, WeChat/Sogou, Vimeo, plus optional web search/fetch services
+YouTube, Bilibili, X, Douyin, TikTok, Facebook, WeChat (mp.weixin.qq.com
+articles), Vimeo, plus optional web search/fetch services
 provided by the DSH host. This package contains no third-party code or data
 from those services.

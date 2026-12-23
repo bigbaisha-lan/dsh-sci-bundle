@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "论证台",
-    "description": "论证式写作的证据台账。13 个 rd_* 工具提供文献检索与 PRISMA 综述、kb/ 下的明文台账、只读 Zotero 搜索、13 个平台及网页的统一检索、视频论点卡与写作检查。只有人能确认主张或裁定缺口（/sign、/rule）。平台访问走公开 API 或独立 Edge 工作浏览器；X、抖音、Facebook 需在该窗口手动登录，不要使用日常浏览器 profile。媒体下载需本地 yt-dlp（抽帧需 ffmpeg），不内置模型或二进制。ASR 默认配置为 faster-whisper，但必须先配置本地 Python 与模型才可用（见 docs/ASR-SETUP.md），不会自动上传音频或下载模型。数据保存在会话目录的 kb/ 与 .desk/；搜索日志和综述记录作为审计证据保留，可再生成的媒体/帧超过 7 天自动清理。禁用本插件会停止其工具与技能，但不会删除已有文件。"
+    "description": "论证式写作的证据台账。13 个 rd_* 工具提供文献检索与 PRISMA 综述、kb/ 下的明文台账、只读 Zotero 搜索、9 个平台（GitHub、YouTube、B站、X、抖音、TikTok、Facebook、微信公众号文章、Vimeo）及网页的统一检索、视频论点卡与写作检查。微信公众号仅按文章 URL 读取，不提供搜索；只有人能确认主张或裁定缺口（/sign、/rule）。平台访问走公开 API 或独立 Edge 工作浏览器；X、抖音、TikTok、Facebook 需在该窗口手动登录，不要使用日常浏览器 profile。媒体下载需本地 yt-dlp 与 ffmpeg（YouTube 已实测视频合并下载），不内置模型或二进制。ASR 默认配置为 faster-whisper，但必须先配置本地 Python 与模型才可用（见 docs/ASR-SETUP.md），不会自动上传音频或下载模型；turbo 在 20 条 AISHELL-1 真人样本平均 CER 为 2.55%（small 为 7.67%），详见 docs/ASR-SETUP.md 的解读。数据保存在会话目录的 kb/ 与 .desk/；搜索日志和综述记录作为审计证据保留，可再生成的媒体/帧超过 7 天自动清理。禁用本插件会停止其工具与技能，但不会删除已有文件。"
   }
 }

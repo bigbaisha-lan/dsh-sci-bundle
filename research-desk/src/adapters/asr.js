@@ -19,12 +19,12 @@
  * boundary. This is never presented as word-level timing, and no audio is sent
  * to a cloud provider: only a ready `host-local` provider is eligible.
  */
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { STATUS } from '../contracts/index.js';
+import { runChild, minimalChildEnv } from './process-utils.js';
 
 export const HOST_ASR_CHUNK_SECONDS = 45;
 const TARGET_SAMPLE_RATE = 16000;
@@ -35,25 +35,8 @@ function round3(n) {
   return Math.round(Number(n) * 1000) / 1000;
 }
 
-function run(bin, args, { timeoutMs = 180000 } = {}) {
-  return new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    } catch (error) {
-      resolve({ code: -1, stdout: '', stderr: String(error?.message ?? error) });
-      return;
-    }
-    let outLen = 0;
-    let errLen = 0;
-    const out = [];
-    const err = [];
-    const timer = setTimeout(() => { try { child.kill(); } catch { /* ignore */ } }, timeoutMs);
-    child.stdout.on('data', (d) => { if (outLen < 2 * 1024 * 1024) { out.push(d); outLen += d.length; } });
-    child.stderr.on('data', (d) => { if (errLen < 8192) { err.push(d); errLen += d.length; } });
-    child.on('error', (error) => { clearTimeout(timer); resolve({ code: -1, stdout: '', stderr: String(error?.message ?? error) }); });
-    child.on('close', (code) => { clearTimeout(timer); resolve({ code: code ?? -1, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') }); });
-  });
+function run(bin, args, { timeoutMs = 180000, signal } = {}) {
+  return runChild(bin, args, { timeoutMs, signal, env: minimalChildEnv(), maxStdout: 2 * 1024 * 1024, maxStderr: 8192 });
 }
 
 /** Read only local host providers; cloud providers are deliberately excluded. */
@@ -92,11 +75,13 @@ export function inspectHostSpeech(speech) {
  * @param {Array<{audio: Uint8Array, durationSec?: number}>} chunks
  * @param {{ providerId: string, language?: string, timeoutMs?: number }} options
  */
-export async function transcribeChunks(speech, chunks, { providerId, language, timeoutMs = 120000 } = {}) {
+export async function transcribeChunks(speech, chunks, { providerId, language, timeoutMs = 120000, signal } = {}) {
   const segments = [];
   const failures = [];
   let cursor = 0;
+  if (signal?.aborted) return { segments, failures, chunksTotal: chunks.length, chunksTranscribed: 0, aborted: true };
   for (let i = 0; i < chunks.length; i += 1) {
+    if (signal?.aborted) return { segments, failures, chunksTotal: chunks.length, chunksTranscribed: segments.length, aborted: true };
     const chunk = chunks[i];
     const estimated = chunk && Number.isFinite(Number(chunk.durationSec)) && Number(chunk.durationSec) > 0
       ? Number(chunk.durationSec)
@@ -114,12 +99,14 @@ export async function transcribeChunks(speech, chunks, { providerId, language, t
       const spec = speech.resolve(request);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const onAbort = () => controller.abort(signal?.reason);
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
       try {
         const tr = await speech.transcribe(spec, controller.signal);
         text = String(tr?.text ?? '').trim();
         if (Number.isFinite(Number(tr?.audioSeconds)) && Number(tr.audioSeconds) > 0) audioSeconds = Number(tr.audioSeconds);
         if (Number.isFinite(Number(tr?.inferenceSeconds))) inferenceSeconds = Number(tr.inferenceSeconds);
-      } finally { clearTimeout(timer); }
+      } finally { clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); }
     } catch (error) {
       failure = String(error?.message ?? error).slice(0, 200);
     }
@@ -147,7 +134,7 @@ export async function transcribeChunks(speech, chunks, { providerId, language, t
  * triggers model preparation/download itself.
  */
 export async function transcribeWithHostAsr({
-  speech, url, ytdlpPath, ffmpegPath, language, chunkSeconds = HOST_ASR_CHUNK_SECONDS, timeoutMs = 180000, transcribeTimeoutMs = 120000,
+  speech, url, ytdlpPath, ffmpegPath, language, chunkSeconds = HOST_ASR_CHUNK_SECONDS, timeoutMs = 180000, transcribeTimeoutMs = 120000, signal,
 } = {}) {
   const inspected = inspectHostSpeech(speech);
   if (!inspected.available) {
@@ -173,6 +160,7 @@ export async function transcribeWithHostAsr({
       '--ignore-config', '--no-playlist', '--no-warnings', '-f', 'bestaudio/bestaudio[ext=m4a]/best[acodec!=none]',
       '-o', path.join(tempDir, 'audio.%(ext)s'), '--', url,
     ], { timeoutMs });
+    if (dl.aborted) return { attempted: true, used: false, status: STATUS.ERROR, reason: 'asr-cancelled', providerId: inspected.providerId, phase: inspected.phase };
     if (dl.code !== 0) {
       const blocked = /sign in|login|cookies|bot|challenge/iu.test(dl.stderr);
       return {
@@ -192,6 +180,7 @@ export async function transcribeWithHostAsr({
       '-f', 'segment', '-segment_time', String(chunkSeconds), '-reset_timestamps', '1',
       path.join(tempDir, 'chunk-%03d.wav'),
     ], { timeoutMs });
+    if (sp.aborted) return { attempted: true, used: false, status: STATUS.ERROR, reason: 'asr-cancelled', providerId: inspected.providerId, phase: inspected.phase };
     if (sp.code !== 0) {
       return { attempted: true, used: false, status: STATUS.ERROR, reason: 'audio-split-failed', detail: sp.stderr.slice(0, 300), providerId: inspected.providerId, phase: inspected.phase };
     }
@@ -205,7 +194,8 @@ export async function transcribeWithHostAsr({
     if (chunks.length === 0) {
       return { attempted: true, used: false, status: STATUS.ERROR, reason: 'no-audio-chunks', providerId: inspected.providerId, phase: inspected.phase };
     }
-    const result = await transcribeChunks(speech, chunks, { providerId: inspected.providerId, language, timeoutMs: transcribeTimeoutMs });
+    if (signal?.aborted) return { attempted: true, used: false, status: STATUS.ERROR, reason: 'asr-cancelled', providerId: inspected.providerId, phase: inspected.phase };
+    const result = await transcribeChunks(speech, chunks, { providerId: inspected.providerId, language, timeoutMs: transcribeTimeoutMs, signal });
     const base = {
       attempted: true, providerId: inspected.providerId, phase: inspected.phase, chunkSeconds,
       chunksTotal: result.chunksTotal, ...(result.failures.length > 0 ? { failures: result.failures.slice(0, 3) } : {}),

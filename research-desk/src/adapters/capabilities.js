@@ -8,53 +8,42 @@
  * @module @research-desk/adapters/capabilities
  */
 
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { STATUS } from '../contracts/index.js';
 import { zoteroDbInfo } from './zotero-db.js';
 import { canonicalAsrMode, inspectLocalAsr } from './asr-faster-whisper.js';
+import { inspectWorkBrowser } from './browser-broker.js';
+import { runChild, minimalChildEnv } from './process-utils.js';
 
-function tryBin(name, args = ['--version']) {
-  try {
-    const out = execFileSync(name, args, { encoding: 'utf8', timeout: 4000, stdio: ['ignore', 'pipe', 'ignore'] });
-    return { ok: true, version: String(out).trim().split(/\r?\n/u)[0] ?? '' };
-  } catch (error) {
-    return { ok: false, error: String(error?.message ?? error) };
-  }
+async function tryBin(name, args = ['--version']) {
+  const r = await runChild(name, args, { timeoutMs: 4000, env: minimalChildEnv(), maxStderr: 256 });
+  return r.code === 0
+    ? { ok: true, version: String(r.stdout).trim().split(/\r?\n/u)[0] ?? '' }
+    : { ok: false, error: String(r.stderr ?? '').slice(0, 160) };
 }
 
-function pythonProbe() {
+async function pythonProbe() {
   const candidates = ['python', 'python3', 'py'];
   for (const bin of candidates) {
     try {
-      const out = execFileSync(bin, ['-c', 'import sys; print(sys.version.split()[0])'], {
-        encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      const version = String(out).trim();
-      const modules = (() => {
-        try {
-          const check = execFileSync(bin, ['-c', 'import importlib.util as u; print(",".join(n for n in ["fitz","yt_dlp","numpy"] if u.find_spec(n)))'], {
-            encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'],
-          });
-          return String(check).trim().split(',').filter(Boolean);
-        } catch { return []; }
-      })();
+      const r = await runChild(bin, ['-c', 'import sys; print(sys.version.split()[0])'], { timeoutMs: 5000, env: minimalChildEnv() });
+      if (r.code !== 0) continue;
+      const version = String(r.stdout).trim();
+      const check = await runChild(bin, ['-c', 'import importlib.util as u; print(",".join(n for n in ["fitz","yt_dlp","numpy"] if u.find_spec(n)))'], { timeoutMs: 8000, env: minimalChildEnv() });
+      const modules = check.code === 0 ? String(check.stdout).trim().split(',').filter(Boolean) : [];
       return { ok: true, path: bin, version, modules };
     } catch { /* try next */ }
   }
   return { ok: false };
 }
 
-function imageioFfmpeg() {
+async function imageioFfmpeg(py) {
   try {
     // imageio_ffmpeg ships a bundled binary; the path is discoverable via python.
-    const py = pythonProbe();
     if (!py.ok) return null;
-    const out = execFileSync(py.path, ['-c', 'import importlib.util as u; s=u.find_spec("imageio_ffmpeg"); print(s.origin if s else "")'], {
-      encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    const origin = String(out).trim();
+    const r = await runChild(py.path, ['-c', 'import importlib.util as u; s=u.find_spec("imageio_ffmpeg"); print(s.origin if s else "")'], { timeoutMs: 8000, env: minimalChildEnv() });
+    const origin = String(r.stdout).trim();
     if (origin === '') return null;
     return { found: true, note: 'imageio_ffmpeg available via python', origin };
   } catch {
@@ -63,14 +52,15 @@ function imageioFfmpeg() {
 }
 
 /** Probe host tools the free-search plugin may have registered. */
-function hostTools(ctx) {
+function hostTools(ctx, scope) {
   const tools = ctx?.get?.('tools');
   const names = ['web_search', 'web_fetch', 'platform_search', 'domain_search', 'multi_search', 'advanced_search', 'paper_search', 'scholar_fulltext', 'scholar_citations', 'research', 'cache_search'];
   const out = {};
   for (const name of names) {
     let present = false;
     try {
-      present = tools !== undefined && typeof tools.get === 'function' && tools.get(name) !== undefined;
+      const def = tools !== undefined && typeof tools.get === 'function' ? tools.get(name, scope) : undefined;
+      present = typeof def?.execute === 'function';
     } catch { present = false; }
     out[name] = present ? { status: STATUS.OK } : { status: STATUS.UNSUPPORTED, missing: ['host-tool'] };
   }
@@ -81,33 +71,39 @@ function hostTools(ctx) {
  * Probe all capabilities. Async for a uniform call signature.
  * @param {{ ctx?: any, cfg?: any }} options
  */
-export async function probeCapabilities({ ctx, cfg } = {}) {
+export async function probeCapabilities({ ctx, cfg, scope } = {}) {
   const caps = {};
 
-  const ffmpeg = tryBin('ffmpeg', ['-version']);
+  const ffmpeg = await tryBin('ffmpeg', ['-version']);
   if (ffmpeg.ok) {
     caps.ffmpeg = { status: STATUS.OK, path: 'ffmpeg', version: ffmpeg.version };
   } else {
-    const bundled = imageioFfmpeg();
+    const py = await pythonProbe();
+    const bundled = await imageioFfmpeg(py);
     caps.ffmpeg = bundled !== null
       ? { status: STATUS.OK, path: 'imageio_ffmpeg', hint: bundled.note }
       : { status: STATUS.UNSUPPORTED, missing: ['ffmpeg'], hint: 'Install ffmpeg or imageio_ffmpeg; video frame extraction will be skipped.' };
+    caps.python = py.ok
+      ? { status: STATUS.OK, path: py.path, version: py.version }
+      : { status: STATUS.UNSUPPORTED, missing: ['python'] };
+    caps.pymupdf = py.ok && py.modules.includes('fitz')
+      ? { status: STATUS.OK, path: py.path }
+      : { status: STATUS.UNSUPPORTED, missing: ['python', 'fitz'], hint: 'Install PyMuPDF for PDF TOC extraction.' };
   }
 
-  const ytdlp = tryBin('yt-dlp', ['--version']);
+  const ytdlp = await tryBin('yt-dlp', ['--version']);
   caps.ytdlp = ytdlp.ok
     ? { status: STATUS.OK, path: 'yt-dlp', version: ytdlp.version }
     : { status: STATUS.UNSUPPORTED, missing: ['yt-dlp'], hint: 'Optional: metadata and subtitles for sites without public endpoints.' };
 
-  const py = pythonProbe();
-  if (py.ok) {
-    caps.python = { status: STATUS.OK, path: py.path, version: py.version };
-    caps.pymupdf = py.modules.includes('fitz')
+  if (!caps.python) {
+    const py = await pythonProbe();
+    caps.python = py.ok
+      ? { status: STATUS.OK, path: py.path, version: py.version }
+      : { status: STATUS.UNSUPPORTED, missing: ['python'] };
+    caps.pymupdf = py.ok && py.modules.includes('fitz')
       ? { status: STATUS.OK, path: py.path }
-      : { status: STATUS.UNSUPPORTED, missing: ['fitz'], hint: 'Install PyMuPDF for PDF TOC extraction.' };
-  } else {
-    caps.python = { status: STATUS.UNSUPPORTED, missing: ['python'] };
-    caps.pymupdf = { status: STATUS.UNSUPPORTED, missing: ['python', 'fitz'] };
+      : { status: STATUS.UNSUPPORTED, missing: ['python', 'fitz'] };
   }
 
   // OCR / VLM: not available locally unless the host exposes something we can see; never claim it.
@@ -208,7 +204,8 @@ export async function probeCapabilities({ ctx, cfg } = {}) {
   const browserOn = cfg?.browserAccess !== false;
   caps.workBrowser = browserOn
     ? { status: 'configured', autoLaunch: cfg?.browserAutoLaunch !== false, headless: cfg?.browserHeadless === true,
-        hint: 'Dedicated Edge profile (default <DSH_HOME>/argument-ledger/work-browser). Use rd_retrieve(mode=session, platform=...) to open/login; live readiness is verified there.' }
+        live: await inspectWorkBrowser(cfg).catch((error) => ({ status: STATUS.ERROR, reason: String(error?.message ?? error).slice(0, 120) })),
+        hint: 'Dedicated Edge profile (default <DSH_HOME>/argument-ledger/work-browser). live reports current endpoint/marker verification; login state is only known when a page is read.' }
     : { status: STATUS.UNSUPPORTED, missing: ['browser-access-disabled'], hint: 'browserAccess is false in plugin config.' };
 
   // Zotero local API: short local probe; no Zotero window is opened here.
@@ -235,6 +232,6 @@ export async function probeCapabilities({ ctx, cfg } = {}) {
       : { status: STATUS.UNSUPPORTED, missing: ['zotero-local-api'], hint: 'Zotero local API is not reachable (Zotero not running or access disabled).' };
   }
 
-  caps.hostTools = hostTools(ctx);
+  caps.hostTools = hostTools(ctx, scope);
   return caps;
 }

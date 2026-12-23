@@ -9,11 +9,19 @@ import { classifyGate, workBrowserSettings } from '../src/adapters/browser-broke
 import { toNetscapeCookies } from '../src/adapters/platform-media.js';
 import { apply } from '../src/host/index.js';
 
-test('platform registry covers the 13 user-chosen platforms plus web', () => {
-  assert.equal(PLATFORM_IDS.length, 14);
-  for (const id of ['github', 'youtube', 'bilibili', 'x', 'douyin', 'tiktok', 'xiaohongshu', 'zhihu', 'weibo', 'kuaishou', 'facebook', 'wechat', 'vimeo', 'web']) {
+test('platform registry covers the 9 kept platforms plus web and drops removed ones', () => {
+  assert.equal(PLATFORM_IDS.length, 10);
+  for (const id of ['github', 'youtube', 'bilibili', 'x', 'douyin', 'tiktok', 'facebook', 'wechat', 'vimeo', 'web']) {
     assert.ok(PLATFORM_DEFS[id], `missing platform ${id}`);
   }
+  for (const id of ['xiaohongshu', 'zhihu', 'weibo', 'kuaishou']) {
+    assert.equal(PLATFORM_DEFS[id], undefined, `${id} must be removed`);
+    assert.equal(getPlatform(id), null);
+  }
+  assert.equal(platformFromUrl('https://www.zhihu.com/question/123'), null);
+  assert.equal(platformFromUrl('https://weixin.sogou.com/weixin?type=2&query=x'), null);
+  assert.equal(PLATFORM_DEFS.wechat.searchUrl, null, 'Sogou/WeChat search is removed');
+  assert.equal(isHostAllowedForPlatform('wechat', 'https://weixin.sogou.com/weixin?type=2&query=x'), false);
   assert.ok(!PLATFORM_IDS.includes('reddit'), 'reddit was replaced by facebook');
   assert.equal(getPlatform('twitter').id, 'x');
   const ttFallbacks = PLATFORM_DEFS.tiktok.fallbackSearchUrls.map((fn) => fn('deepseek'));
@@ -149,8 +157,8 @@ test('Netscape cookie serialization filters domains and never emits invalid incl
 test('session/media helpers report honest unsupported states without side effects', async () => {
   const s = await openPlatformSession('unknown-platform', {});
   assert.equal(s.status, 'unsupported');
-  const m = await retrievePlatformMedia('https://www.zhihu.com/question/123', { platform: 'zhihu', cfg: {}, kind: 'audio' });
-  // Zhihu has no yt-dlp media adapter: report unsupported, never pretend.
+  const m = await retrievePlatformMedia('https://weixin.sogou.com/weixin?type=2&query=x', { platform: 'wechat', cfg: {}, kind: 'audio' });
+  // WeChat has no yt-dlp media adapter: report unsupported, never pretend.
   assert.equal(m.status, 'unsupported');
 });
 

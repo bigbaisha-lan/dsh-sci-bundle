@@ -13,7 +13,7 @@
  *   asrLanguage?: 'auto' | code       'zh' enables the Simplified Chinese prompt
  *   asrTimeoutMs?: number             worker wall-clock timeout (default 30 min)
  */
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -26,6 +26,7 @@ import { resolveProxyUrl } from './transport.js';
 import { readDedicatedCookies, toNetscapeCookies, COOKIE_DOMAIN_ALIASES, sanitizeYtStderr } from './platform-media.js';
 import { platformFromUrl } from './platform-registry.js';
 import { ytDlpSourceArgs } from './ytdlp-args.js';
+import { runChild, minimalChildEnv, restrictFileToCurrentUser, cleanStaleCookieFiles } from './process-utils.js';
 
 export const DEFAULT_ASR_TIMEOUT_MS = 30 * 60 * 1000;
 export const LOCAL_MODEL_FILES = Object.freeze(['model.bin', 'config.json', 'tokenizer.json', 'vocabulary.txt']);
@@ -77,7 +78,7 @@ function defaultRuntimeProbe(pythonPath) {
       timeout: 10000,
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'ignore'],
-      env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1' },
+      env: minimalChildEnv({ PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1' }),
     });
   } catch (error) {
     return { ok: false, reason: 'faster-whisper-missing', detail: String(error?.message ?? error).slice(0, 200) };
@@ -310,68 +311,19 @@ function buildWorkerArgs({ modelPath, audioPath, language, device = 'cpu', compu
 }
 
 function spawnCollected(bin, args, { timeoutMs = 5000, env, maxStderr = MAX_STDERR_CHARS, maxStdout = MAX_STDOUT_CHARS, signal } = {}) {
-  return new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(bin, args, {
-        stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: true,
-        env: env ?? process.env,
-      });
-    } catch (error) {
-      resolve({ code: -1, stdout: '', stderr: String(error?.message ?? error), timedOut: false, aborted: false });
-      return;
-    }
-    let stdout = '';
-    let stderr = '';
-    let timedOut = false;
-    let aborted = false;
-    let settled = false;
-    const finish = (payload) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (signal && onAbort) signal.removeEventListener('abort', onAbort);
-      resolve(payload);
-    };
-    const onAbort = () => {
-      aborted = true;
-      try { child.kill(); } catch { /* ignore */ }
-    };
-    const timer = setTimeout(() => {
-      timedOut = true;
-      try { child.kill(); } catch { /* ignore */ }
-    }, timeoutMs);
-    if (signal) {
-      if (signal.aborted) onAbort();
-      else signal.addEventListener('abort', onAbort, { once: true });
-    }
-    child.stdout.on('data', (chunk) => {
-      const text = chunk.toString('utf8');
-      stdout += text;
-      if (stdout.length > maxStdout) stdout = stdout.slice(-maxStdout);
-    });
-    child.stderr.on('data', (chunk) => {
-      const text = chunk.toString('utf8');
-      stderr = (stderr + text).slice(-maxStderr);
-    });
-    child.on('error', (error) => {
-      finish({ code: -1, stdout, stderr: String(error?.message ?? error), timedOut, aborted });
-    });
-    child.on('close', (code) => {
-      finish({ code: code ?? -1, stdout, stderr, timedOut, aborted });
-    });
+  return runChild(bin, args, {
+    timeoutMs, env: env ?? minimalChildEnv(), signal,
+    maxStdout, maxStderr,
   });
 }
 
 async function defaultRunWorker({ pythonPath, modelPath, audioPath, language, timeoutMs, signal, prompt = '', hotwords = '' }) {
-  const env = {
-    ...process.env,
+  const env = minimalChildEnv({
     PYTHONUTF8: '1',
     PYTHONIOENCODING: 'utf-8',
     HF_HUB_OFFLINE: '1',
     TRANSFORMERS_OFFLINE: '1',
-  };
+  });
   const r = await spawnCollected(pythonPath, buildWorkerArgs({ modelPath, audioPath, language, prompt, hotwords }), {
     timeoutMs, env, signal, maxStderr: MAX_STDERR_CHARS, maxStdout: MAX_RESULT_BYTES + 1024 * 1024,
   });
@@ -430,7 +382,7 @@ export async function transcribeAudioWithFasterWhisper({
 }
 
 async function defaultDownloadAudio({ ytdlpPath, url, tempDir, timeoutMs, signal, cfg = {} }) {
-  const env = { ...process.env };
+  let childEnv = minimalChildEnv();
   const args = [
     '--ignore-config', '--no-playlist', '--no-warnings', '-f', 'bestaudio/bestaudio[ext=m4a]/best[acodec!=none]',
     '--write-info-json',
@@ -446,20 +398,25 @@ async function defaultDownloadAudio({ ytdlpPath, url, tempDir, timeoutMs, signal
   // Pass an explicit empty --proxy for loopback so a Windows system proxy
   // (yt-dlp reads the registry, unlike Node fetch) cannot intercept localhost.
   if (isLoopback) args.push('--proxy', '');
-  else if (proxy) args.push('--proxy', proxy);
+  else if (proxy) childEnv = minimalChildEnv({ HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy });
   let cookieFile = '';
+  let cookieDir = '';
   // Reuse the dedicated work browser session when configured (same consent as
   // platform-media): only the target platform's cookies, in a 0600 temp file
   // passed to the local yt-dlp child and deleted in finally. Never logged.
   if (!isLoopback && cfg && cfg.reuseWorkBrowserSessionForMedia !== false) {
     try {
-      const c = await readDedicatedCookies(cfg);
+      const c = await readDedicatedCookies(cfg, { signal });
       if (c.ok && Array.isArray(c.cookies) && c.cookies.length > 0) {
         let host = '';
         try { host = new URL(url).hostname.toLowerCase(); } catch { /* ignore */ }
         const def = platformFromUrl(url);
-        cookieFile = path.join(os.tmpdir(), `rd-asr-cookies-${process.pid}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.txt`);
+        await cleanStaleCookieFiles(os.tmpdir());
+        cookieDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'rd-asr-cookies-'));
+        cookieFile = path.join(cookieDir, `cookies-${process.pid}-${crypto.randomBytes(4).toString('hex')}.txt`);
         await fsp.writeFile(cookieFile, toNetscapeCookies(c.cookies, host, COOKIE_DOMAIN_ALIASES[def?.id] ?? []), { encoding: 'utf8', mode: 0o600 });
+        await restrictFileToCurrentUser(cookieFile);
+        await restrictFileToCurrentUser(cookieDir);
         args.push('--cookies', cookieFile);
       }
     } catch { /* cookie reuse is best-effort; yt-dlp may still download anonymously */ }
@@ -468,9 +425,12 @@ async function defaultDownloadAudio({ ytdlpPath, url, tempDir, timeoutMs, signal
   args.push('-o', path.join(tempDir, 'audio.%(ext)s'), '--', url);
   let r;
   try {
-    r = await spawnCollected(ytdlpPath, args, { timeoutMs, env, signal });
+    r = await spawnCollected(ytdlpPath, args, { timeoutMs, env: childEnv, signal });
   } finally {
-    if (cookieFile !== '') { try { await fsp.unlink(cookieFile); } catch { /* ignore */ } }
+    if (cookieFile !== '') {
+      try { await fsp.unlink(cookieFile); } catch { /* ignore */ }
+      if (cookieDir !== '') { try { await fsp.rmdir(cookieDir); } catch { /* ignore */ } }
+    }
   }
   if (r.timedOut || r.aborted || r.code !== 0) return { ...r, stderr: sanitizeYtStderr(r.stderr, cookieFile), filePath: null };
   const files = fs.readdirSync(tempDir).filter((f) => /^audio\./u.test(f) && !f.endsWith('.info.json')).sort();
@@ -502,12 +462,14 @@ export async function transcribeWithFasterWhisper({
     return localFailure({ attempted: false, engineVersion: inspected.engineVersion, model: inspected.model }, STATUS.UNSUPPORTED, 'ytdlp-unavailable');
   }
   const effectiveTimeout = normalizeAsrTimeout(timeoutMs ?? cfg.asrTimeoutMs);
+  const phaseStart = Date.now();
+  const remaining = () => Math.max(1000, effectiveTimeout - (Date.now() - phaseStart));
   let tempDir = null;
   try {
     tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'rd-asr-local-'));
     const dl = await downloadAudio({
       ytdlpPath, url, tempDir,
-      timeoutMs: Math.min(effectiveTimeout, 180000),
+      timeoutMs: Math.min(remaining(), 180000),
       signal,
       cfg,
     });
@@ -529,7 +491,8 @@ export async function transcribeWithFasterWhisper({
     const result = await transcribeAudioWithFasterWhisper({
       audioPath: dl.filePath,
       cfg: { ...cfg, ...(language !== undefined ? { asrLanguage: language } : {}) },
-      timeoutMs: effectiveTimeout,
+      // One total budget for download + worker, not a fresh full timeout per phase.
+      timeoutMs: remaining(),
       signal,
       runWorker,
       _inspected: { ...inspected, language: normalizeAsrLanguage(language ?? cfg.asrLanguage).value ?? 'auto' },

@@ -1,7 +1,7 @@
 /**
  * Argument Ledger · platform registry (v3)
  * ============================================================================
- * 13 supported platforms + generic web. Each definition records:
+ * 9 supported platforms + generic web. Each definition records:
  *  - hosts: exact domains this platform adapter may drive in the work browser;
  *  - loginUrl/home: where the user logs in by hand;
  *  - searchUrl(query): a normal platform search URL (same as typing in the UI);
@@ -13,8 +13,8 @@
  */
 
 export const PLATFORM_IDS = Object.freeze([
-  'github', 'youtube', 'bilibili', 'x', 'douyin', 'tiktok', 'xiaohongshu',
-  'zhihu', 'weibo', 'kuaishou', 'facebook', 'wechat', 'vimeo', 'web',
+  'github', 'youtube', 'bilibili', 'x', 'douyin', 'tiktok',
+  'facebook', 'wechat', 'vimeo', 'web',
 ]);
 
 const enc = encodeURIComponent;
@@ -42,31 +42,8 @@ function canonicalTiktok(href) {
   const m = /tiktok\.com\/(@[^/]+)\/video\/(\d+)/u.exec(href);
   return m ? `https://www.tiktok.com/${m[1]}/video/${m[2]}` : null;
 }
-function canonicalXhs(href) {
-  const m = /xiaohongshu\.com\/(?:explore|discovery\/item)\/([0-9a-zA-Z]+)/u.exec(href);
-  return m ? `https://www.xiaohongshu.com/explore/${m[1]}` : null;
-}
-function canonicalZhihu(href) {
-  const m = /zhihu\.com\/(question\/(\d+)(?:\/answer\/(\d+))?|p\/(\d+))/u.exec(href);
-  if (!m) return null;
-  if (m[4]) return `https://zhuanlan.zhihu.com/p/${m[4]}`;
-  return `https://www.zhihu.com/question/${m[2]}${m[3] ? `/answer/${m[3]}` : ''}`;
-}
-function canonicalWeibo(href) {
-  const m = /weibo\.com\/(?:detail|status)\/([0-9A-Za-z]+)/u.exec(href);
-  if (m) return `https://weibo.com/detail/${m[1]}`;
-  const m2 = /weibo\.(?:com|cn)\/\d+\/([0-9A-Za-z]+)/u.exec(href);
-  if (m2) return stripHash(href);
-  const m3 = /m\.weibo\.cn\/(?:detail|status)\/([0-9A-Za-z]+)/u.exec(href);
-  return m3 ? `https://m.weibo.cn/detail/${m3[1]}` : null;
-}
-function canonicalKuaishou(href) {
-  const m = /kuaishou\.com\/(short-video|photo)\/([0-9A-Za-z_-]+)/u.exec(href);
-  return m ? `https://www.kuaishou.com/${m[1]}/${m[2]}` : null;
-}
 function canonicalWechat(href) {
   if (/mp\.weixin\.qq\.com\/s(?:\?|\/)/u.test(href)) return href;
-  if (/weixin\.sogou\.com\/link\?url=/u.test(href)) return href;
   return null;
 }
 function canonicalVimeo(href) {
@@ -140,34 +117,6 @@ export const PLATFORM_DEFS = Object.freeze({
     detailSelectors: { content: ['[data-e2e="video-desc"]', '[data-e2e="browse-video-desc"]', '[data-e2e="search-video-desc"]', 'main'], title: ['h1[data-e2e="video-desc"]', 'h1'], author: ['[data-e2e="video-author-name"]', '[data-e2e="browse-username"]', '[data-e2e="user-name"]'] },
     media: { ytdlp: true, transcript: true },
   },
-  xiaohongshu: {
-    id: 'xiaohongshu', name: '小红书', kind: 'post', hosts: ['xiaohongshu.com', 'www.xiaohongshu.com', 'xhslink.com'],
-    home: 'https://www.xiaohongshu.com/', loginUrl: 'https://www.xiaohongshu.com/login',
-    searchUrl: (q) => `https://www.xiaohongshu.com/search_result?keyword=${enc(q)}`,
-    canonicalize: canonicalXhs, browserSearch: true, scrollSteps: 1, settleMs: 5000,
-    detailSelectors: { content: ['#detail-desc', '.note-text', '.note-content', 'main'], title: ['#detail-title', '.note-title'], author: ['.username', '.author-name', '.info .name'] },
-  },
-  zhihu: {
-    id: 'zhihu', name: '知乎', kind: 'article', hosts: ['zhihu.com', 'www.zhihu.com', 'zhuanlan.zhihu.com'],
-    home: 'https://www.zhihu.com/', loginUrl: 'https://www.zhihu.com/signin',
-    searchUrl: (q) => `https://www.zhihu.com/search?type=content&q=${enc(q)}`,
-    canonicalize: canonicalZhihu, browserSearch: true, scrollSteps: 1, settleMs: 4500,
-    detailSelectors: { content: ['.RichContent-inner', '.Post-RichText', '.AnswerItem', 'article', 'main'], title: ['.QuestionHeader-title', '.Post-Title', '.ContentItem-title'], author: ['.AuthorInfo-name', '.Post-Author .UserLink-link'] },
-  },
-  weibo: {
-    id: 'weibo', name: '微博', kind: 'post', hosts: ['weibo.com', 'www.weibo.com', 's.weibo.com', 'm.weibo.cn', 'passport.weibo.com', 'passport.weibo.cn'],
-    home: 'https://weibo.com/', loginUrl: 'https://weibo.com/login.php',
-    searchUrl: (q) => `https://s.weibo.com/weibo?q=${enc(q)}`,
-    canonicalize: canonicalWeibo, browserSearch: true, scrollSteps: 1, settleMs: 5000,
-    detailSelectors: { content: ['.detail_wbtext', '.WB_text', 'article', '[class*="weibo-text"]', 'main'], title: ['.detail_title', 'h1'], author: ['.username', '.nick-name', '.ProfileHeader_name'] },
-  },
-  kuaishou: {
-    id: 'kuaishou', name: '快手', kind: 'video', hosts: ['kuaishou.com', 'www.kuaishou.com', 'v.kuaishou.com', 'live.kuaishou.com'],
-    home: 'https://www.kuaishou.com/', loginUrl: 'https://www.kuaishou.com/',
-    searchUrl: (q) => `https://www.kuaishou.com/search/video?searchKey=${enc(q)}`,
-    canonicalize: canonicalKuaishou, browserSearch: true, scrollSteps: 1, settleMs: 5000,
-    detailSelectors: { content: ['.video-info', '.work-desc', '[class*="video-desc"]', 'main'], title: ['.video-title', 'h1'], author: ['.user-name', '.author-name'] },
-  },
   facebook: {
     id: 'facebook', name: 'Facebook', kind: 'post', hosts: ['facebook.com', 'www.facebook.com', 'm.facebook.com', 'mbasic.facebook.com'],
     home: 'https://www.facebook.com/', loginUrl: 'https://www.facebook.com/login',
@@ -177,10 +126,10 @@ export const PLATFORM_DEFS = Object.freeze({
     media: { ytdlp: true, transcript: false },
   },
   wechat: {
-    id: 'wechat', name: '微信公众号', kind: 'article', hosts: ['mp.weixin.qq.com', 'weixin.sogou.com', 'weixin.qq.com', 'www.weixin.qq.com', 'res.wx.qq.com'],
+    id: 'wechat', name: '微信公众号', kind: 'article', hosts: ['mp.weixin.qq.com', 'weixin.qq.com', 'www.weixin.qq.com', 'res.wx.qq.com'],
     home: 'https://mp.weixin.qq.com/', loginUrl: 'https://mp.weixin.qq.com/',
-    searchUrl: (q) => `https://weixin.sogou.com/weixin?type=2&query=${enc(q)}`,
-    canonicalize: canonicalWechat, browserSearch: true, scrollSteps: 0, settleMs: 4500,
+    searchUrl: null,
+    canonicalize: canonicalWechat, browserSearch: false, scrollSteps: 0, settleMs: 4500,
     detailSelectors: { content: ['#js_content', '.rich_media_content', 'article', 'main'], title: ['#activity-name', '.rich_media_title', 'h1'], author: ['#js_name', '.rich_media_meta_nickname'] },
   },
   vimeo: {
@@ -286,13 +235,71 @@ export function buildDetailExpression(def) {
   return `(() => {
     const clean = (s, n) => String(s || '').replace(/\\r/g, '').replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, n);
     const norm = (s) => String(s || '').replace(/\\s+/g, ' ').trim();
-    const pick = (sels) => { for (const sel of sels) { let el; try { el = document.querySelector(sel); } catch { el = null; } if (el) { const t = clean(el.innerText || el.textContent || '', 40000); if (t.length > 20) return { text: t, selector: sel }; } } return null; };
+    const GENERIC = new Set(['main', 'article', 'body', 'article, main']);
+    const pick = (sels, min = 80) => {
+      for (const sel of sels) {
+        let el; try { el = document.querySelector(sel); } catch { el = null; }
+        if (!el) continue;
+        const t = clean(el.innerText || el.textContent || '', 60000);
+        if (t.length > min) return { text: t, selector: sel, tier: GENERIC.has(sel) ? 'generic-selector' : 'platform-specific' };
+      }
+      return null;
+    };
     const pickText = (sels) => { for (const sel of sels) { let el; try { el = document.querySelector(sel); } catch { el = null; } if (el) { const t = norm(el.innerText || el.textContent || '').slice(0, 300); if (t.length > 1) return t; } } return ''; };
     const meta = {};
     for (const m of Array.from(document.querySelectorAll('meta[property], meta[name]'))) {
       const k = m.getAttribute('property') || m.getAttribute('name');
       if (k && /^(og:|twitter:|description|author|article:|video:|music:)/i.test(k)) meta[k] = norm(m.content || '').slice(0, 1000);
     }
+    const jsonLdNodes = [];
+    const collectLd = (v) => {
+      if (Array.isArray(v)) { for (const x of v) collectLd(x); return; }
+      if (v && typeof v === 'object') { jsonLdNodes.push(v); if (v['@graph']) collectLd(v['@graph']); }
+    };
+    for (const script of Array.from(document.querySelectorAll('script[type="application/ld+json"]'))) {
+      try { collectLd(JSON.parse(script.textContent || '')); } catch { /* invalid JSON-LD */ }
+    }
+    const ldFind = (keys, max = 1000) => {
+      const ordered = [...jsonLdNodes].sort((a, b) => {
+        const score = (n) => (/^(Article|NewsArticle|BlogPosting|SocialMediaPosting|TechArticle|Report)$/iu.test(String(n['@type'] ?? '')) ? 0 : 1);
+        return score(a) - score(b);
+      });
+      for (const node of ordered) {
+        for (const key of keys) {
+          const v = node[key];
+          if (typeof v === 'string' && v.trim() !== '') return norm(v).slice(0, max);
+          if (v && typeof v === 'object' && typeof v.name === 'string' && v.name.trim() !== '') return norm(v.name).slice(0, max);
+          if (Array.isArray(v) && v[0] && typeof v[0].name === 'string') return norm(v[0].name).slice(0, max);
+        }
+      }
+      return '';
+    };
+    const semanticPick = () => {
+      let best = null;
+      const nodes = Array.from(document.querySelectorAll('article, main, [role="main"], [data-testid="article"], [data-testid="messageText"], .article-content, .post-content, .entry-content, .rich_media_content, #js_content, .content, div')).slice(0, 1600);
+      for (const el of nodes) {
+        const tag = String(el.tagName || '').toUpperCase();
+        if (/^(NAV|HEADER|FOOTER|ASIDE|FORM|SCRIPT|STYLE|NOSCRIPT)$/u.test(tag)) continue;
+        const role = typeof el.getAttribute === 'function' ? String(el.getAttribute('role') || '') : '';
+        if (/navigation|contentinfo|complementary/u.test(role)) continue;
+        let t = '';
+        try { t = clean(el.innerText || el.textContent || '', 50000); } catch { continue; }
+        if (t.length < 120) continue;
+        let linkLen = 0;
+        for (const a of Array.from(el.querySelectorAll('a')).slice(0, 80)) linkLen += norm(a.innerText || a.textContent || '').length;
+        const density = 1 - Math.min(0.85, linkLen / Math.max(1, t.length));
+        if (density < 0.35) continue;
+        const pCount = el.querySelectorAll('p').length;
+        let score = Math.min(t.length, 12000) * density + pCount * 60;
+        const label = (String(el.id || '') + ' ' + String(el.className || '')).toLowerCase();
+        if (/nav|menu|footer|header|sidebar|comment|recommend|related|share|login|banner/u.test(label)) score *= 0.5;
+        const navLike = Array.from(el.querySelectorAll('nav, aside, header, footer')).slice(0, 12).length;
+        if (navLike > 0) score *= Math.max(0.2, 1 - navLike * 0.12);
+        if (/^(ARTICLE|MAIN)$/u.test(tag)) score *= 1.15;
+        if (!best || score > best.score) best = { score, text: t, selector: 'semantic-fallback:' + tag.toLowerCase() + (el.id ? '#' + el.id : ''), tier: 'semantic-fallback' };
+      }
+      return best && best.score >= 120 ? best : null;
+    };
     const isFacebook = ${def.id === 'facebook'};
     const fbArts = isFacebook ? Array.from(document.querySelectorAll('[role="article"]')) : [];
     const pathKey = location.pathname.replace(/\\/+$/u, '');
@@ -300,18 +307,35 @@ export function buildDetailExpression(def) {
     const fbPost = isFacebook ? (fbCandidates.find((a) => Array.from(a.querySelectorAll('a[href]')).some((x) => {
       try { return new URL(x.href).pathname.replace(/\\/+$/u, '') === pathKey; } catch { return false; }
     })) || fbCandidates.sort((a, b) => norm(b.innerText).length - norm(a.innerText).length)[0] || null) : null;
-    const main = fbPost ? { text: clean(fbPost.innerText || '', 40000), selector: 'facebook-main-post-article' } : pick(${content});
-    const fallback = document.querySelector('article, main');
-    const text = main ? main.text : clean((fallback && fallback.innerText) || (document.body && document.body.innerText) || '', 40000);
-    const title = isFacebook ? norm((document.title || '').replace(/^\\(\\d+\\)\\s*/u, '').replace(/\\s*\\|\\s*Facebook$/iu, '')) : (pickText(${titleSels}) || meta['og:title'] || meta['twitter:title'] || norm(document.title || ''));
-    let author = isFacebook ? '' : (pickText(${authorSels}) || meta.author || meta['article:author'] || meta['twitter:creator'] || '');
+    let main = fbPost ? { text: clean(fbPost.innerText || '', 60000), selector: 'facebook-main-post-article', tier: 'platform-specific' } : pick(${content});
+    if (!isFacebook && (!main || main.tier === 'generic-selector')) {
+      const semantic = semanticPick();
+      if (semantic && (!main || semantic.text.length >= main.text.length)) main = semantic;
+    }
+    let text = main ? main.text : '';
+    let tier = main ? main.tier : 'body-text';
+    if (text.length < 20) {
+      const ldBody = ldFind(['articleBody'], 50000);
+      if (ldBody.length >= 20) { text = ldBody; tier = 'jsonld-fallback'; }
+    }
+    if (text.length === 0) {
+      text = clean((document.body && document.body.innerText) || '', 40000);
+      tier = 'body-text';
+    }
+    const titlePlat = pickText(${titleSels});
+    const title = isFacebook ? norm((document.title || '').replace(/^\\(\\d+\\)\\s*/u, '').replace(/\\s*\\|\\s*Facebook$/iu, ''))
+      : (titlePlat || meta['og:title'] || meta['twitter:title'] || ldFind(['headline', 'name'], 300) || norm(document.title || ''));
+    const titleTier = isFacebook ? 'facebook-title' : (titlePlat ? 'platform-specific' : 'meta-or-fallback');
+    const authorPlat = pickText(${authorSels});
+    let author = isFacebook ? '' : (authorPlat || meta.author || meta['article:author'] || meta['twitter:creator'] || ldFind(['author', 'creator'], 300) || '');
+    const authorTier = isFacebook ? 'facebook-post' : (authorPlat ? 'platform-specific' : (author ? 'meta-or-fallback' : 'absent'));
     if (isFacebook) {
-      const lines = (fbPost?.innerText || '').split(/\\n+/u).map((x) => norm(x)).filter(Boolean);
+      const lines = String(fbPost && fbPost.innerText || '').split(/\\n+/u).map((x) => norm(x)).filter(Boolean);
       author = lines.find((l) => l !== '作者' && l !== 'Author' && l.length > 1 && l.length < 120 && !/^\\d|前$|ago$/u.test(l)) || '';
     }
     const timeEl = document.querySelector('meta[property="article:published_time"]');
     const timeTag = document.querySelector('time[datetime]');
-    const publishedAt = (timeEl && timeEl.content) || (timeTag && timeTag.getAttribute('datetime')) || '';
+    const publishedAt = (timeEl && timeEl.content) || (timeTag && timeTag.getAttribute('datetime')) || ldFind(['datePublished', 'dateCreated'], 80) || '';
     const images = [];
     for (const img of Array.from(document.querySelectorAll('img'))) {
       const src = img.currentSrc || img.src || img.getAttribute('data-src') || img.getAttribute('data-original') || img.getAttribute('data-actualsrc') || '';
@@ -334,7 +358,12 @@ export function buildDetailExpression(def) {
     }
     return {
       title, author, publishedAt, url: location.href, text,
-      selectorUsed: main ? main.selector : null,
+      selectorUsed: main && main.tier === 'platform-specific' ? main.selector : null,
+      selectorTier: tier,
+      fallbackSelector: main && main.tier !== 'platform-specific' ? main.selector : (tier === 'jsonld-fallback' ? 'jsonld:articleBody' : null),
+      extractorFallback: !(main && main.tier === 'platform-specific'),
+      extractorStrategy: tier,
+      fieldProvenance: { title: titleTier, author: authorTier, content: tier },
       fullText: clean((document.body && document.body.innerText) || '', 40000),
       images, media, links, meta,
       headings: Array.from(document.querySelectorAll('h1,h2,h3')).slice(0, 30).map((h) => norm(h.innerText || '').slice(0, 300)).filter(Boolean),

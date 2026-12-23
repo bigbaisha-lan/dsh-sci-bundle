@@ -157,7 +157,7 @@ test('transcribeWithFasterWhisper: real backend seam returns normalized engine w
   assert.equal(workerArgs.modelPath, 'fake/model');
   assert.equal(workerArgs.pythonPath, 'fake/python');
   assert.equal(workerArgs.language, 'zh');
-  assert.equal(workerArgs.timeoutMs, 99999);
+  assert.ok(workerArgs.timeoutMs <= 99999 && workerArgs.timeoutMs > 99000, 'worker receives remaining total budget');
   assert.equal(r.attempted, true);
   assert.equal(r.used, true);
   assert.equal(r.status, 'ok');

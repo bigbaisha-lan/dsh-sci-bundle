@@ -138,7 +138,12 @@ test('rd_capability reports real ledger state and dedicated work-browser config'
   assert.equal(before.ledger.status, 'not-initialized');
   assert.equal(before.capabilities.workBrowser.status, 'configured');
   assert.equal(before.capabilities.cdp.status, 'unsupported');
+  // Read-only status must not create the ledger as a side effect.
   await call('rd_status');
+  const stillEmpty = await call('rd_capability');
+  assert.equal(stillEmpty.ledger.status, 'not-initialized');
+  assert.equal(await fs.access(path.join(workdir, 'kb')).then(() => true, () => false), false);
+  await call('rd_source_add', { kind: 'web', title: 'Initialize ledger' });
   const after = await call('rd_capability');
   assert.equal(after.ledger.status, 'ok');
   assert.equal(await fs.access(path.join(workdir, 'kb', 'ledger.json')).then(() => true, () => false), true);

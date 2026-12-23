@@ -8,7 +8,6 @@
  * @module @research-desk/adapters/media
  */
 
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -16,6 +15,8 @@ import path from 'node:path';
 import { STATUS } from '../contracts/index.js';
 import { resolveProxyUrl } from './transport.js';
 import { ytDlpSourceArgs } from './ytdlp-args.js';
+import { runChild, minimalChildEnv } from './process-utils.js';
+import { createCookieFileForUrl } from './platform-media.js';
 
 export const TRANSCRIPT_SEGMENT_LIMIT = 200;
 export const TRANSCRIPT_WORD_LIMIT = 2000;
@@ -335,33 +336,9 @@ export function buildArgumentCards(input = {}) {
  * Process helpers (optional capabilities)
  * ========================================================================== */
 
-function run(bin, args, { timeoutMs = 20000, env, maxBytes = 8 * 1024 * 1024 } = {}) {
-  return new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'], env: env ?? process.env, windowsHide: true });
-    } catch (error) {
-      resolve({ code: -1, stdout: '', stderr: String(error?.message ?? error) });
-      return;
-    }
-    let outLen = 0;
-    let errLen = 0;
-    const out = [];
-    const err = [];
-    const timer = setTimeout(() => { try { child.kill(); } catch { /* ignore */ } }, timeoutMs);
-    child.stdout.on('data', (d) => {
-      if (outLen < maxBytes) { out.push(d); outLen += d.length; }
-    });
-    child.stderr.on('data', (d) => {
-      // Keep only the head of stderr: truncating the tail is the old bug that
-      // dropped scene timestamps; callers read our whole-file JSON instead.
-      if (errLen < 8192) { err.push(d); errLen += d.length; }
-    });
-    child.on('error', (error) => { clearTimeout(timer); resolve({ code: -1, stdout: '', stderr: String(error?.message ?? error) }); });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      resolve({ code: code ?? -1, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') });
-    });
+function run(bin, args, { timeoutMs = 20000, env, signal, maxBytes = 8 * 1024 * 1024, maxStderr = 8192 } = {}) {
+  return runChild(bin, args, {
+    timeoutMs, env: env ?? minimalChildEnv(), signal, maxStdout: maxBytes, maxStderr,
   });
 }
 
@@ -397,42 +374,61 @@ export async function findBinaries() {
 }
 
 /** Resolve a direct media URL for a page URL (yt-dlp -g) before probing frames. */
-export async function ytdlpResolveStream(url, { ytdlpPath, timeoutMs = 40000 } = {}) {
+export async function ytdlpResolveStream(url, { ytdlpPath, timeoutMs = 40000, signal, cfg } = {}) {
   if (!ytdlpPath) return { status: STATUS.UNSUPPORTED, missing: ['yt-dlp'] };
+  if (signal?.aborted) return { status: STATUS.ERROR, reason: 'aborted', detail: 'Operation cancelled.' };
   const loopback = isLoopbackUrl(url);
   const proxy = loopback ? '' : await resolveProxyUrl().catch(() => '');
-  const env = { ...process.env, ...(proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy } : {}) };
+  const env = minimalChildEnv(proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy } : {});
   const proxyArgs = loopback ? ['--proxy', ''] : [];
   const sourceArgs = ytDlpSourceArgs(url);
-  // Pick a low-resolution video-bearing format first; on this YouTube
-  // deployment only explicit video-only formats resolve without a JS runtime,
-  // so fall back through a short list and accept the first direct URL.
-  const selectors = ['160', '133', '18', 'worst[height<=240][vcodec!=none]', 'worst[height<=360][vcodec!=none]', 'worst[height<=480][vcodec!=none]', 'worstvideo', 'best[height<=240]', 'best[height<=360]', 'best[height<=480]', 'best'];
+  const cookieSource = cfg ? await createCookieFileForUrl(url, cfg, { signal }) : { file: '', cleanup: async () => {} };
+  const cookieArgs = cookieSource.file ? ['--cookies', cookieSource.file] : [];
+  // Bounded total budget: a short selector list shares one timeout instead of
+  // multiplying timeoutMs by every selector.
+  const selectors = ['160', '18', 'worst[height<=480][vcodec!=none]', 'best[height<=480]', 'best'];
+  const deadline = Date.now() + timeoutMs;
   let lastDetail = '';
+  try {
   for (const selector of selectors) {
-    const r = await run(ytdlpPath, ['--ignore-config', ...proxyArgs, ...sourceArgs, '--no-playlist', '--no-warnings', '-f', selector, '-g', '--', url], { timeoutMs, env });
+    if (signal?.aborted) return { status: STATUS.ERROR, reason: 'aborted', detail: 'Operation cancelled.' };
+    const remaining = deadline - Date.now();
+    if (remaining < 500) { lastDetail ||= 'stream-resolve-budget-exhausted'; break; }
+    const r = await run(ytdlpPath, ['--ignore-config', ...cookieArgs, ...proxyArgs, ...sourceArgs, '--no-playlist', '--no-warnings', '-f', selector, '-g', '--', url], { timeoutMs: remaining, env, signal });
+    if (r.aborted) return { status: STATUS.ERROR, reason: 'aborted', detail: 'Operation cancelled.' };
     if (r.code === 0) {
       const streamUrl = r.stdout.split(/\r?\n/u).map((x) => x.trim()).find((x) => /^https?:\/\//iu.test(x)) ?? '';
       if (streamUrl !== '') return { status: STATUS.OK, url: streamUrl };
     }
     lastDetail = r.stderr.slice(0, 200);
+    if (/not a bot|sign in to confirm|captcha|confirm you.re not a bot/iu.test(r.stderr)) {
+      return { status: STATUS.LOGIN_REQUIRED, reason: 'login-required-or-verified-required', detail: lastDetail };
+    }
   }
   const blocked = /sign in|login|cookies|bot|challenge/i.test(lastDetail);
   return { status: blocked ? STATUS.BLOCKED : STATUS.ERROR, reason: blocked ? 'bot-or-login' : 'stream-resolve-failed', detail: lastDetail };
+  } finally {
+    await cookieSource.cleanup();
+  }
 }
 
 /** Optional yt-dlp metadata+auto subtitles probe. Returns envelope-like result. */
-export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000 } = {}) {
+export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000, signal, cfg } = {}) {
   if (!ytdlpPath) return { status: STATUS.UNSUPPORTED, missing: ['yt-dlp'], note: 'yt-dlp not found' };
+  if (signal?.aborted) return { status: STATUS.ERROR, reason: 'aborted', detail: 'Operation cancelled.' };
   const loopback = isLoopbackUrl(url);
   const proxy = loopback ? '' : await resolveProxyUrl().catch(() => '');
-  const env = { ...process.env, ...(proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy } : {}) };
+  const env = minimalChildEnv(proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy } : {});
   const proxyArgs = loopback ? ['--proxy', ''] : [];
   const sourceArgs = ytDlpSourceArgs(url);
+  const cookieSource = cfg ? await createCookieFileForUrl(url, cfg, { signal }) : { file: '', cleanup: async () => {} };
+  const cookieArgs = cookieSource.file ? ['--cookies', cookieSource.file] : [];
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-yt-'));
   try {
     // First pass: metadata JSON only (fast).
-    const metaRes = await run(ytdlpPath, ['--ignore-config', ...proxyArgs, ...sourceArgs, '--dump-single-json', '--skip-download', '--no-warnings', '--', url], { timeoutMs, env });
+    const deadline = Date.now() + timeoutMs;
+    const metaRes = await run(ytdlpPath, ['--ignore-config', ...cookieArgs, ...proxyArgs, ...sourceArgs, '--dump-single-json', '--skip-download', '--no-warnings', '--', url], { timeoutMs, env, signal });
+    if (metaRes.aborted) return { status: STATUS.ERROR, reason: 'aborted', detail: 'Operation cancelled.' };
     if (metaRes.code !== 0) {
       const blocked = /sign in|login|cookies|bot/i.test(metaRes.stderr + metaRes.stdout);
       return { status: blocked ? STATUS.BLOCKED : STATUS.ERROR, reason: blocked ? 'bot-or-login' : 'ytdlp-meta-failed', detail: (metaRes.stderr || metaRes.stdout).slice(0, 300) };
@@ -444,7 +440,8 @@ export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000 } = {}) {
     let segments = [];
     let usedLang = null;
     if (Object.keys(subs).length > 0) {
-      const subRes = await run(ytdlpPath, ['--ignore-config', ...proxyArgs, ...sourceArgs, '--skip-download', '--no-warnings', '--write-subs', '--write-auto-subs', '--sub-format', 'vtt', '--sub-langs', Object.keys(subs).slice(0, 3).join(','), '-o', path.join(tmpDir, '%(id)s.%(ext)s'), '--', url], { timeoutMs, env });
+      const remaining = Math.max(500, deadline - Date.now());
+      const subRes = await run(ytdlpPath, ['--ignore-config', ...cookieArgs, ...proxyArgs, ...sourceArgs, '--skip-download', '--no-warnings', '--write-subs', '--write-auto-subs', '--sub-format', 'vtt', '--sub-langs', Object.keys(subs).slice(0, 3).join(','), '-o', path.join(tmpDir, '%(id)s.%(ext)s'), '--', url], { timeoutMs: remaining, env, signal });
       if (subRes.code === 0) {
         const files = fs.readdirSync(tmpDir).filter((f) => f.endsWith('.vtt'));
         for (const f of files) {
@@ -466,6 +463,7 @@ export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000 } = {}) {
       chapters: normalizeChapters(data.chapters ?? []),
     };
   } finally {
+    await cookieSource.cleanup();
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 }
@@ -497,29 +495,10 @@ export function computeGrayStats(buffer, width = 160, height = 90) {
   return { std: Number(std.toFixed(2)), centerStd: Number(Math.sqrt(csq / ccount).toFixed(2)) };
 }
 
-function runFrameProcess(ffmpegPath, args, { timeoutMs = 15000 } = {}) {
-  return new Promise((resolve) => {
-    let child;
-    try {
-      child = spawn(ffmpegPath, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
-    } catch (error) {
-      resolve({ code: -1, stdout: Buffer.alloc(0), stderr: String(error?.message ?? error) });
-      return;
-    }
-    const chunks = [];
-    let err = '';
-    let settled = false;
-    const finish = (payload) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(payload);
-    };
-    const timer = setTimeout(() => { try { child.kill(); } catch { /* ignore */ } }, timeoutMs);
-    child.stdout.on('data', (d) => chunks.push(d));
-    child.stderr.on('data', (d) => { if (err.length < 2000) err += d.toString('utf8'); });
-    child.on('error', (e) => finish({ code: -1, stdout: Buffer.concat(chunks), stderr: String(e?.message ?? e) }));
-    child.on('close', (code) => finish({ code: code ?? -1, stdout: Buffer.concat(chunks), stderr: err }));
+function runFrameProcess(ffmpegPath, args, { timeoutMs = 15000, env, signal } = {}) {
+  return runChild(ffmpegPath, args, {
+    timeoutMs, env: env ?? minimalChildEnv(), signal, rawStdout: true,
+    maxStdout: 160 * 90 * 4, maxStderr: 4000,
   });
 }
 
@@ -527,19 +506,21 @@ function runFrameProcess(ffmpegPath, args, { timeoutMs = 15000 } = {}) {
  * Extract one frame's grayscale stats. When `framePath` is provided, also save
  * a viewable JPEG there; stats-only callers keep the old return shape.
  */
-export async function frameStatsAt(ffmpegPath, source, t, { timeoutMs = 15000, framePath = null, referer = '' } = {}) {
+export async function frameStatsAt(ffmpegPath, source, t, { timeoutMs = 15000, framePath = null, referer = '', signal } = {}) {
   if (!ffmpegPath) return { ok: false, status: STATUS.UNSUPPORTED, missing: ['ffmpeg'] };
+  if (signal?.aborted) return { ok: false, status: STATUS.ERROR, reason: 'aborted', detail: 'Operation cancelled.' };
   const width = 160;
   const height = 90;
-  const proxy = await resolveProxyUrl().catch(() => '');
-  const proxyArgs = proxy ? ['-http_proxy', proxy] : [];
+  const proxy = /^https?:/iu.test(String(source)) && !isLoopbackUrl(String(source)) ? await resolveProxyUrl().catch(() => '') : '';
+  const ffEnv = minimalChildEnv(proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy, https_proxy: proxy, http_proxy: proxy, all_proxy: proxy } : {});
   const headerArgs = /^https?:/iu.test(String(source))
     ? ['-user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', ...(referer ? ['-referer', referer] : [])]
     : [];
   const statsRun = await runFrameProcess(ffmpegPath, [
-    '-v', 'error', ...proxyArgs, ...headerArgs, '-ss', String(t), '-i', source, '-frames:v', '1',
+    '-v', 'error', ...headerArgs, '-ss', String(t), '-i', source, '-frames:v', '1',
     '-vf', `scale=${width}:${height},format=gray`, '-f', 'rawvideo', 'pipe:1',
-  ], { timeoutMs });
+  ], { timeoutMs, env: ffEnv, signal });
+  if (statsRun.aborted) return { ok: false, status: STATUS.ERROR, reason: 'aborted', detail: 'Operation cancelled.' };
   if (statsRun.code !== 0 || statsRun.stdout.length < width * height) {
     return {
       ok: false,
@@ -557,9 +538,9 @@ export async function frameStatsAt(ffmpegPath, source, t, { timeoutMs = 15000, f
     return { ok: false, status: STATUS.ERROR, detail: `frame-dir-failed: ${String(error?.message ?? error).slice(0, 160)}` };
   }
   const saveRun = await runFrameProcess(ffmpegPath, [
-    '-hide_banner', '-loglevel', 'error', ...proxyArgs, ...headerArgs, '-y', '-ss', String(t), '-i', source,
+    '-hide_banner', '-loglevel', 'error', ...headerArgs, '-y', '-ss', String(t), '-i', source,
     '-frames:v', '1', '-vf', 'scale=960:-2', '-q:v', '2', framePath,
-  ], { timeoutMs });
+  ], { timeoutMs, env: ffEnv, signal });
   let saved = false;
   try { saved = saveRun.code === 0 && fs.existsSync(framePath) && fs.statSync(framePath).size > 0; } catch { saved = false; }
   if (!saved) {

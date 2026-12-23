@@ -43,7 +43,7 @@ test('ledger lock reclaims a stale lock file', async (t) => {
 test('ledger lock reports ledger-locked while another writer holds an active lock', async (t) => {
   const { kb, ledger } = await tempKb(t);
   const lockPath = path.join(kb, '.write.lock');
-  await fs.writeFile(lockPath, JSON.stringify({ pid: 999999, at: new Date().toISOString() }), 'utf8');
+  await fs.writeFile(lockPath, JSON.stringify({ pid: process.pid, at: new Date().toISOString(), token: 'other-writer' }), 'utf8');
   const started = Date.now();
   try {
     await assert.rejects(
@@ -55,8 +55,17 @@ test('ledger lock reports ledger-locked while another writer holds an active loc
     assert.ok(elapsed < 8000, `should not wait forever (waited ${elapsed}ms)`);
     const all = await ledger.load();
     assert.equal(all.sources.length, 0);
-    assert.equal(await fs.readFile(lockPath, 'utf8').then((s) => s.includes('999999')), true, 'active lock belongs to the other writer and must remain');
+    assert.equal(await fs.readFile(lockPath, 'utf8').then((s) => s.includes('other-writer')), true, 'active lock belongs to the other writer and must remain');
   } finally {
     await fs.rm(lockPath, { force: true });
   }
+});
+
+test('ledger lock reclaims a dead-owner lock immediately', async (t) => {
+  const { kb, ledger } = await tempKb(t);
+  const lockPath = path.join(kb, '.write.lock');
+  await fs.writeFile(lockPath, JSON.stringify({ pid: 999999, at: new Date().toISOString(), token: 'dead' }), 'utf8');
+  const r = await ledger.addSource({ kind: 'web', title: 'after dead owner' });
+  assert.match(r.record.id, /^src_/);
+  await assert.rejects(fs.access(lockPath));
 });

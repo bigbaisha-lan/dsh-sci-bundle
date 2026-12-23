@@ -23,7 +23,7 @@ import {
   STATUS,
   capabilityReport,
 } from '../contracts/index.js';
-import { openLedger, buildStatus, upsertPassage } from '../core/ledger.js';
+import { openLedger, peekLedger, buildStatus, upsertPassage } from '../core/ledger.js';
 import { analyseGap } from '../core/lint.js';
 import { SKILLS } from './skills.gen.js';
 import { probeCapabilities } from '../adapters/capabilities.js';
@@ -59,7 +59,7 @@ function localRuntimeSetting(name) {
 /**
  * Apply the plugin.
  * @param {import('@deepseek-ai/cordis').Context} ctx
- * @param {{ kbDir?: string, registerSkills?: boolean, asr?: string, cdpPort?: number, cdpAllowHosts?: string[], zoteroDataDir?: string, biomodel?: object }} config
+ * @param {{ kbDir?: string, registerSkills?: boolean, asr?: string, asrPythonPath?: string, asrModelPath?: string, asrLanguage?: string, asrPrompt?: string, asrHotwords?: string, asrTimeoutMs?: number, proxy?: string, cdpPort?: number, cdpAllowHosts?: string[], zoteroDataDir?: string, browserAccess?: boolean, browserAutoLaunch?: boolean, browserHeadless?: boolean, browserProfileDir?: string, artifactRetentionDays?: number, mediaTimeoutMs?: number }} config
  */
 export function apply(ctx, config = {}) {
   const cfg = {
@@ -376,15 +376,21 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor, workdirFor, assertW
           `能否开写：${v.readiness}`,
           ...(v.integrity ? [`证据完整性：段落完整 ${v.integrity.passages?.intact ?? 0} / 旧记录 ${v.integrity.passages?.legacy ?? 0} / 摘要不符 ${v.integrity.passages?.modified ?? 0}；人签证据摘要过期 ${v.integrity.signedClaims?.stale ?? 0}`] : []),
           `下一步：${v.nextAction.reason}`,
-          ...(v.problems.length === 0 ? [] : ['', `完整性问题 ${v.problems.length} 处：`, ...v.problems.slice(0, 5).map((p) => `· ${p.message}`)]),
+          ...(v.problems.length === 0 ? [] : [
+            '',
+            `完整性问题 ${v.problems.length} 处：`,
+            ...v.problems.slice(0, 5).map((p) => `· ${p.code ?? 'problem'}${p.id ? `:${p.id}` : ''} — ${p.message}`),
+            ...(v.problems.length > 5 ? [`… 其余 ${v.problems.length - 5} 条见 rd_status 结构化结果`] : []),
+          ]),
         ].join('\n');
       }),
       presentationMeta: (_args, value) => ({ rd_status: value }),
     },
-    execute: async (_args, exec) => withLedger(exec?.agent, async (ledger) => {
+    execute: async (_args, exec) => {
+      const ledger = await peekLedger(kbDirFor(exec?.agent));
       const all = await ledger.load();
       return buildStatus(all);
-    }).then((x) => x.result),
+    },
   });
 
   registerTool(ctx, {
@@ -453,15 +459,52 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor, workdirFor, assertW
         try {
           const limit = Math.min(Math.max(1, Number(args.limit) || 8), 50);
           const start = Number.isFinite(Number(args.start)) && Number(args.start) > 0 ? Math.floor(Number(args.start)) : 0;
-          const r = await readZotero({ query: args.query, limit, start, dataDir: cfg.zoteroDataDir });
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(new Error('zotero-budget-exceeded')), 25000);
+          if (exec?.signal) {
+            if (exec.signal.aborted) controller.abort(exec.signal.reason);
+            else exec.signal.addEventListener('abort', () => controller.abort(exec.signal.reason), { once: true });
+          }
+          let r;
+          try {
+            r = await readZotero({ query: args.query, limit, start, dataDir: cfg.zoteroDataDir, signal: controller.signal });
+          } finally {
+            clearTimeout(timer);
+          }
           if (r.status !== STATUS.OK) {
             return { query: args.query, total: 0, hits: [], source: 'zotero', status: r.status, note: r.note ?? r.reason ?? '', start, truncated: false };
           }
           // readZotero already applied Zotero's qmode=everything server-side (or
           // the tokenized DB-copy matcher). Do not re-filter here: annotations
           // and tags are valid hits and are absent from the old local haystack.
-          const hits = Array.isArray(r.items) ? r.items : [];
-          const total = Number.isInteger(r.total) ? r.total : hits.length;
+          const rawHits = Array.isArray(r.items) ? r.items : [];
+          const total = Number.isInteger(r.total) ? r.total : rawHits.length;
+          // Output budget: keep the tool result bounded even when one Zotero
+          // item carries hundreds of annotations; tell the caller when trimmed.
+          const MAX_HIT_CHARS = 300000;
+          const MAX_ANNOTATIONS_PER_HIT = 50;
+          const hits = [];
+          let usedChars = 0;
+          let annotationsTruncated = r.annotationsTruncated === true;
+          for (const h of rawHits) {
+            let clean = h;
+            if (Array.isArray(h?.annotations) && h.annotations.length > MAX_ANNOTATIONS_PER_HIT) {
+              clean = { ...h, annotations: h.annotations.slice(0, MAX_ANNOTATIONS_PER_HIT) };
+              annotationsTruncated = true;
+            }
+            const size = JSON.stringify(clean).length;
+            if (size > MAX_HIT_CHARS && Array.isArray(clean.annotations)) {
+              clean = { ...clean, annotations: [] };
+              annotationsTruncated = true;
+            }
+            const finalSize = JSON.stringify(clean).length;
+            if (hits.length > 0 && usedChars + finalSize > MAX_HIT_CHARS) break;
+            usedChars += finalSize;
+            hits.push(clean);
+          }
+          const pageTruncated = hits.length < rawHits.length;
+          const truncated = r.truncated === true || pageTruncated;
+          const nextStart = start + hits.length;
           return {
             query: args.query,
             total,
@@ -470,20 +513,22 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor, workdirFor, assertW
             status: STATUS.OK,
             note: r.note ?? '',
             start: Number.isInteger(r.start) ? r.start : start,
-            truncated: r.truncated === true,
-            ...(r.nextStart !== undefined ? { nextStart: r.nextStart } : {}),
-            ...(r.annotationsTruncated === true ? { annotationsTruncated: true } : {}),
+            truncated,
+            ...(truncated ? { nextStart: pageTruncated ? nextStart : (r.nextStart ?? nextStart) } : {}),
+            ...(annotationsTruncated ? { annotationsTruncated: true } : {}),
             ...(r.attachmentsTruncated === true ? { attachmentsTruncated: true } : {}),
           };
         } catch (error) {
           return { query: args.query, total: 0, hits: [], source: 'zotero', status: STATUS.ERROR, note: String(error?.message ?? error).slice(0, 200), truncated: false };
         }
       }
-      const opened = await withLedger(exec?.agent, async (ledger) => ledger.find(args.query, {
+      const ledger = await peekLedger(kbDirFor(exec?.agent));
+      const result = await ledger.find(args.query, {
         kinds: Array.isArray(args.kinds) ? args.kinds : undefined,
         limit: args.limit,
-      }));
-      return { ...opened.result, source: 'ledger' };
+        start: args.start,
+      });
+      return { ...result, source: 'ledger', status: STATUS.OK };
     },
   });
 
@@ -495,7 +540,7 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor, workdirFor, assertW
     output: {
       schema: jsonSchema({ capabilities: { type: 'object' }, asr: { type: 'string' }, ledger: { type: 'object' } }),
       render: renderText((v) => {
-        const lines = [`台账：${v.ledger.path} (${v.ledger.status})`, `ASR：${v.asr}`];
+        const lines = [`台账：${v.ledger.path} (${v.ledger.status})${v.ledger.note ? ` — ${v.ledger.note}` : ''}`, `ASR：${v.asr}`];
         for (const [name, cap] of Object.entries(v.capabilities)) {
           if (name === 'hostTools' && cap !== null && typeof cap === 'object') {
             const present = Object.entries(cap).filter(([, x]) => x?.status === STATUS.OK).map(([k]) => k);
@@ -510,7 +555,7 @@ function registerCoreTools(ctx, { withLedger, cfg, kbDirFor, workdirFor, assertW
     execute: async (_args, exec) => {
       const dir = kbDirFor(exec?.agent);
       const runtimeCfg = resolveAsrRuntimeCfg(cfg, workdirFor(exec?.agent));
-      const caps = await probeCapabilities({ ctx, cfg: runtimeCfg });
+      const caps = await probeCapabilities({ ctx, cfg: runtimeCfg, scope: exec?.agent });
       let ledgerStatus = 'not-initialized';
       let ledgerNote = 'Ledger is not created yet; the first write will initialize kb/.';
       try {
