@@ -263,6 +263,11 @@ export function buildArgumentCards(input = {}) {
         ocrText: cand.ocrText,
         ...(Number.isFinite(cand.ocrAvgConfidence) ? { ocrAvgConfidence: cand.ocrAvgConfidence } : {}),
       } : {}),
+      ...(typeof cand.vlmDescription === 'string' && cand.vlmDescription.trim() !== '' ? {
+        vlmDescription: cand.vlmDescription,
+        ...(cand.vlmEngine ? { vlmEngine: cand.vlmEngine } : {}),
+        ...(cand.vlmSourceKind ? { vlmSourceKind: cand.vlmSourceKind } : {}),
+      } : {}),
       ...(proof ? { proves: proof.proves.trim(), provesBy: proofByOf(proof.by) } : {}),
     });
   }

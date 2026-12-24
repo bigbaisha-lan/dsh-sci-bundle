@@ -117,7 +117,7 @@ export async function probeCapabilities({ ctx, cfg, scope } = {}) {
   caps.ocr = ocr.ready
     ? { status: STATUS.OK, engine: ocr.engine, version: ocr.version ?? null, pythonPath: ocr.python, hint: ocr.hint }
     : { status: STATUS.UNSUPPORTED, missing: ['ocr'], reason: ocr.reason, hint: ocr.hint };
-  caps.vlm = await inspectVlm(cfg ?? {}).catch((error) => ({ ready: false, status: STATUS.ERROR, reason: String(error?.message ?? error).slice(0, 120) }));
+  caps.vlm = await inspectVlm(cfg ?? {}, ctx).catch((error) => ({ ready: false, status: STATUS.ERROR, reason: String(error?.message ?? error).slice(0, 120) }));
   caps.alignment = inspectAligner(cfg ?? {});
 
   // Read-only access-channel preflight (no platform requests). Documents the

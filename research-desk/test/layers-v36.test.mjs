@@ -54,6 +54,49 @@ test('L4 VLM never fabricates when no local vision model is configured', async (
   assert.deepEqual(d.results, []);
 });
 
+test('L4 VLM uses the configured DSH conversation model when it declares image input', async () => {
+  clearVlmProbeCache();
+  const { describeFrames } = await import('../src/adapters/vlm.js');
+  const ctx = {
+    get(name) {
+      if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'deepseek', model: 'vision-chat' }) };
+      if (name === 'attachments') return { saveImage: async (x) => ({ attachmentId: 'img-1', mediaType: x.mediaType, bytes: x.data.length, width: 100, height: 100 }) };
+      if (name === 'llm') return {
+        resolveModelInfo: async () => ({ provider: 'deepseek', id: 'vision-chat', inputModalities: ['text', 'image'] }),
+        stream: async function* () { yield { type: 'text-delta', text: '画面是一张设置页面' }; yield { type: 'finish', reason: { kind: 'stop' } }; },
+      };
+      return null;
+    },
+  };
+  const info = await (await import('../src/adapters/vlm.js')).inspectVlm({}, ctx);
+  assert.equal(info.ready, true);
+  assert.equal(info.engine, 'host-llm');
+  assert.equal(info.model, 'vision-chat');
+  const tmp = path.join(os.tmpdir(), 'rd-vlm-test.jpg');
+  fs.writeFileSync(tmp, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+  const r = await describeFrames([tmp], {}, { ctx });
+  assert.equal(r.status, 'ok');
+  assert.equal(r.results[0].text, '画面是一张设置页面');
+  assert.equal(r.results[0].sourceKind, 'model-description');
+  fs.unlinkSync(tmp);
+});
+
+test('L4 VLM refuses host model without image modality and reports exact reason', async () => {
+  clearVlmProbeCache();
+  const ctx = {
+    get(name) {
+      if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'deepseek', model: 'text-only' }) };
+      if (name === 'llm') return { resolveModelInfo: async () => ({ provider: 'deepseek', id: 'text-only', inputModalities: ['text'] }), stream: async function* () {} };
+      if (name === 'attachments') return { saveImage: async () => { throw new Error('must not be called'); } };
+      return null;
+    },
+  };
+  const info = await (await import('../src/adapters/vlm.js')).inspectVlm({}, ctx);
+  assert.equal(info.ready, false);
+  assert.equal(info.reason, 'host-model-no-vision');
+  assert.match(info.hint, /vision-capable model/);
+});
+
 test('Session health: login markers are checked by name only; Douyin fails fast without session cookie', async () => {
   clearSessionCookieCache();
   assert.ok((LOGIN_MARKERS.douyin ?? []).includes('sessionid'));

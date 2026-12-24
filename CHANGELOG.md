@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.5.0 — 2026-12-24 (夜): 对话模型即 VLM + 本地 CTC 强制对齐全部落地
+
+### L4 VLM — 直接调用 DSH 对话模型（无需另装本地视觉模型）
+- `vlm.js` 新增 `host-llm` 通道：通过 `ctx.agentDefaultModel.currentSelection()` 读取当前对话模型，用 `ctx.llm.resolveModelInfo` 检查 `inputModalities` 是否含 `image`；支持时经 `ctx.attachments.saveImage` + `ctx.llm.stream` 对关键帧生成描述。当前本机实测 `workbuddy/hy4flash-free` 支持图像输入，`rd_capability.vlm: ok`，`rd_video(pack)` 4 帧真实描述已落 `frames[].vlmDescription` / `vlmEngine=host-llm` / `vlmSourceKind=model-description`。
+- 模型不支持图像时如实报 `host-model-no-vision` 及 `inputModalities`，不编造描述；可用 `vlmPreferHostModel=false` 强制本地 Ollama / transformers Qwen2.5-VL。
+
+### L3 强制对齐 — 本地 wav2vec2 CTC 模型已安装并实跑
+- `align_worker.py` 实现本地 wav2vec2 CTC Viterbi 强制对齐（`local_files_only`，不下载），兼容 WhisperX；`alignment.js` 自动把本地媒体/直流转成 16 kHz WAV，并对齐 ASR 段得到真实词级时间戳（`word-aligned`）。
+- 本机安装 `transformers 5.27.1` + `jonatasgrosman/wav2vec2-large-xlsr-53-chinese-zh-cn`（1.2 GB，位于未纳管的 `research/asr-eval/models/align-zh-ctc`）；`RD_ALIGN_PYTHON`/`RD_ALIGN_MODEL_DIR` 在 `_keys.local.env` 中配置（不入库）。
+- DSH 沙箱会拒绝 Python 默认 `%TEMP%` 与 HF 缓存目录，因此对齐 worker 使用受控的 `TMP/TEMP/TMPDIR/HF_HOME/HF_HUB_CACHE` 工作目录。
+- 实测 `rd_video(pack, Bilibili BV1LiUfzYEUT)`：`L3 word-aligned(wav2vec2-ctc, words=343)`；局限：中文 CTC 词表会丢弃英文/数字字符，对中英混排只对齐词表内字符，绝不插值伪造。
+
+### Verification
+- `npm run check`: 166 tests, 159 pass, 0 fail, 7 skipped.
+- 实测全层：`L0 ok · L1 字幕 empty(0) · L2 ASR ok[route=zh/faster-whisper-small] · L3 word-aligned(wav2vec2-ctc, words=343) · L4 帧 8 / OCR rapidocr / VLM ok(4, host-llm) · L5 融合 faster-whisper-local`。
+
 ## 3.4.0 — 2026-12-24 (晚)
 
 ### Root cause & reliability (the "ran for minutes then said not logged in" bug)

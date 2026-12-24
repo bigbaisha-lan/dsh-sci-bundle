@@ -11,7 +11,7 @@
  * @module @research-desk/host/media-writing-tools
  */
 
-import { promises as fs } from 'node:fs';
+import { promises as fs, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 import { STATUS } from '../contracts/index.js';
@@ -43,6 +43,23 @@ function workdirFor(ctx, agent) {
     if (typeof wd?.defaultDirectory === 'string') return wd.defaultDirectory;
   } catch { /* ignore */ }
   return process.cwd();
+}
+
+/** Find a previously downloaded media file for this video (used by L3 alignment). */
+function findCachedMedia(workdir, url) {
+  const s = String(url ?? '');
+  const bv = /\b(BV[0-9A-Za-z]{8,})\b/u.exec(s)?.[1];
+  const yt = /[?&]v=([A-Za-z0-9_-]{6,})/u.exec(s)?.[1];
+  const id = bv ?? yt;
+  if (!id) return '';
+  const platform = bv ? 'bilibili' : yt ? 'youtube' : '';
+  if (!platform) return '';
+  const dir = path.join(workdir, '.desk', 'retrieval', 'media', platform);
+  for (const ext of ['.m4a', '.mp3', '.wav', '.mp4']) {
+    const p = path.join(dir, `${id}${ext}`);
+    try { if (existsSync(p) && statSync(p).size > 1000) return p; } catch { /* next */ }
+  }
+  return '';
 }
 
 /** Pure decision: which ASR route (if any) is allowed for this rd_video op.
@@ -114,13 +131,14 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
           out.push(`候选帧 ${r.frames.length}：保留 ${r.frames.filter((f) => !f.skipped).length} · 跳过 ${r.frames.filter((f) => f.skipped).length}（带原因）`);
           for (const f of r.frames.slice(0, 6)) {
             const ocrBit = typeof f.ocrText === 'string' && f.ocrText.trim() !== '' ? ` · OCR: ${String(f.ocrText).replace(/\s+/gu, ' ').slice(0, 80)}` : '';
-            out.push(f.skipped ? `· t=${f.t}s 跳过：${f.skipReason}${f.framePath ? ` · 帧：${f.framePath}` : ''}` : `· t=${f.t}s ${f.proves ? `证明（${f.provesBy ?? 'model'}）：${f.proves}` : '（无 proves，不进 supports）'}${f.framePath ? ` · 帧：${f.framePath}` : ''}${ocrBit}`);
+            const vlmBit = typeof f.vlmDescription === 'string' && f.vlmDescription.trim() !== '' ? ` · VLM[${f.vlmEngine ?? 'model'}]: ${String(f.vlmDescription).replace(/\s+/gu, ' ').slice(0, 100)}` : '';
+            out.push(f.skipped ? `· t=${f.t}s 跳过：${f.skipReason}${f.framePath ? ` · 帧：${f.framePath}` : ''}` : `· t=${f.t}s ${f.proves ? `证明（${f.provesBy ?? 'model'}）：${f.proves}` : '（无 proves，不进 supports）'}${f.framePath ? ` · 帧：${f.framePath}` : ''}${ocrBit}${vlmBit}`);
           }
         }
         if (r?.flags) out.push(`标记：${r.flags.length > 0 ? r.flags.join(', ') : '无'}`);
         if (r?.layerReport) {
           const L = r.layerReport;
-          out.push(`分层读取：L0 ${L.L0_media.status} · L1 字幕 ${L.L1_subtitles.status}(${L.L1_subtitles.segments}) · L2 ASR ${L.L2_asr.status}[route=${L.L2_asr.route?.group ?? 'none'}/${L.L2_asr.route?.model ?? '-'}, ${L.L2_asr.route?.reason ?? '-'}] · L3 时间 ${L.L3_alignment.timestampQuality}(${L.L3_alignment.aligner}) · L4 帧 ${L.L4_visual.framesAccepted} / OCR ${L.L4_visual.ocr.engine} / VLM ${L.L4_visual.vlm.status} · L5 融合 ${L.L5_fusion.selectedTranscript}`);
+          out.push(`分层读取：L0 ${L.L0_media.status} · L1 字幕 ${L.L1_subtitles.status}(${L.L1_subtitles.segments}) · L2 ASR ${L.L2_asr.status}[route=${L.L2_asr.route?.group ?? 'none'}/${L.L2_asr.route?.model ?? '-'}, ${L.L2_asr.route?.reason ?? '-'}] · L3 时间 ${L.L3_alignment.timestampQuality}(${L.L3_alignment.aligner}${L.L3_alignment.reason ? `, ${L.L3_alignment.reason}` : ''}${L.L3_alignment.detail ? `: ${L.L3_alignment.detail.slice(0, 120)}` : ''}, words=${L.L3_alignment.wordsAligned ?? '-'}) · L4 帧 ${L.L4_visual.framesAccepted} / OCR ${L.L4_visual.ocr.engine} / VLM ${L.L4_visual.vlm.status}(${L.L4_visual.vlm.frames}) · L5 融合 ${L.L5_fusion.selectedTranscript}`);
         }
         if (r?.chapters?.length > 0) out.push(`章节 ${r.chapters.length}：${r.chapters.slice(0, 8).map((c) => `${c.title}@${c.tStart}s`).join('；')}`);
         if (r?.steps?.length > 0) out.push(`步骤 ${r.steps.length}：`, ...r.steps.slice(0, 6).map((s) => `· ${s.order}. [${s.tStart}s] ${s.text}（${s.provesBy}）`));
@@ -239,13 +257,13 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
         let gateImplemented = false;
         let frameNote = null;
         const frameDeadline = Date.now() + 180000;
+        let resolvedSource = url;
         if (bins.ffmpeg !== null && times.length > 0) {
           // ffmpeg cannot open a watch page directly; resolve a direct stream
           // URL first (lowest quality is enough for frame statistics).
-          let source = url;
           {
             const stream = await deps.ytdlpResolveStream(url, { ytdlpPath: bins.ytdlp, timeoutMs: Math.max(1000, frameDeadline - Date.now()), signal, cfg: runtimeCfg });
-            if (stream.status === STATUS.OK) source = stream.url;
+            if (stream.status === STATUS.OK) resolvedSource = stream.url;
             else frameNote = `${stream.status}:${stream.reason ?? 'no-stream'}`;
           }
           if (frameNote === null) {
@@ -253,7 +271,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
               // Auto mode: real scene cuts + chapters/turn cues + uniform grid,
               // merged with a minimum gap and capped (see mergeCandidateTimes).
               const semantic = candidateTimes({ chapters, segments, durationSec, minGapSec: 6, maxCandidates: 12 });
-              const scene = await deps.detectSceneCuts(bins.ffmpeg, source, {
+              const scene = await deps.detectSceneCuts(bins.ffmpeg, resolvedSource, {
                 timeoutMs: Math.max(1000, Math.min(45000, frameDeadline - Date.now())), signal,
               }).catch(() => ({ times: [] }));
               times = mergeCandidateTimes({ semantic, scene: scene?.times ?? [], durationSec, minGapSec: 6, maxCandidates: 10 });
@@ -262,7 +280,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
             for (const t of times) {
               if (signal?.aborted || Date.now() >= frameDeadline) { frameNote ??= signal?.aborted ? 'error:aborted' : 'error:frame-budget-exhausted'; break; }
               const framePath = frameArtifactPath(workdir, url, t);
-              const st = await deps.frameStatsAt(bins.ffmpeg, source, t, { timeoutMs: Math.max(1000, Math.min(15000, frameDeadline - Date.now())), framePath, referer: url, signal });
+              const st = await deps.frameStatsAt(bins.ffmpeg, resolvedSource, t, { timeoutMs: Math.max(1000, Math.min(15000, frameDeadline - Date.now())), framePath, referer: url, signal });
               if (!st.ok) continue;
               gateImplemented = true;
               const gate = frameGate({ t, std: st.std, centerStd: st.centerStd });
@@ -290,6 +308,25 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
               }
             }
           } catch { /* OCR is optional; frames remain usable without it */ }
+        }
+        // L4 optional VLM descriptions (host conversation model or local VLM).
+        // Must run before buildArgumentCards so descriptions reach card.frames.
+        const acceptedPaths = frames.filter((f) => f.accepted && typeof f.framePath === 'string' && f.framePath !== '').map((f) => f.framePath);
+        let vlmInfo = { status: STATUS.UNSUPPORTED, engine: 'none', model: null, reason: 'no-local-vlm-model', results: [] };
+        if (acceptedPaths.length > 0 && runtimeCfg.vlmEnabled !== false) {
+          try {
+            const v = await deps.describeFrames(acceptedPaths.slice(0, 4), runtimeCfg, { ctx, signal, timeoutMs: 120000 });
+            vlmInfo = { ...v, results: (v.results ?? []).map(({ path: p, text, confidence, error, engine, model, sourceKind }) => ({ path: p, text, ...(confidence !== undefined ? { confidence } : {}), ...(engine ? { engine } : {}), ...(model ? { model } : {}), ...(sourceKind ? { sourceKind } : {}), ...(error ? { error } : {}) })) };
+            const byPath = new Map((v.results ?? []).map((x) => [x.path, x]));
+            for (const f of frames) {
+              const hit = f.framePath ? byPath.get(f.framePath) : null;
+              if (hit && typeof hit.text === 'string' && hit.text.trim() !== '') {
+                f.vlmDescription = hit.text;
+                f.vlmSourceKind = hit.sourceKind ?? 'model-description';
+                if (hit.engine) f.vlmEngine = hit.engine;
+              }
+            }
+          } catch { /* VLM is optional; never invent a description */ }
         }
         // rd_video is called by the model: a `proves` string and its `by` are
         // model-authored tool input, so the host never stamps them as human.
@@ -333,23 +370,10 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
         const alignerInfo = inspectAligner(runtimeCfg);
         const alignment = await deps.alignTranscript({
           segments, wordsTotal: card.transcript?.wordsTotal ?? 0,
+          audioPath: findCachedMedia(workdir, url) || resolvedSource, ffmpegPath: bins.ffmpeg ?? '',
           language: routed.language, cfg: runtimeCfg, signal,
         }).catch(() => ({ status: STATUS.PARTIAL, timestampQuality: 'segment', aligner: 'none', aligned: false, reason: 'alignment-error' }));
         if (alignment.timestampQuality === 'segment' && card.transcript) card.transcript.timestampPrecision = 'segment';
-        // L4 optional local VLM descriptions (only when a local model is configured).
-        const acceptedPaths = frames.filter((f) => f.accepted && typeof f.framePath === 'string' && f.framePath !== '').map((f) => f.framePath);
-        let vlmInfo = { status: STATUS.UNSUPPORTED, engine: 'none', model: null, reason: 'no-local-vlm-model', results: [] };
-        if (acceptedPaths.length > 0 && runtimeCfg.vlmEnabled !== false) {
-          try {
-            const v = await deps.describeFrames(acceptedPaths.slice(0, 4), runtimeCfg, { signal, timeoutMs: 120000 });
-            vlmInfo = { ...v, results: (v.results ?? []).map(({ path: p, text, confidence, error }) => ({ path: p, text, ...(confidence !== undefined ? { confidence } : {}), ...(error ? { error } : {}) })) };
-            const byPath = new Map((v.results ?? []).map((x) => [x.path, x]));
-            for (const f of frames) {
-              const hit = f.framePath ? byPath.get(f.framePath) : null;
-              if (hit && typeof hit.text === 'string' && hit.text.trim() !== '') f.vlmDescription = hit.text;
-            }
-          } catch { /* VLM is optional; never invent a description */ }
-        }
         // L5 fusion: source-kind priority + OCR-to-ASR hotword suggestion.
         // Hotwords are *suggested*, not silently re-decoded in the same pass.
         const ocrTerms = [...new Set(
@@ -373,7 +397,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
           L0_media: { status: yt.status === STATUS.OK ? STATUS.OK : yt.status, engine: 'yt-dlp', durationSec, chapters: chapters.length },
           L1_subtitles: { status: subtitleSegments.length > 0 ? STATUS.OK : STATUS.EMPTY, source: subtitleSegments.length > 0 ? 'ytdlp' : 'none', segments: subtitleSegments.length },
           L2_asr: { status: asrInfo.used ? STATUS.OK : (asrInfo.status ?? STATUS.EMPTY), route: asrLanguageRoute, coverage: card.transcript?.coverage ?? null, used: Boolean(asrInfo.used) },
-          L3_alignment: { status: alignment.status ?? STATUS.UNSUPPORTED, timestampQuality: alignment.timestampQuality ?? 'segment', aligner: alignment.aligner ?? 'none', aligned: Boolean(alignment.aligned), reason: alignment.reason ?? null, probe: alignerInfo.status },
+          L3_alignment: { status: alignment.status ?? STATUS.UNSUPPORTED, timestampQuality: alignment.timestampQuality ?? 'segment', aligner: alignment.aligner ?? 'none', aligned: Boolean(alignment.aligned), reason: alignment.reason ?? null, detail: alignment.detail ?? null, wordsAligned: alignment.wordsAligned ?? null, probe: alignerInfo.status },
           L4_visual: {
             status: acceptedFrames.length > 0 ? STATUS.OK : STATUS.EMPTY,
             mode: explicitTimes ? 'explicit' : 'auto(scene+semantic+uniform)',

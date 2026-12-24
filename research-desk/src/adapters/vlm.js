@@ -1,16 +1,18 @@
 /**
- * Argument Ledger · L4 optional local VLM frame description (v3.3)
+ * Argument Ledger · L4 optional VLM frame description (v3.4)
  * ============================================================================
- * Describes key frames only through an explicitly configured local vision
- * runtime:
- *   - Ollama (`vlmOllamaUrl`, default http://127.0.0.1:11434) with a vision
- *     model (`vlmModel`, auto-detected from /api/tags);
- *   - a local Python `transformers` Qwen2.5-VL model (`vlmPythonPath` +
+ * Describes key frames only through an explicitly available vision runtime,
+ * in this priority order:
+ *  1. `host-llm` — the configured DSH conversation model via `ctx.llm.stream`
+ *     + `ctx.attachments.saveImage`, used ONLY when the model's
+ *     `inputModalities` includes `image`. No extra key, no extra local model.
+ *  2. `ollama-vlm` — local Ollama vision model (`vlmOllamaUrl`/`vlmModel`).
+ *  3. `transformers-vlm` — local Python Qwen2.5-VL (`vlmPythonPath` +
  *     `vlmModelPath`) via `vlm_worker.py`.
  *
- * No model is downloaded or started automatically. With no local VLM the
- * status is `unsupported` — OCR covers on-screen text, never invented scene
- * descriptions.
+ * Nothing is downloaded or started automatically. Without a vision-capable
+ * model the status is `unsupported` — OCR covers on-screen text, never
+ * invented scene descriptions.
  *
  * @module @research-desk/adapters/vlm
  */
@@ -22,6 +24,7 @@ import { runChild, minimalChildEnv } from './process-utils.js';
 
 const WORKER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'vlm_worker.py');
 const VISION_HINT = /llava|qwen2?\.?5?-vl|qwen-vl|moondream|vision|internvl|pixtral|gemma3/i;
+const PROMPT = 'Describe the scene, charts, tables and visible entities in this frame concisely in the language of the text. Do not invent or guess text; if text is unreadable, say so.';
 const probeCache = new Map();
 
 export function clearVlmProbeCache() { probeCache.clear(); }
@@ -40,10 +43,44 @@ async function ollamaModels(url, timeoutMs = 1500) {
   } finally { clearTimeout(timer); }
 }
 
+/** Inspect the DSH conversation model for image input support (read-only). */
+export async function inspectHostLlmVision(ctx = {}) {
+  const selection = typeof ctx?.get === 'function' ? ctx.get('agentDefaultModel')?.currentSelection?.() : null;
+  const llm = typeof ctx?.get === 'function' ? ctx.get('llm') : null;
+  const attachments = typeof ctx?.get === 'function' ? ctx.get('attachments') : null;
+  if (!selection?.provider || !selection?.model || typeof llm?.stream !== 'function' || typeof attachments?.saveImage !== 'function') {
+    return { ready: false, reason: 'host-llm-unavailable', provider: selection?.provider ?? null, model: selection?.model ?? null };
+  }
+  let info = null;
+  try {
+    if (typeof llm.resolveModelInfo === 'function') info = await llm.resolveModelInfo(selection.provider, selection.model);
+    else if (typeof llm.listModels === 'function') info = (await llm.listModels(selection.provider)).find((m) => m?.id === selection.model) ?? null;
+  } catch { info = null; }
+  const modalities = info?.inputModalities ?? [];
+  const vision = Array.isArray(modalities) ? modalities.includes('image') : false;
+  return {
+    ready: vision, reason: vision ? null : 'host-model-no-vision',
+    provider: selection.provider, model: selection.model,
+    inputModalities: modalities,
+  };
+}
+
 /** Read-only inspection of local VLM availability (cached by config). */
-export async function inspectVlm(cfg = {}) {
-  const key = `${cfg?.vlmOllamaUrl ?? ''}|${cfg?.vlmModel ?? ''}|${cfg?.vlmPythonPath ?? ''}|${cfg?.vlmModelPath ?? ''}`;
+export async function inspectVlm(cfg = {}, ctx = null) {
+  let host = null;
+  if (cfg?.vlmPreferHostModel !== false) {
+    host = await inspectHostLlmVision(ctx).catch(() => ({ ready: false, reason: 'host-llm-unavailable' }));
+  }
+  const key = `${cfg?.vlmOllamaUrl ?? ''}|${cfg?.vlmModel ?? ''}|${cfg?.vlmPythonPath ?? ''}|${cfg?.vlmModelPath ?? ''}|${cfg?.vlmPreferHostModel === false ? 'no-host' : `${host?.provider}:${host?.model}:${host?.reason ?? 'ok'}`}`;
   if (probeCache.has(key)) return probeCache.get(key);
+  if (host?.ready) {
+    const out = {
+      ready: true, status: STATUS.OK, engine: 'host-llm', model: host.model, provider: host.provider,
+      hint: `Using the configured DSH conversation model ${host.provider}/${host.model} for key-frame descriptions (model-generated, not OCR-grounded; verify before citing). Set vlmPreferHostModel=false to force a local-only model.`,
+    };
+    probeCache.set(key, out);
+    return out;
+  }
   const ollama = cfg?.vlmEnabled === false ? { base: '', models: [] } : await ollamaModels(cfg?.vlmOllamaUrl);
   const chosen = typeof cfg?.vlmModel === 'string' && cfg.vlmModel.trim() !== ''
     ? ollama.models.find((m) => String(m.name) === cfg.vlmModel.trim())
@@ -72,21 +109,62 @@ export async function inspectVlm(cfg = {}) {
       }
     } catch { /* fall through to unsupported */ }
   }
+  const reason = host?.reason === 'host-model-no-vision' ? 'host-model-no-vision' : 'no-local-vlm-model';
   const out = {
-    ready: false, status: STATUS.UNSUPPORTED, engine: 'none', model: null,
-    reason: 'no-local-vlm-model',
-    hint: 'No local vision model verified. Optional: run Ollama with a vision model (set vlmOllamaUrl/vlmModel), or configure vlmPythonPath + vlmModelPath for a local Qwen2.5-VL model. Nothing is downloaded automatically; OCR handles text in frames, not scene semantics.',
+    ready: false, status: STATUS.UNSUPPORTED, engine: 'none', model: null, reason,
+    hostModel: host?.model ?? null,
+    hint: reason === 'host-model-no-vision'
+      ? `The configured conversation model ${host.provider}/${host.model} does not declare image input (inputModalities=${JSON.stringify(host.inputModalities ?? [])}). Select a vision-capable model in DSH, or run Ollama with a vision model (vlmOllamaUrl/vlmModel), or configure vlmPythonPath + vlmModelPath for a local Qwen2.5-VL. Nothing is downloaded automatically; OCR still handles text in frames.`
+      : 'No vision-capable model verified. Optional: use a vision-capable DSH conversation model, run Ollama with a vision model (vlmOllamaUrl/vlmModel), or configure vlmPythonPath + vlmModelPath for a local Qwen2.5-VL. Nothing is downloaded automatically; OCR handles text in frames, not scene semantics.',
   };
   probeCache.set(key, out);
   return out;
 }
 
+function mimeFor(p) {
+  const ext = path.extname(String(p)).toLowerCase();
+  if (ext === '.png') return 'image/png';
+  if (ext === '.webp') return 'image/webp';
+  if (ext === '.gif') return 'image/gif';
+  return 'image/jpeg';
+}
+
+async function describeWithHostLlm(imagePaths, inspected, ctx, { signal, timeoutMs = 120000 } = {}) {
+  const llm = ctx.get('llm');
+  const attachments = ctx.get('attachments');
+  const results = [];
+  for (const p of imagePaths) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 60000));
+    const onAbort = () => controller.abort(signal?.reason);
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      const ref = await attachments.saveImage({ data: new Uint8Array(fs.readFileSync(p)), mediaType: mimeFor(p), name: path.basename(p) });
+      let text = '';
+      const chunks = llm.stream({
+        provider: inspected.provider, model: inspected.model, maxTokens: 220,
+        messages: [{ role: 'user', content: [{ type: 'text', text: PROMPT }, { type: 'image', attachment: ref }] }],
+        signal: controller.signal,
+      });
+      for await (const chunk of chunks) {
+        if (chunk?.type === 'text-delta') text += String(chunk.text ?? '');
+        if (chunk?.type === 'finish' && chunk.reason?.kind === 'error') throw new Error(chunk.reason?.failure?.message ?? 'llm-error');
+      }
+      results.push({ path: p, text: text.trim(), confidence: null, engine: 'host-llm', model: inspected.model, sourceKind: 'model-description' });
+    } catch (e) {
+      results.push({ path: p, text: '', confidence: null, error: String(e?.message ?? e).slice(0, 160) });
+    } finally { clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); }
+  }
+  return { status: results.some((x) => x.text) ? STATUS.OK : STATUS.ERROR, ok: true, engine: 'host-llm', model: inspected.model, provider: inspected.provider, results };
+}
+
 /** Describe local frame images through a configured local VLM; never fabricate. */
-export async function describeFrames(imagePaths = [], cfg = {}, { signal, timeoutMs = 120000 } = {}) {
+export async function describeFrames(imagePaths = [], cfg = {}, { ctx = null, signal, timeoutMs = 120000 } = {}) {
   const list = (Array.isArray(imagePaths) ? imagePaths : [imagePaths]).filter((p) => typeof p === 'string' && p !== '');
-  const inspected = await inspectVlm(cfg);
+  const inspected = await inspectVlm(cfg, ctx);
   if (!inspected.ready) return { status: STATUS.UNSUPPORTED, ok: false, reason: inspected.reason, hint: inspected.hint, results: [] };
   if (list.length === 0) return { status: STATUS.EMPTY, ok: false, reason: 'no-images', results: [] };
+  if (inspected.engine === 'host-llm') return describeWithHostLlm(list, inspected, ctx, { signal, timeoutMs });
   if (inspected.engine === 'ollama-vlm') {
     const results = [];
     const base = String(cfg?.vlmOllamaUrl || 'http://127.0.0.1:11434').replace(/\/+$/u, '');
@@ -103,7 +181,7 @@ export async function describeFrames(imagePaths = [], cfg = {}, { signal, timeou
         });
         const d = await r.json();
         const text = String(d?.message?.content ?? '').trim();
-        results.push({ path: p, text, confidence: null, engine: 'ollama-vlm', model: inspected.model });
+        results.push({ path: p, text, confidence: null, engine: 'ollama-vlm', model: inspected.model, sourceKind: 'model-description' });
       } catch (e) {
         results.push({ path: p, text: '', confidence: null, error: String(e?.message ?? e).slice(0, 160) });
       } finally { clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); }
