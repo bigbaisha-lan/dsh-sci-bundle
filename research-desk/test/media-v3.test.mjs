@@ -334,3 +334,21 @@ test('rd_video pack with VAD-only silence: no transcript -> asr-empty flag, no c
   assert.ok(!r.result.flags.some((f) => f.startsWith('asr-unavailable')));
   assert.deepEqual(r.result.credibilityFlags, r.result.flags);
 });
+
+test('rd_video pack auto mode (no frameTimes): scene cuts + chapters + grid, OCR text attached to accepted frames', async (t) => {
+  const workdir = await fsp.mkdtemp(path.join(os.tmpdir(), 'rd-video-auto-'));
+  t.after(() => fsp.rm(workdir, { recursive: true, force: true }));
+  const def = await rdVideoDefinition({ asr: 'off' }, workdir, {
+    ytdlpProbe: async () => ({ status: 'ok', title: 'Auto frames', durationSec: 100, segments: [], chapters: [{ start_time: 30, end_time: 50, title: 'Mid' }] }),
+    detectSceneCuts: async () => ({ ok: true, times: [12, 55] }),
+    ocrImages: async (paths) => ({ ok: true, status: 'ok', engine: 'stub-ocr', results: paths.map((p) => ({ path: p, text: '画面文字', lines: [{ text: '画面文字', confidence: 0.9 }], avgConfidence: 0.9, chars: 4 })) }),
+  });
+  const r = await def.execute({ op: 'pack', url: 'https://example.org/auto' }, {});
+  assert.equal(r.status, 'partial', 'frames exist, no transcript → honest partial');
+  assert.ok(r.result.frames.length >= 3, 'auto mode must produce frames without explicit frameTimes');
+  const times = r.result.frames.map((f) => f.t);
+  assert.ok(times.includes(12) && times.includes(55) && times.includes(30), `scene cuts and chapter start should be present: ${times}`);
+  assert.ok(r.result.frames.every((f) => f.ocrText === '画面文字'));
+  assert.equal(r.result.counts.framesWithOcr, r.result.frames.length);
+  assert.ok(fs.existsSync(r.result.frames[0].framePath));
+});

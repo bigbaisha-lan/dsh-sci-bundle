@@ -74,13 +74,16 @@ export const PLATFORM_DEFS = Object.freeze({
     id: 'github', name: 'GitHub', kind: 'repo', hosts: ['github.com', 'api.github.com', 'raw.githubusercontent.com', 'gist.github.com'],
     home: 'https://github.com/', loginUrl: 'https://github.com/login',
     searchUrl: (q) => `https://github.com/search?q=${enc(q)}&type=repositories`,
-    canonicalize: null, browserSearch: false, apiSearch: true, detailSelectors: { content: ['article.markdown-body', '.markdown-body', 'main'], title: ['h1'], author: [] },
+    canonicalize: null, browserSearch: false, apiSearch: true,
+    detailReadySelectors: ['article.markdown-body', '.markdown-body'], searchReadySelectors: ['[data-testid="results-list"]'],
+    detailSelectors: { content: ['article.markdown-body', '.markdown-body', 'main'], title: ['h1'], author: [] },
   },
   youtube: {
     id: 'youtube', name: 'YouTube', kind: 'video', hosts: ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be', 'music.youtube.com'],
     home: 'https://www.youtube.com/', loginUrl: 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F',
     searchUrl: (q) => `https://www.youtube.com/results?search_query=${enc(q)}`,
     canonicalize: canonicalYoutube, browserSearch: true, scrollSteps: 1, settleMs: 5000,
+    detailReadySelectors: ['ytd-watch-metadata', '#description-inline-expander'], searchReadySelectors: ['ytd-video-renderer'],
     detailSelectors: { content: ['ytd-watch-metadata #description-inline-expander', '#description-inline-expander', '#description', 'main'], title: ['h1.ytd-watch-metadata yt-formatted-string', 'h1 title', 'h1'], author: ['ytd-video-owner-renderer #channel-name a', '#owner #channel-name a', '#upload-info #owner a'] },
     media: { ytdlp: true, transcript: true },
   },
@@ -89,6 +92,7 @@ export const PLATFORM_DEFS = Object.freeze({
     home: 'https://www.bilibili.com/', loginUrl: 'https://passport.bilibili.com/login',
     searchUrl: (q) => `https://search.bilibili.com/all?keyword=${enc(q)}`,
     canonicalize: canonicalBilibili, browserSearch: true, scrollSteps: 1, settleMs: 4500,
+    detailReadySelectors: ['#v_desc', '.video-info-container', 'h1.video-title'], searchReadySelectors: ['.bili-video-card', '.video-item'],
     detailSelectors: { content: ['#v_desc', '.basic-desc-info', '.video-info-container', 'main'], title: ['h1.video-title', 'h1[title]', 'h1'], author: ['.up-name', '.up-info .name', '.up-detail-top .name'] },
     media: { ytdlp: true, transcript: true },
   },
@@ -97,6 +101,7 @@ export const PLATFORM_DEFS = Object.freeze({
     home: 'https://x.com/', loginUrl: 'https://x.com/i/flow/login',
     searchUrl: (q) => `https://x.com/search?q=${enc(q)}&src=typed_query&f=top`,
     canonicalize: canonicalX, browserSearch: true, scrollSteps: 1, settleMs: 5000,
+    detailReadySelectors: ['article[data-testid="tweet"]'], searchReadySelectors: ['article[data-testid="tweet"]'],
     detailSelectors: { content: ['article[data-testid="tweet"]', 'article'], title: ['article[data-testid="tweet"] [data-testid="tweetText"]'], author: ['[data-testid="User-Name"]'] },
     media: { ytdlp: true, transcript: false },
   },
@@ -105,6 +110,7 @@ export const PLATFORM_DEFS = Object.freeze({
     home: 'https://www.douyin.com/', loginUrl: 'https://www.douyin.com/',
     searchUrl: (q) => `https://www.douyin.com/search/${enc(q)}?type=video`,
     canonicalize: canonicalDouyin, browserSearch: true, scrollSteps: 1, settleMs: 5000,
+    detailReadySelectors: ['[data-e2e="detail-video-info"]', '[data-e2e="video-desc"]'], searchReadySelectors: ['[data-e2e="search-card-container"]', '[data-e2e="search-video-item"]'],
     detailSelectors: { content: ['[data-e2e="detail-video-info"]', '[data-e2e="video-desc"]', '[data-e2e="note-desc"]', 'main'], title: ['[data-e2e="video-title"]', '[data-e2e="detail-video-title"]'], author: ['[data-e2e="video-author-name"]', '[data-e2e="user-name"]'] },
     media: { ytdlp: true, transcript: true },
   },
@@ -114,6 +120,7 @@ export const PLATFORM_DEFS = Object.freeze({
     searchUrl: (q) => `https://www.tiktok.com/search?q=${enc(q)}`,
     fallbackSearchUrls: [(q) => `https://www.tiktok.com/discover/${enc(q)}`, (q) => `https://www.tiktok.com/tag/${enc(q)}`],
     canonicalize: canonicalTiktok, browserSearch: true, scrollSteps: 1, settleMs: 5000,
+    detailReadySelectors: ['[data-e2e="video-desc"]', '[data-e2e="browse-video-desc"]'], searchReadySelectors: ['[data-e2e="search-video-item"]', '[data-e2e="video-card"]'],
     detailSelectors: { content: ['[data-e2e="video-desc"]', '[data-e2e="browse-video-desc"]', '[data-e2e="search-video-desc"]', 'main'], title: ['h1[data-e2e="video-desc"]', 'h1'], author: ['[data-e2e="video-author-name"]', '[data-e2e="browse-username"]', '[data-e2e="user-name"]'] },
     media: { ytdlp: true, transcript: true },
   },
@@ -121,7 +128,8 @@ export const PLATFORM_DEFS = Object.freeze({
     id: 'facebook', name: 'Facebook', kind: 'post', hosts: ['facebook.com', 'www.facebook.com', 'm.facebook.com', 'mbasic.facebook.com'],
     home: 'https://www.facebook.com/', loginUrl: 'https://www.facebook.com/login',
     searchUrl: (q) => `https://www.facebook.com/search/top?q=${enc(q)}`,
-    canonicalize: canonicalFacebook, browserSearch: true, scrollSteps: 1, settleMs: 5000,
+    canonicalize: canonicalFacebook, browserSearch: true, scrollSteps: 2, settleMs: 5000,
+    detailReadySelectors: ['[role="article"]'], searchReadySelectors: ['[role="article"]'],
     detailSelectors: { content: ['[role="article"]', '[data-ad-preview="message"]', 'main'], title: ['h1', '[role="heading"]'], author: ['[role="article"] h3 a', '[role="article"] h4 a', 'strong a'] },
     media: { ytdlp: true, transcript: false },
   },
@@ -130,6 +138,7 @@ export const PLATFORM_DEFS = Object.freeze({
     home: 'https://mp.weixin.qq.com/', loginUrl: 'https://mp.weixin.qq.com/',
     searchUrl: null,
     canonicalize: canonicalWechat, browserSearch: false, scrollSteps: 0, settleMs: 4500,
+    detailReadySelectors: ['#js_content', '.rich_media_content'], searchReadySelectors: [],
     detailSelectors: { content: ['#js_content', '.rich_media_content', 'article', 'main'], title: ['#activity-name', '.rich_media_title', 'h1'], author: ['#js_name', '.rich_media_meta_nickname'] },
   },
   vimeo: {
@@ -137,12 +146,14 @@ export const PLATFORM_DEFS = Object.freeze({
     home: 'https://vimeo.com/', loginUrl: 'https://vimeo.com/log_in',
     searchUrl: (q) => `https://vimeo.com/search?q=${enc(q)}`,
     canonicalize: canonicalVimeo, browserSearch: true, scrollSteps: 1, settleMs: 5000,
+    detailReadySelectors: ['[data-testid="description"]', '.clip_description'], searchReadySelectors: ['[data-testid="clip-card"]', 'a[href*="/"]'],
     detailSelectors: { content: ['[data-testid="description"]', '.clip_description', 'main'], title: ['h1[data-testid="title"]', 'h1'], author: ['[data-testid="owner"] a', '.byline a'] },
     media: { ytdlp: true, transcript: true },
   },
   web: {
     id: 'web', name: '通用网页', kind: 'page', hosts: [], home: 'https://example.com/', loginUrl: '',
     searchUrl: null, canonicalize: null, browserSearch: false,
+    detailReadySelectors: ['article', 'main'], searchReadySelectors: [],
     detailSelectors: { content: ['article', 'main', 'body'], title: ['h1'], author: [] },
   },
 });
@@ -183,7 +194,7 @@ export function isHostAllowedForPlatform(platformId, url) {
 const UI_NOISE = new Set([
   '登录', '注册', '首页', '首页 Home', 'Watch now', '正在播放', '现在播放', '观看', '赞', '评论', '分享', '收藏', '更多', '关注', '已关注', '订阅', '已订阅', '分享到', '复制链接', '打开APP', '打开 App', '立即下载', '播放', '重播', '全屏', 'Settings', 'Sign in', 'Log in', 'Sign up', 'Subscribe', 'Like', 'Comment', 'Share', 'Save', 'Follow', 'Following', 'More', 'Play', 'Pause', 'Home', 'Shorts', 'Videos', 'Live', 'Playlists', '全部', '视频', '直播', '番剧', '影视', '专栏', '用户', '综合',
 ]);
-const METRIC_LINE = /^(?:\d[\d.,]*[万亿万kKmM]?\s*(?:次播放|播放|观看|views?|likes?|comments?|分享|收藏)?\s*[·•|/]?\s*)+|^\d{1,2}:\d{2}(?::\d{2})?$|^(?:\d+\s*(?:天|小时|分钟|个月|年|周)前|(?:just now|yesterday|\d+\s*(?:days?|hours?|minutes?|months?|years?) ago))$/iu;
+const METRIC_LINE = /^(?:\d[\d.,]*[万亿万kKmM]?\s*(?:次播放|播放|观看|views?|likes?|comments?|分享|收藏)?\s*[·•|/]?\s*)+|^\d{1,2}:\d{2}(?::\d{2})?$|^(?:\d+\s*(?:天|小时|分钟|个月|年|周)前|(?:just now|yesterday|\d+\s*(?:days?|hours?|minutes?|months?|years?) ago))$|^@[A-Za-z0-9_]{2,30}$|^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}$/iu;
 
 export function meaningfulTitleCandidate(s) {
   const t = String(s ?? '').replace(/[\u200b\ufeff]/gu, '').replace(/\s+/gu, ' ').trim();
@@ -197,7 +208,9 @@ export function deriveResultFromLink(link, def) {
   const canonical = def.canonicalize ? def.canonicalize(link.href) : link.href;
   if (!canonical) return null;
   const lines = String(link.context || '').split(/\n+/u).map((s) => s.replace(/\s+/gu, ' ').trim()).filter(Boolean);
-  const candidates = [link.title, link.text, ...lines].map(meaningfulTitleCandidate).filter(Boolean);
+  const candidates = [link.title, link.text, ...lines]
+    .map(meaningfulTitleCandidate)
+    .filter((c) => !/^(?:https?:\/\/|www\.)/iu.test(c));
   // Prefer the longest non-noise line that is not a URL; titles are usually the most informative line.
   let title = candidates.find((c) => c.length >= 8) ?? candidates[0] ?? '';
   if (title.length > 160) title = title.slice(0, 160);
@@ -288,17 +301,31 @@ export function buildDetailExpression(def) {
         let linkLen = 0;
         for (const a of Array.from(el.querySelectorAll('a')).slice(0, 80)) linkLen += norm(a.innerText || a.textContent || '').length;
         const density = 1 - Math.min(0.85, linkLen / Math.max(1, t.length));
-        if (density < 0.35) continue;
+        if (density < 0.45) continue;
         const pCount = el.querySelectorAll('p').length;
-        let score = Math.min(t.length, 12000) * density + pCount * 60;
+        const anchorCount = el.querySelectorAll('a[href]').length;
+        const ldDesc = ldFind(['description', 'articleBody'], 1000);
+        const titleHint = norm(meta['og:title'] || document.title || '').slice(0, 80).toLowerCase();
+        const overlap = (hint) => {
+          if (!hint || hint.length < 8) return 0;
+          let hits = 0;
+          for (let i = 0; i < Math.min(hint.length - 3, 80); i += 2) {
+            const g = hint.slice(i, i + 4);
+            if (g.trim().length >= 3 && t.toLowerCase().includes(g)) hits += 1;
+          }
+          return hits;
+        };
+        let score = Math.min(t.length, 12000) * density + pCount * 60 + overlap(titleHint) * 40 + overlap(ldDesc) * 40;
+        score -= anchorCount * 25;
         const label = (String(el.id || '') + ' ' + String(el.className || '')).toLowerCase();
-        if (/nav|menu|footer|header|sidebar|comment|recommend|related|share|login|banner/u.test(label)) score *= 0.5;
+        if (/nav|menu|footer|header|sidebar|comment|recommend|related|share|login|banner|feed|for-you|guess/u.test(label)) score *= 0.35;
         const navLike = Array.from(el.querySelectorAll('nav, aside, header, footer')).slice(0, 12).length;
         if (navLike > 0) score *= Math.max(0.2, 1 - navLike * 0.12);
         if (/^(ARTICLE|MAIN)$/u.test(tag)) score *= 1.15;
+        if (tag === 'DIV' && !el.id && !el.className) score *= 0.6;
         if (!best || score > best.score) best = { score, text: t, selector: 'semantic-fallback:' + tag.toLowerCase() + (el.id ? '#' + el.id : ''), tier: 'semantic-fallback' };
       }
-      return best && best.score >= 120 ? best : null;
+      return best && best.score >= 180 ? best : null;
     };
     const isFacebook = ${def.id === 'facebook'};
     const fbArts = isFacebook ? Array.from(document.querySelectorAll('[role="article"]')) : [];
@@ -307,12 +334,54 @@ export function buildDetailExpression(def) {
     const fbPost = isFacebook ? (fbCandidates.find((a) => Array.from(a.querySelectorAll('a[href]')).some((x) => {
       try { return new URL(x.href).pathname.replace(/\\/+$/u, '') === pathKey; } catch { return false; }
     })) || fbCandidates.sort((a, b) => norm(b.innerText).length - norm(a.innerText).length)[0] || null) : null;
-    let main = fbPost ? { text: clean(fbPost.innerText || '', 60000), selector: 'facebook-main-post-article', tier: 'platform-specific' } : pick(${content});
+    const structured = () => {
+      let s = null;
+      try { s = document.querySelector('script#__UNIVERSAL_DATA_FOR_REHYDRATION__'); } catch { /* ignore */ }
+      if (s) {
+        try {
+          const d = JSON.parse(s.textContent || '{}');
+          const item = d?.__DEFAULT_SCOPE__?.['webapp.video-detail']?.itemInfo?.itemStruct;
+          const desc = norm(item?.desc || '').slice(0, 8000);
+          if (desc.length >= 10) return { text: clean(desc, 50000), selector: 'embedded:tiktok-itemStruct.desc', tier: 'structured-data' };
+        } catch { /* ignore invalid embedded JSON */ }
+      }
+      const ldBody = ldFind(['articleBody'], 50000);
+      if (ldBody.length >= 40) return { text: clean(ldBody, 50000), selector: 'jsonld:articleBody', tier: 'jsonld-fallback' };
+      const ldDesc = ldFind(['description'], 50000);
+      if (ldDesc.length >= 40) return { text: clean(ldDesc, 50000), selector: 'jsonld:description', tier: 'structured-data' };
+      const md = norm(meta['og:description'] || meta['twitter:description'] || meta['description'] || '').slice(0, 800);
+      if (md.length >= 40) return { text: md, selector: 'meta:description', tier: 'structured-data' };
+      return null;
+    };
+    const fbMessage = isFacebook ? pick(['[data-ad-preview="message"]', '[role="article"]'], 40) : null;
+    const fbCleanBody = () => {
+      const raw = String(document.body && document.body.innerText || '');
+      const drop = /^(?:查找好友|未读通知数量|\\d+|Reels?|关注|已关注|·|…|收起|隐藏翻译|展开|See all|See more|Follow|Following|Like|Comment|Share|Send|\\d+(?:\\.\\d+)?[万kKmM]?)$/iu;
+      const kept = raw.split(/\\n+/u).map((l) => norm(l)).filter((l) => l !== '' && !drop.test(l));
+      const joined = kept.join('\\n').trim();
+      return joined.length >= 20 ? joined : '';
+    };
+    let main = fbPost ? { text: clean(fbPost.innerText || '', 60000), selector: 'facebook-main-post-article', tier: 'platform-specific' }
+      : fbMessage || (isFacebook && fbCleanBody() !== '' ? { text: fbCleanBody(), selector: 'facebook-cleaned-visible-post', tier: 'platform-cleaned' } : null) || pick(${content});
     if (!isFacebook && (!main || main.tier === 'generic-selector')) {
+      const sd = structured();
+      if (sd) main = sd;
       const semantic = semanticPick();
-      if (semantic && (!main || semantic.text.length >= main.text.length)) main = semantic;
+      const semNoisy = Boolean(semantic && /(?:猜你喜欢|Suggested for you|For You|相关推荐|推荐视频)/iu.test(semantic.text));
+      if (semantic && !semNoisy && (!main || main.tier === 'structured-data' || (main.tier === 'jsonld-fallback' && semantic.text.length >= main.text.length * 2))) main = semantic;
     }
     let text = main ? main.text : '';
+    // Restore URLs that innerText line-wrapped (common on X/Twitter cards).
+    const linkFixes = [];
+    for (const a of Array.from(document.querySelectorAll('a[href]'))) {
+      const href = a.href || '';
+      if (!/^https?:/i.test(href)) continue;
+      const raw = norm(a.innerText || '');
+      if (raw.length >= 8 && (raw.includes('://') || /(?:github\\.com|youtu\\.be|bilibili\\.com)/i.test(raw))) linkFixes.push([raw, href]);
+    }
+    for (const [raw, href] of linkFixes.slice(0, 40)) {
+      if (text.includes(raw)) text = text.split(raw).join(href);
+    }
     let tier = main ? main.tier : 'body-text';
     if (text.length < 20) {
       const ldBody = ldFind(['articleBody'], 50000);
@@ -369,6 +438,59 @@ export function buildDetailExpression(def) {
       headings: Array.from(document.querySelectorAll('h1,h2,h3')).slice(0, 30).map((h) => norm(h.innerText || '').slice(0, 300)).filter(Boolean),
     };
   })()`;
+}
+
+/**
+ * Bounded, business-signal-driven pre-harvest expression: waits for the
+ * platform's own content marker instead of a fixed sleep, then expands visible
+ * "Show more / 展开" controls (user-visible UI only, no automation evasion).
+ */
+export function buildBeforeHarvestExpression(def, mode = 'detail') {
+  const sels = JSON.stringify(mode === 'search' ? (def.searchReadySelectors ?? []) : (def.detailReadySelectors ?? []));
+  const expand = mode === 'detail';
+  return `(async () => {
+    const sels = ${sels};
+    const ready = () => sels.some((s) => { try { return Boolean(document.querySelector(s)); } catch { return false; } });
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    for (let i = 0; i < 8 && !ready(); i += 1) await wait(250);
+    ${expand ? `const moreRe = /^(?:展开|查看更多|显示全部|显示更多|Show more|See more|Read more|更多)$/iu;
+    for (let k = 0; k < 3; k += 1) {
+      const btn = Array.from(document.querySelectorAll('button, [role="button"], a')).find((el) => {
+        const t = String(el.innerText || el.getAttribute('aria-label') || '').trim();
+        return t.length <= 30 && moreRe.test(t) && el.offsetParent !== null;
+      });
+      if (!btn) break;
+      btn.click();
+      await wait(200);
+    }` : ''}
+    return true;
+  })()`;
+}
+
+/** Query tokens for relevance gating (CJK bigrams + Latin/alphanumeric words). */
+export function queryTokens(query) {
+  const s = String(query ?? '').toLowerCase();
+  const words = s.match(/[a-z0-9_]{3,}/gu) ?? [];
+  const cjk = s.match(/[\u4e00-\u9fff]{2,}/gu) ?? [];
+  const bigrams = [];
+  for (const run of cjk) {
+    for (let i = 0; i + 2 <= run.length; i += 1) bigrams.push(run.slice(i, i + 2));
+  }
+  return [...new Set([...words, ...bigrams])];
+}
+
+/**
+ * Relevance gate for discovery/search results: a result counts as relevant
+ * when at least one query token appears in its title or snippet. Prevents
+ * "ok" statuses on completely off-topic discovery fallbacks.
+ */
+export function countRelevantResults(items, query) {
+  const tokens = queryTokens(query);
+  if (tokens.length === 0) return (items ?? []).length;
+  return (items ?? []).filter((it) => {
+    const hay = String(`${it?.title ?? ''} ${it?.snippet ?? ''} ${it?.content?.text ?? ''}`).toLowerCase();
+    return tokens.some((t) => hay.includes(t));
+  }).length;
 }
 
 /** Merge title/snippet candidates from a page across duplicate anchors. */

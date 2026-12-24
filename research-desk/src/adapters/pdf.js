@@ -16,7 +16,7 @@ import { STATUS } from '../contracts/index.js';
 import { splitSentences, isChinese, sentenceHasJudgement, isEnumerationSentence, analyseGap } from '../core/lint.js';
 
 const PY = `
-import sys, json
+import sys, json, os, tempfile
 try:
     import fitz
 except Exception as e:
@@ -28,6 +28,25 @@ raw_toc = [{"level": l, "title": " ".join(t.strip().split()), "page": p} for l, 
 page_texts = []
 headings = []
 pageinfo = []
+try:
+    from rapidocr_onnxruntime import RapidOCR
+    _ocr = RapidOCR()
+except Exception:
+    _ocr = None
+OCR_MAX = int(os.environ.get("RD_PDF_OCR_MAX_PAGES", "10"))
+ocr_used = 0
+OCR_TMP = os.environ.get("RD_PDF_OCR_TMP") or ""
+def ocr_page(page):
+    try:
+        pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))
+        tmp = os.path.join(OCR_TMP or os.path.dirname(path), "rd-pdf-ocr-%d.png" % os.getpid())
+        pix.save(tmp)
+        res, _ = _ocr(tmp)
+        try: os.unlink(tmp)
+        except Exception: pass
+        return "\\n".join(str(r[1]) for r in (res or []) if str(r[1]).strip())
+    except Exception:
+        return ""
 for i, page in enumerate(doc):
     d = page.get_text("dict")
     lines = []
@@ -45,8 +64,16 @@ for i, page in enumerate(doc):
     for l in page15:
         if l["size"] >= top and top >= 13 and len(l["text"]) <= 200 and not l["text"].endswith("."):
             headings.append({"page": i + 1, "title": " ".join(l["text"].split()), "size": l["size"]})
-    pageinfo.append({"page": i + 1, "chars": page.get_text("text").strip().__len__(), "lines": page15[:6]})
-    page_texts.append(page.get_text("text"))
+    page_text = page.get_text("text")
+    used_ocr = False
+    if len(page_text.strip()) < 20 and _ocr is not None and ocr_used < OCR_MAX:
+        ocr_used += 1
+        ocr_text = ocr_page(page)
+        if ocr_text.strip():
+            page_text = ocr_text
+            used_ocr = True
+    pageinfo.append({"page": i + 1, "chars": len(page_text.strip()), "lines": page15[:6], "ocr": used_ocr, **({"ocrSkipped": True} if (len(page_text.strip()) < 20 and not used_ocr) else {})})
+    page_texts.append(page_text)
 
 def with_body(entries):
     out = []
@@ -70,7 +97,7 @@ function runPython(py, args, timeoutMs = 30000) {
   return new Promise((resolve) => {
     // Windows Python's stdout is often GBK even when Node asks for UTF-8; force
     // UTF-8 so non-ASCII headings/titles survive JSON round-trips.
-    const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' };
+    const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1', ...(args[0] && /\.py$/iu.test(String(args[0])) ? { RD_PDF_OCR_TMP: path.dirname(args[0]) } : {}) };
     execFile(py, args, { timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8', windowsHide: true, env }, (error, stdout, stderr) => {
       if (error) resolve({ ok: false, error: String(stderr || error.message || error).slice(0, 400) });
       else resolve({ ok: true, stdout, stderr });
@@ -104,16 +131,16 @@ function runSync(bin, args) {
  * Extract { status, pages, toc[], headings[], pageInfo[] } from a PDF path.
  * TOC entries carry their own page numbers; headings are font-size fallback.
  */
-export async function extractPdfStructure(pdfPath) {
+export async function extractPdfStructure(pdfPath, { pythonPath = '' } = {}) {
   if (typeof pdfPath !== 'string' || !fs.existsSync(pdfPath)) {
     return { status: STATUS.EMPTY, missing: ['file'], reason: 'file-not-found' };
   }
-  const py = findPython(pythonCandidates());
+  const py = findPython([pythonPath, process.env.RD_OCR_PYTHON, ...pythonCandidates()].filter((x) => typeof x === 'string' && x !== ''));
   if (py === null) return { status: STATUS.UNSUPPORTED, missing: ['python'] };
   const scriptFile = path.join(fs.mkdtempSync(path.join(process.env.TEMP ?? process.env.TMP ?? '/tmp', 'rd-pdf-')), 'extract.py');
   try {
     fs.writeFileSync(scriptFile, PY, 'utf8');
-    const r = await runPython(py, [scriptFile, pdfPath]);
+    const r = await runPython(py, [scriptFile, pdfPath], 600000);
     if (!r.ok) return { status: STATUS.ERROR, reason: 'python-failed', detail: r.error };
     let data;
     try { data = JSON.parse(r.stdout.trim().split(/\r?\n/u).pop() ?? ''); } catch { return { status: STATUS.ERROR, reason: 'invalid-json', detail: r.stdout.slice(0, 200) }; }

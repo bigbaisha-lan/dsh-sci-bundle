@@ -14,7 +14,6 @@
  *   asrTimeoutMs?: number             worker wall-clock timeout (default 30 min)
  */
 import { execFileSync } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
@@ -22,11 +21,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { STATUS } from '../contracts/index.js';
-import { resolveProxyUrl } from './transport.js';
-import { readDedicatedCookies, toNetscapeCookies, COOKIE_DOMAIN_ALIASES, sanitizeYtStderr } from './platform-media.js';
-import { platformFromUrl } from './platform-registry.js';
-import { ytDlpSourceArgs } from './ytdlp-args.js';
-import { runChild, minimalChildEnv, restrictFileToCurrentUser, cleanStaleCookieFiles } from './process-utils.js';
+import { runYtdlpChannel, sanitizeYtStderr } from './ytdlp-channel.js';
+import { runChild, minimalChildEnv } from './process-utils.js';
 
 export const DEFAULT_ASR_TIMEOUT_MS = 30 * 60 * 1000;
 export const LOCAL_MODEL_FILES = Object.freeze(['model.bin', 'config.json', 'tokenizer.json', 'vocabulary.txt']);
@@ -382,57 +378,28 @@ export async function transcribeAudioWithFasterWhisper({
 }
 
 async function defaultDownloadAudio({ ytdlpPath, url, tempDir, timeoutMs, signal, cfg = {} }) {
-  let childEnv = minimalChildEnv();
-  const args = [
-    '--ignore-config', '--no-playlist', '--no-warnings', '-f', 'bestaudio/bestaudio[ext=m4a]/best[acodec!=none]',
-    '--write-info-json',
-  ];
-  let isLoopback = false;
-  try {
-    const h = new URL(url).hostname.toLowerCase();
-    isLoopback = h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]' || h.endsWith('.localhost');
-  } catch { /* treat as remote */ }
-  // A proxy must never intercept explicit loopback media (local server tests,
-  // localhost downloads); doing so yields a proxy 502/forwarding failure.
-  const proxy = isLoopback ? '' : await resolveProxyUrl().catch(() => '');
-  // Pass an explicit empty --proxy for loopback so a Windows system proxy
-  // (yt-dlp reads the registry, unlike Node fetch) cannot intercept localhost.
-  if (isLoopback) args.push('--proxy', '');
-  else if (proxy) childEnv = minimalChildEnv({ HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy });
-  let cookieFile = '';
-  let cookieDir = '';
-  // Reuse the dedicated work browser session when configured (same consent as
-  // platform-media): only the target platform's cookies, in a 0600 temp file
-  // passed to the local yt-dlp child and deleted in finally. Never logged.
-  if (!isLoopback && cfg && cfg.reuseWorkBrowserSessionForMedia !== false) {
-    try {
-      const c = await readDedicatedCookies(cfg, { signal });
-      if (c.ok && Array.isArray(c.cookies) && c.cookies.length > 0) {
-        let host = '';
-        try { host = new URL(url).hostname.toLowerCase(); } catch { /* ignore */ }
-        const def = platformFromUrl(url);
-        await cleanStaleCookieFiles(os.tmpdir());
-        cookieDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'rd-asr-cookies-'));
-        cookieFile = path.join(cookieDir, `cookies-${process.pid}-${crypto.randomBytes(4).toString('hex')}.txt`);
-        await fsp.writeFile(cookieFile, toNetscapeCookies(c.cookies, host, COOKIE_DOMAIN_ALIASES[def?.id] ?? []), { encoding: 'utf8', mode: 0o600 });
-        await restrictFileToCurrentUser(cookieFile);
-        await restrictFileToCurrentUser(cookieDir);
-        args.push('--cookies', cookieFile);
-      }
-    } catch { /* cookie reuse is best-effort; yt-dlp may still download anonymously */ }
+  const channel = await runYtdlpChannel({
+    ytdlpPath, url, cfg, kind: 'audio', signal, timeoutMs,
+    makeArgs: ({ cookieArgs, formatArgs, proxyArgs, sourceArgs }) => [
+      '--ignore-config', '--no-playlist', '--no-warnings', '--write-info-json',
+      ...cookieArgs, ...proxyArgs, ...formatArgs, ...sourceArgs,
+      '-o', path.join(tempDir, 'audio.%(ext)s'), '--', url,
+    ],
+  });
+  if (!channel.ok) {
+    const r = channel.result ?? {};
+    return {
+      ...r,
+      stdout: r.stdout ?? '',
+      stderr: sanitizeYtStderr(r.stderr ?? '', ''),
+      code: r.code ?? 1,
+      timedOut: Boolean(r.timedOut),
+      aborted: Boolean(r.aborted),
+      classification: channel.classification,
+      filePath: null,
+    };
   }
-  args.push(...ytDlpSourceArgs(url));
-  args.push('-o', path.join(tempDir, 'audio.%(ext)s'), '--', url);
-  let r;
-  try {
-    r = await spawnCollected(ytdlpPath, args, { timeoutMs, env: childEnv, signal });
-  } finally {
-    if (cookieFile !== '') {
-      try { await fsp.unlink(cookieFile); } catch { /* ignore */ }
-      if (cookieDir !== '') { try { await fsp.rmdir(cookieDir); } catch { /* ignore */ } }
-    }
-  }
-  if (r.timedOut || r.aborted || r.code !== 0) return { ...r, stderr: sanitizeYtStderr(r.stderr, cookieFile), filePath: null };
+  const r = channel.result;
   const files = fs.readdirSync(tempDir).filter((f) => /^audio\./u.test(f) && !f.endsWith('.info.json')).sort();
   return { ...r, filePath: files.length > 0 ? path.join(tempDir, files[0]) : null };
 }

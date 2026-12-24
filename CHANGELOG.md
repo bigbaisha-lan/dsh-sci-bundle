@@ -1,5 +1,29 @@
 # Changelog
 
+## 3.3.0 — 2026-12-24
+
+### Added — multimodal reading (local, optional)
+- **Local OCR** (`src/adapters/ocr.js`, `src/adapters/ocr_worker.py`): RapidOCR (ONNX Runtime) via a Python environment pointed to by `ocrPythonPath` / `asrPythonPath` (or `RD_OCR_PYTHON`). `rd_capability.ocr` now reports the real engine/version; missing packages stay `unsupported` with a hint, never a crash. Everything runs locally; nothing is uploaded.
+- **`rd_retrieve(mode=ocr)`**: local image path or public image URL (SSRF-checked download to `.desk/retrieval/ocr/`) → OCR text + line count + average confidence; also accepts local/HTTP PDFs → page-by-page text: text-layer pages via PyMuPDF, scanned pages rendered and OCR'd (bounded by pages, `ocrPages` reported). Public-image live test: python.org logo → "python".
+- **`rd_video` frame OCR**: accepted frames from `pack` carry `ocrText` / `ocrAvgConfidence`; `counts.framesWithOcr` is reported. Live: a 60 s Bilibili clip produced 8 auto frames, each with OCR text (e.g. `t=17.1s` read the redemption-success screen).
+- **Scanned PDF in `rd_writing(dissect)`**: the PyMuPDF script now OCRs pages whose text layer is shorter than 20 chars before building page texts; temp dir comes from `RD_PDF_OCR_TMP` (Node-created) because the DSH sandbox may deny Python's default temp dir.
+
+### Added — auto frame coverage
+- `rd_video(pack)` without `frameTimes` now merges **real ffmpeg scene cuts** (`select='gt(scene,0.3)',showinfo`, capped scan window), chapter/turn candidates and a uniform grid via `mergeCandidateTimes` (≥6 s gap, max 10). Pure `uniformTimes`/`mergeCandidateTimes` exported and unit-tested. This also fixes a pre-existing crash (`args.frameTimes.length` when `frameTimes` was omitted).
+
+### Fixed — access resilience / each-round pass
+- **yt-dlp channel** (`src/adapters/ytdlp-channel.js`): anonymous-first for YouTube/Bilibili/Vimeo, session-first for Douyin/TikTok/X/Facebook; explicit format selectors for video/audio/stream, transcript mode; failure classifier (`human-verification`, `geo_blocked`, `login-required`, cookie-stale, `rate_limited`, `no-formats`, transient); at most 2 channels and a circuit breaker. `platform-media.js`, `media.js`, host ASR/ASR download all route through it. Sidecar `.info.json` parsed before cleanup; schema-safe `info` object; cache reuse by video id + kind.
+- **Anti-bot classifier**: login-modal vocabulary (验证码登录/密码登录/获取验证码/扫码登录/…) is stripped before captcha detection, and broader login-wall phrases are recognised — Douyin search is now correctly `login_required`, not `human-verification`.
+- **DOM extraction**: per-platform ready selectors, expandable-text clicks (`展开/Show more/...`), TikTok `__UNIVERSAL_DATA_FOR_REHYDRATION__` description, JSON-LD articleBody/description, line-wrapped URL restoration, Facebook visible-post cleaning (`platform-cleaned`), semantic-fallback noise rejection, relevance token gate (Latin tokens + CJK bigrams). Retries: browser search retries transient empty/timeout once with longer settle; detail retries a transient failure once.
+- **Host web_search fallback**: collects sources from structured host results and markdown link blocks; on-domain leads accepted when canonicalization yields no content id (e.g. Vimeo blog pages); still labelled `search-result-lead` / `engine=host-web-search-fallback`.
+- **Round probe v2** (`research/probes/platform-round.mjs`): warms the dedicated work browser first; capability-aware (WeChat article-by-URL is the only required channel for WeChat); accepts non-blind detail strategies (`platform-specific`, `structured-data`, `platform-cleaned`) and official API paths; rejects `body-text`/`semantic-fallback`; records history in `platform-round-history.jsonl`; exit 1 when any platform is degraded (use `--soft` for exploration).
+
+### Verification (2026-12-24)
+- `npm run check`: package ok, schema 9,723/10,000 (277 headroom), **160 tests, 153 pass, 0 fail, 7 skipped** (skips are real-ASR tests by design).
+- Live: `rd_capability.ocr=ok (rapidocr_onnxruntime 1.2.3)`; local image OCR 35 lines; public image URL OCR ok; scanned 2-page PDF → 6,947 chars (page 1 OCR avg ~0.91); `rd_video(pack, Bilibili BV1LiUfzYEUT)` without `frameTimes` → 8 frames + OCR + 31 ASR segments 100% coverage.
+- Round probe live: **7/9 pass** (GitHub, YouTube, Bilibili, X, TikTok, Facebook, WeChat article). Remaining failures are site-side gates, not plugin defects: Douyin search `login_required` (needs a one-time manual login in the dedicated work browser), Vimeo search `blocked/human-verification` (Cloudflare challenge on this IP; Vimeo detail via oEmbed still ok). Host fallback returns on-domain leads when available; it is not counted as platform search.
+- Not done in this release (stated honestly): ASR language routing (zh/en provider split) and forced alignment (WhisperX/wav2vec2) were not implemented — they require model/runtime dependencies not present here; no local VLM (image descriptions) either.
+
 ## 3.2.0 — 2026-12-23
 
 ### Removed (per user request)

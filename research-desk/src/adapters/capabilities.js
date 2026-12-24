@@ -15,6 +15,9 @@ import { zoteroDbInfo } from './zotero-db.js';
 import { canonicalAsrMode, inspectLocalAsr } from './asr-faster-whisper.js';
 import { inspectWorkBrowser } from './browser-broker.js';
 import { runChild, minimalChildEnv } from './process-utils.js';
+import { resolveProxyUrl } from './transport.js';
+import { ANONYMOUS_FIRST, SESSION_FIRST } from './ytdlp-channel.js';
+import { inspectOcr } from './ocr.js';
 
 async function tryBin(name, args = ['--version']) {
   const r = await runChild(name, args, { timeoutMs: 4000, env: minimalChildEnv(), maxStderr: 256 });
@@ -107,8 +110,24 @@ export async function probeCapabilities({ ctx, cfg, scope } = {}) {
   }
 
   // OCR / VLM: not available locally unless the host exposes something we can see; never claim it.
-  caps.ocr = { status: STATUS.UNSUPPORTED, missing: ['ocr'], hint: 'No local OCR engine; image content is reported unsupported.' };
+  const ocr = inspectOcr(cfg ?? {});
+  caps.ocr = ocr.ready
+    ? { status: STATUS.OK, engine: ocr.engine, version: ocr.version ?? null, pythonPath: ocr.python, hint: ocr.hint }
+    : { status: STATUS.UNSUPPORTED, missing: ['ocr'], reason: ocr.reason, hint: ocr.hint };
   caps.vlm = { status: STATUS.UNSUPPORTED, missing: ['vlm'], hint: 'No local vision model verified.' };
+
+  // Read-only access-channel preflight (no platform requests). Documents the
+  // anti-bot / geo / DOM resilience rules active in this installation.
+  const proxy = await resolveProxyUrl().catch(() => '');
+  caps.accessPolicy = {
+    status: STATUS.OK,
+    proxy: proxy ? 'configured' : 'direct',
+    anonymousFirst: [...ANONYMOUS_FIRST],
+    sessionFirst: [...SESSION_FIRST],
+    circuitBreaker: 'captcha / geo_blocked / rate_limited gates are terminal; at most 2 compliant yt-dlp cookie channels; no client/credential rotation',
+    domResilience: 'business-ready signal wait + expand visible controls + platform selector / structured-data / denoised semantic fallback + relevance gate',
+    hint: 'Verified by node research/probes/platform-round.mjs each round; site-side gates stay explicit and recoverable.',
+  };
 
   // ASR: report read-only facts for both explicit local backends. Host
   // Transcript has no timestamps; faster-whisper is probed without loading the

@@ -12,7 +12,8 @@ import { STATUS } from '../contracts/index.js';
 import { fetchText, parseJson } from './http.js';
 import {
   PLATFORM_DEFS, PLATFORM_IDS, getPlatform, platformFromUrl, isHostAllowedForPlatform,
-  cleanBrowserResults, buildDetailExpression,
+  cleanBrowserResults, buildDetailExpression, buildBeforeHarvestExpression,
+  countRelevantResults,
 } from './platform-registry.js';
 import { browsePage, ensureWorkBrowser, newTarget, classifyGate } from './browser-broker.js';
 import {
@@ -85,34 +86,63 @@ export async function searchPlatformBrowser(platform, query, { cfg, maxResults =
   for (const makeUrl of def.fallbackSearchUrls ?? []) candidates.push({ url: makeUrl(query), kind: 'work-browser-discovery' });
   let lastFailure = null; let lastEmpty = null;
   for (const candidate of candidates) {
-    // eslint-disable-next-line no-await-in-loop
-    const r = await browsePage(cfg, {
-      url: candidate.url, scrollSteps: def.scrollSteps ?? 1, settleMs: def.settleMs ?? 4500, timeoutMs: 32000,
-      signal,
-    });
-    if (signal?.aborted) return { status: STATUS.ERROR, engine: 'work-browser', items: [], errors: [{ status: STATUS.ERROR, reason: 'aborted', notes: ['Operation cancelled.'] }] };
+    let r = null; let results = []; let relevant = 0; let attempts = 0;
+    // Cold-start / hydration flakiness: a page can be "ok" with zero hydrated
+    // result cards on the first read. Retry the same URL once with a longer
+    // settle — but never retry a captcha/login/region/rate gate.
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      attempts = attempt;
+      // eslint-disable-next-line no-await-in-loop
+      r = await browsePage(cfg, {
+        url: candidate.url, scrollSteps: def.scrollSteps ?? 1,
+        settleMs: (def.settleMs ?? 4500) + (attempt - 1) * 2500,
+        timeoutMs: 32000 + (attempt - 1) * 8000,
+        beforeHarvestExpression: buildBeforeHarvestExpression(def, 'search'),
+        signal,
+      });
+      if (signal?.aborted) return { status: STATUS.ERROR, engine: 'work-browser', items: [], errors: [{ status: STATUS.ERROR, reason: 'aborted', notes: ['Operation cancelled.'] }] };
+      if (r.status !== STATUS.OK) {
+        const transient = r.status === STATUS.TIMEOUT || r.status === STATUS.ERROR || r.reason === 'browse-failed';
+        if (transient && attempt === 1) continue;
+        break;
+      }
+      results = cleanBrowserResults(def, r.page, limit);
+      relevant = countRelevantResults(results, query);
+      const discoveryOnly = candidate.kind === 'work-browser-discovery';
+      if (results.length > 0 && (!discoveryOnly || relevant >= 2)) break;
+      // Empty or off-topic: retry once if the budget allows.
+    }
     if (r.status !== STATUS.OK) {
       if (r.status === STATUS.TIMEOUT) { lastFailure = { status: STATUS.TIMEOUT, engine: 'work-browser', items: [], errors: [{ status: STATUS.TIMEOUT, reason: 'browser-timeout', notes: [r.detail || 'page did not finish loading'] }], browser: { port: r.browser?.port, launched: r.browser?.launched } }; continue; }
       if (r.status === STATUS.ERROR || r.reason === 'browse-failed') { lastFailure = { status: STATUS.ERROR, engine: 'work-browser', items: [], errors: [{ status: STATUS.ERROR, reason: r.reason ?? 'browse-failed', notes: [r.detail || 'work browser failed to read the page'] }], browser: { port: r.browser?.port, launched: r.browser?.launched } }; continue; }
+      const gateReason = r.gate?.reason ?? (r.gate?.type === 'login' ? 'login-required' : r.gate?.type === 'captcha' ? 'human-verification' : r.gate?.type === 'rate_limited' ? 'rate_limited' : (r.reason ?? 'blocked'));
+      const gateStatus = r.gate?.type === 'login' ? STATUS.LOGIN_REQUIRED
+        : r.gate?.type === 'rate_limited' ? STATUS.RATE_LIMITED
+          : (r.status === STATUS.BLOCKED ? STATUS.BLOCKED : r.status);
       lastFailure = {
-        status: r.status, engine: 'work-browser', items: [], errors: [{ status: r.status, reason: r.gate?.type === 'login' ? 'login-required' : r.gate?.type === 'captcha' ? 'human-verification' : (r.reason ?? 'blocked'), notes: r.gate ? [r.gate.note] : (r.notes ?? []) }],
+        status: gateStatus, engine: 'work-browser', items: [], errors: [{ status: gateStatus, reason: gateReason, notes: r.gate ? [r.gate.note, ...(r.gate.action ? [`恢复动作：${r.gate.action}`] : [])] : (r.notes ?? []) }],
         browser: { port: r.browser?.port, launched: r.browser?.launched },
       };
       continue;
     }
-    const results = cleanBrowserResults(def, r.page, limit);
-    if (results.length > 0) {
+    const discoveryOnly = candidate.kind === 'work-browser-discovery';
+    // Discovery fallback must actually match the query; otherwise report empty
+    // rather than returning an "ok" with unrelated recommendations.
+    if (results.length > 0 && (!discoveryOnly || relevant >= 2)) {
       const items = results.map((x) => browserItem(def.id, x, def, query));
-      const diagnostics = { title: String(r.page?.title || '').slice(0, 120), url: String(r.finalUrl || candidate.url).slice(0, 180), chars: String(r.page?.text || '').length, links: r.page?.links?.length ?? 0, gate: r.gate?.type ?? null };
+      const diagnostics = { title: String(r.page?.title || '').slice(0, 120), url: String(r.finalUrl || candidate.url).slice(0, 180), chars: String(r.page?.text || '').length, links: r.page?.links?.length ?? 0, gate: r.gate?.type ?? null, attempts };
+      const notes = [];
+      if (candidate.kind === 'work-browser-discovery') notes.push(`${def.name} standard search URL yielded no results; results came from the platform's public discovery/tag page for the same query.`);
+      if (relevant < Math.max(1, Math.floor(results.length / 2))) notes.push(`Only ${relevant}/${results.length} extracted results match the query tokens; verify relevance before citing.`);
       return {
         status: STATUS.OK, engine: candidate.kind, items, trunc: false,
-        ...(candidate.kind === 'work-browser-discovery' ? { notes: [`${def.name} standard search URL yielded no results; results came from the platform's public discovery/tag page for the same query.`] } : {}),
+        ...(notes.length > 0 ? { notes } : {}),
         errors: [], diagnostics, browser: { port: r.browser?.port, launched: r.browser?.launched },
       };
     }
     lastEmpty = {
-      r, candidate,
-      diagnostics: { title: String(r.page?.title || '').slice(0, 120), url: String(r.finalUrl || candidate.url).slice(0, 180), chars: String(r.page?.text || '').length, links: r.page?.links?.length ?? 0, gate: r.gate?.type ?? null },
+      r, candidate, relevant,
+      diagnostics: { title: String(r.page?.title || '').slice(0, 120), url: String(r.finalUrl || candidate.url).slice(0, 180), chars: String(r.page?.text || '').length, links: r.page?.links?.length ?? 0, gate: r.gate?.type ?? null, attempts },
     };
   }
   if (lastFailure && !lastEmpty) return lastFailure;
@@ -123,6 +153,7 @@ export async function searchPlatformBrowser(platform, query, { cfg, maxResults =
     errors: [{ status: STATUS.EMPTY, reason: 'no-results-extracted', notes: [
       `No result links were extracted from the ${def.name} page${candidates.length > 1 ? ' (including its public discovery/tag fallback)' : ''}. It may need the user to log in, complete verification, or the page layout may have changed.`,
       `page title: ${diagnostics.title || '(empty)'}; visible chars: ${diagnostics.chars}`,
+      ...(lastEmpty?.relevant !== undefined ? [`extracted ${lastEmpty.r?.links?.length ?? 0} links but only ${lastEmpty.relevant} matched query tokens; off-topic discovery results are rejected.`] : []),
       ...(lastFailure?.errors?.flatMap((e) => e.notes ?? []) ?? []),
     ] }],
     diagnostics, browser: { port: r?.browser?.port, launched: r?.browser?.launched },
@@ -167,23 +198,30 @@ export async function retrievePlatformUrl(url, { platform, scope = 'auto', cfg =
     if (!publicFn) return null;
     return publicFn(url, { token, web, signal });
   };
-  const tryBrowser = async () => {
+  const tryBrowserOnce = async (attempt = 1) => {
     const r = await browsePage(cfg, {
-      url, scrollSteps: def.detailScrollSteps ?? 2, settleMs: def.settleMs ?? 4500, timeoutMs: 38000,
+      url, scrollSteps: (def.detailScrollSteps ?? 2) + (attempt - 1),
+      settleMs: (def.settleMs ?? 4500) + (attempt - 1) * 2500,
+      timeoutMs: 38000 + (attempt - 1) * 8000,
       harvestExpression: buildDetailExpression(def), signal,
+      beforeHarvestExpression: buildBeforeHarvestExpression(def, 'detail'),
     });
     if (signal?.aborted) return { status: STATUS.ERROR, item: failedItem(def.id, url, { status: STATUS.ERROR, reason: 'aborted', missing: [], notes: ['Operation cancelled.'] }), browser: r.browser };
     if (r.status !== STATUS.OK) {
       const status = r.status === STATUS.LOGIN_REQUIRED ? STATUS.LOGIN_REQUIRED : r.status === STATUS.BLOCKED ? STATUS.BLOCKED : r.status === STATUS.TIMEOUT ? STATUS.TIMEOUT : STATUS.ERROR;
+      const reason = r.gate?.reason ?? r.reason ?? 'work-browser-unavailable';
       return {
         status,
-        item: failedItem(def.id, url, { status, reason: r.gate?.type ?? r.reason ?? 'work-browser-unavailable', missing: r.gate?.type === 'login' ? ['login'] : [], notes: r.gate ? [r.gate.note] : [r.detail || r.reason || 'Work browser is not available.', ...(r.browser?.reason ? [`reason: ${r.browser.reason}`] : [])] }),
+        item: failedItem(def.id, url, { status, reason, missing: r.gate?.type === 'login' ? ['login'] : [], notes: r.gate ? [r.gate.note, ...(r.gate.action ? [`恢复动作：${r.gate.action}`] : [])] : [r.detail || r.reason || 'Work browser is not available.', ...(r.browser?.reason ? [`reason: ${r.browser.reason}`] : [])] }),
         browser: r.browser,
       };
     }
     const p = r.page;
     const gate = classifyGate({ url: p.url, title: p.title, text: p.text });
-    if (gate) return { status: gate.type === 'login' ? STATUS.LOGIN_REQUIRED : STATUS.BLOCKED, item: failedItem(def.id, url, { status: gate.type === 'login' ? STATUS.LOGIN_REQUIRED : STATUS.BLOCKED, reason: gate.type === 'login' ? 'login-required' : 'human-verification', missing: gate.type === 'login' ? ['login'] : [], notes: [gate.note] }), browser: r.browser };
+    if (gate) {
+      const status = gate.type === 'login' ? STATUS.LOGIN_REQUIRED : gate.type === 'rate_limited' ? STATUS.RATE_LIMITED : STATUS.BLOCKED;
+      return { status, item: failedItem(def.id, url, { status, reason: gate.reason ?? 'human-verification', missing: gate.type === 'login' ? ['login'] : [], notes: [gate.note, ...(gate.action ? [`恢复动作：${gate.action}`] : [])] }), browser: r.browser };
+    }
     const contentText = String(p.text || '').slice(0, 30000);
     const finalUrl = String(p.url || url);
     const mediaInfo = Array.isArray(p.media) ? p.media.slice(0, 8) : [];
@@ -213,7 +251,30 @@ export async function retrievePlatformUrl(url, { platform, scope = 'auto', cfg =
         ...(def.media?.ytdlp ? ['For video/audio/subtitles use mode=media; downloads reuse the dedicated work browser profile through yt-dlp and never expose cookies.'] : []),
       ] },
     });
+    const noiseHit = /(?:猜你喜欢|For You|Suggested for you|Recommended|相关推荐)/iu.test(contentText);
+    const metaDesc = String(p.meta?.['og:description'] || p.meta?.description || '').replace(/\s+/gu, ' ').trim().slice(0, 30);
+    const descMissing = metaDesc === '' || !contentText.includes(metaDesc);
+    if (extractorFallback && (extractorStrategy === 'body-text' || extractorStrategy === 'semantic-fallback') && noiseHit && descMissing) {
+      it.capability.status = STATUS.PARTIAL;
+      it.capability.missing = ['detail-content'];
+      it.capability.notes.push('DOM fallback captured mostly navigation/recommendation text; treat as incomplete rather than a verified full read.');
+      return { status: STATUS.PARTIAL, item: it, browser: r.browser };
+    }
     return { status: STATUS.OK, item: it, browser: r.browser };
+  };
+  // One bounded second read when the first attempt was transient (timeout /
+  // error) or only produced a blind body-text fallback. Gates are never
+  // retried; an explicit partial stays partial.
+  const tryBrowser = async () => {
+    const first = await tryBrowserOnce(1);
+    if (signal?.aborted) return first;
+    const strategy = first?.item?.raw?.extractorStrategy;
+    const blind = first.status === STATUS.OK && (strategy === 'body-text' || strategy === 'semantic-fallback');
+    const transient = first.status === STATUS.TIMEOUT || first.status === STATUS.ERROR;
+    if (!blind && !transient) return first;
+    const second = await tryBrowserOnce(2);
+    if (second.status === STATUS.OK || second.status === STATUS.PARTIAL) return second;
+    return first;
   };
   if (def.id === 'github') {
     const it = await retrieveGithub(url, { token, signal });

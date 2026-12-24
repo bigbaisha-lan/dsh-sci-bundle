@@ -75,6 +75,7 @@ export function apply(ctx, config = {}) {
     asrPrompt: typeof config?.asrPrompt === 'string' ? config.asrPrompt.trim().slice(0, 800) : '',
     asrHotwords: typeof config?.asrHotwords === 'string' ? config.asrHotwords.trim().slice(0, 800) : '',
     asrTimeoutMs: Number.isFinite(Number(config?.asrTimeoutMs)) && Number(config.asrTimeoutMs) > 0 ? Number(config.asrTimeoutMs) : 30 * 60 * 1000,
+    ocrPythonPath: typeof config?.ocrPythonPath === 'string' ? config.ocrPythonPath.trim() : localRuntimeSetting('RD_OCR_PYTHON'),
     cdpPort: Number.isInteger(config?.cdpPort) && config.cdpPort > 0 ? config.cdpPort : 9222,
     cdpAllowHosts: Array.isArray(config?.cdpAllowHosts) ? config.cdpAllowHosts.filter((h) => typeof h === 'string' && h !== '') : [],
     zoteroDataDir: typeof config?.zoteroDataDir === 'string' ? config.zoteroDataDir.trim() : '',

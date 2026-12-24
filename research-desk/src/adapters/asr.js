@@ -25,6 +25,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { STATUS } from '../contracts/index.js';
 import { runChild, minimalChildEnv } from './process-utils.js';
+import { runYtdlpChannel } from './ytdlp-channel.js';
 
 export const HOST_ASR_CHUNK_SECONDS = 45;
 const TARGET_SAMPLE_RATE = 16000;
@@ -134,7 +135,7 @@ export async function transcribeChunks(speech, chunks, { providerId, language, t
  * triggers model preparation/download itself.
  */
 export async function transcribeWithHostAsr({
-  speech, url, ytdlpPath, ffmpegPath, language, chunkSeconds = HOST_ASR_CHUNK_SECONDS, timeoutMs = 180000, transcribeTimeoutMs = 120000, signal,
+  speech, url, ytdlpPath, ffmpegPath, language, chunkSeconds = HOST_ASR_CHUNK_SECONDS, timeoutMs = 180000, transcribeTimeoutMs = 120000, signal, cfg = {},
 } = {}) {
   const inspected = inspectHostSpeech(speech);
   if (!inspected.available) {
@@ -156,16 +157,19 @@ export async function transcribeWithHostAsr({
   let tempDir = null;
   try {
     tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'rd-asr-'));
-    const dl = await run(ytdlpPath, [
-      '--ignore-config', '--no-playlist', '--no-warnings', '-f', 'bestaudio/bestaudio[ext=m4a]/best[acodec!=none]',
-      '-o', path.join(tempDir, 'audio.%(ext)s'), '--', url,
-    ], { timeoutMs });
-    if (dl.aborted) return { attempted: true, used: false, status: STATUS.ERROR, reason: 'asr-cancelled', providerId: inspected.providerId, phase: inspected.phase };
-    if (dl.code !== 0) {
-      const blocked = /sign in|login|cookies|bot|challenge/iu.test(dl.stderr);
+    const channel = await runYtdlpChannel({
+      ytdlpPath, url, cfg, kind: 'audio', signal, timeoutMs,
+      makeArgs: ({ cookieArgs, formatArgs, proxyArgs, sourceArgs }) => [
+        '--ignore-config', '--no-playlist', '--no-warnings', ...cookieArgs, ...proxyArgs, ...formatArgs, ...sourceArgs,
+        '-o', path.join(tempDir, 'audio.%(ext)s'), '--', url,
+      ],
+    });
+    if (!channel.ok) {
+      const c = channel.classification;
       return {
-        attempted: true, used: false, status: blocked ? STATUS.BLOCKED : STATUS.ERROR,
-        reason: blocked ? 'bot-or-login' : 'audio-download-failed', detail: dl.stderr.slice(0, 300),
+        attempted: true, used: false,
+        status: c.reason === 'aborted' ? STATUS.ERROR : c.status,
+        reason: c.reason, detail: c.action,
         providerId: inspected.providerId, phase: inspected.phase,
       };
     }

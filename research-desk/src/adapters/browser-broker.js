@@ -284,23 +284,52 @@ async function closeTarget(port, id) {
 function classifyGate({ url = '', title = '', text = '' }) {
   const rawText = String(text || '');
   const short = `${title}\n${rawText}`.slice(0, 6000);
+  const rateHit = /(?:too many requests|rate[- ]?limit|访问过于频繁|请求过于频繁|try again later)/iu.test(`${url}\n${title}`)
+    || (rawText.length < 2500 && /(?:too many requests|rate[- ]?limit|访问过于频繁|请求过于频繁)/iu.test(rawText));
+  if (rateHit) {
+    return {
+      type: 'rate_limited', reason: 'rate_limited',
+      note: 'Platform rate-limited this session. Wait for the window to reset; do not rotate requests or retry automatically.',
+      action: 'Wait for the platform rate-limit window, then retry once.',
+    };
+  }
+  // Strip login-form vocabulary before looking for a captcha: "验证码登录" /
+  // "获取验证码" / "扫码登录" are ordinary login UI, not a human-verification
+  // wall (e.g. Douyin search shows a login modal with a "验证码登录" tab).
+  const rawNoLoginUi = rawText.replace(/验证码登录|密码登录|获取验证码|短信验证码|扫码登录|手机号登录|一键登录/gu, '');
   const captchaRe = /(captcha|验证码|滑块验证|安全验证|人机验证|verify you are (?:a )?human|are you a robot|not a robot|verify to continue|确认您不是机器人|异常访问|访问过于频繁|访问异常|安全限制|当前网络存在风险|access denied|checkpoint|请求存在异常)/iu;
   // A long article may discuss captchas/login without being a gate. Only apply
   // text-only signals to short pages; URL/title signals always count.
-  const captchaHit = captchaRe.test(`${url}\n${title}`) || (rawText.length < 2500 && captchaRe.test(rawText));
+  const captchaHit = captchaRe.test(`${url}\n${title}`) || (rawText.length < 2500 && captchaRe.test(rawNoLoginUi));
   if (captchaHit) {
-    return { type: 'captcha', note: 'Platform shows a captcha, network-risk or human-verification page. Stop here and ask the user to complete it manually in the work browser; do not retry with evasion.' };
+    return {
+      type: 'captcha', reason: 'human-verification',
+      note: 'Platform shows a captcha, network-risk or human-verification page. Stop here and ask the user to complete it manually in the work browser; do not retry with evasion.',
+      action: 'Open this platform in the dedicated work browser, finish verification by hand, then retry.',
+    };
   }
   if (/^chrome-error:/iu.test(url) || (/拒绝访问|HTTP ERROR 40[0-9]/iu.test(short) && rawText.length < 2500)) {
-    return { type: 'network', note: 'The browser received an access-denied/network error for this page (for example HTTP 403). This is not something the plugin can bypass; try an authorized network/session or an official API.' };
+    return {
+      type: 'network', reason: 'network-denied',
+      note: 'The browser received an access-denied/network error for this page (for example HTTP 403). This is not something the plugin can bypass; try an authorized network/session or an official API.',
+      action: 'Check the authorized network/session or use an official API.',
+    };
   }
   if (/(not available in your (?:region|country)|discontinued operating|无法在当前地区|当前地区暂不提供)/iu.test(`${url}\n${title}\n${rawText.slice(0, 2500)}`) && rawText.length < 2500) {
-    return { type: 'region', note: 'Platform says the service is unavailable in this network region. This is a regional restriction, not a login problem; try another authorized network or use an official API.' };
+    return {
+      type: 'region', reason: 'geo_blocked',
+      note: 'Platform says the service is unavailable in this network region. This is a regional restriction, not a login problem; try another authorized network or use an official API.',
+      action: 'Switch to an authorized network/region for this content, or use an official API.',
+    };
   }
   const urlLogin = /\/(?:i\/flow\/login|i\/jf\/onboarding|login|signin|sign_in|accounts\/login|passport\/login|signin\?)/iu.test(url) || /[?&]mode=login(?:&|$)/iu.test(url);
-  const textLogin = /(?:please )?sign in to (?:continue|view)|log in to (?:continue|view)|登录后(?:查看|继续|使用)|请先登录|扫码登录|登录以继续/iu.test(short);
+  const textLogin = /(?:please )?sign in to (?:continue|view|search)|log in to (?:continue|view|search)|登录后(?:即可|可查看|可继续|可搜索|查看|继续|使用|搜索)|请先登录|请登录|扫码登录|登录以继续|登录即可/iu.test(short);
   if (urlLogin || (textLogin && rawText.length < 2500)) {
-    return { type: 'login', note: 'Platform asks for login. Ask the user to log in in the dedicated work browser window, then retry.' };
+    return {
+      type: 'login', reason: 'login-required',
+      note: 'Platform asks for login. Ask the user to log in in the dedicated work browser window, then retry.',
+      action: 'Log in in the dedicated work browser window, then retry.',
+    };
   }
   return null;
 }

@@ -21,11 +21,12 @@ import { assertPublicHttpUrl } from '../adapters/url-policy.js';
 import { registerTool, renderText, jsonSchema } from './tool-kit.js';
 import { retrieveByUrl } from '../adapters/retrieve.js';
 import {
-  buildArgumentCards, candidateTimes,
+  buildArgumentCards, candidateTimes, detectSceneCuts, mergeCandidateTimes,
   findBinaries, ytdlpProbe, frameStatsAt, frameGate, ytdlpResolveStream,
   frameArtifactPath, normalizeChapters, buildTranscriptView,
 } from '../adapters/media.js';
 import { transcribeWithHostAsr, transcribeWithFasterWhisper, canonicalAsrMode } from '../adapters/asr.js';
+import { ocrImages } from '../adapters/ocr.js';
 import { extractPdfStructure, buildSpec } from '../adapters/pdf.js';
 import { diagnoseDocument, analyseParagraph, analyseGap, splitSections } from '../core/lint.js';
 
@@ -60,7 +61,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
   // Seams for offline tests: production callers need not pass mediaDeps.
   const deps = {
     findBinaries, ytdlpProbe, retrieveByUrl, frameStatsAt, ytdlpResolveStream,
-    transcribeWithHostAsr, transcribeWithFasterWhisper, ...mediaDeps,
+    detectSceneCuts, transcribeWithHostAsr, transcribeWithFasterWhisper, ocrImages, ...mediaDeps,
   };
   /* ------------------------------------------------------------- rd_video */
 
@@ -88,6 +89,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
       render: renderText((v) => {
         const r = v.result;
         const out = [`rd_video(${v.op}) 状态：${v.status}`];
+        if (r?.error) out.push(`错误：${r.error}`);
         if (r?.title) out.push(`标题：${r.title}`, `平台：${r.platform} · 时长：${r.durationSec ?? '?'}s`);
         if (r?.transcript) {
           const label = r.transcript.source === 'host-asr'
@@ -106,7 +108,10 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
         }
         if (r?.frames) {
           out.push(`候选帧 ${r.frames.length}：保留 ${r.frames.filter((f) => !f.skipped).length} · 跳过 ${r.frames.filter((f) => f.skipped).length}（带原因）`);
-          for (const f of r.frames.slice(0, 6)) out.push(f.skipped ? `· t=${f.t}s 跳过：${f.skipReason}${f.framePath ? ` · 帧：${f.framePath}` : ''}` : `· t=${f.t}s ${f.proves ? `证明（${f.provesBy ?? 'model'}）：${f.proves}` : '（无 proves，不进 supports）'}${f.framePath ? ` · 帧：${f.framePath}` : ''}`);
+          for (const f of r.frames.slice(0, 6)) {
+            const ocrBit = typeof f.ocrText === 'string' && f.ocrText.trim() !== '' ? ` · OCR: ${String(f.ocrText).replace(/\s+/gu, ' ').slice(0, 80)}` : '';
+            out.push(f.skipped ? `· t=${f.t}s 跳过：${f.skipReason}${f.framePath ? ` · 帧：${f.framePath}` : ''}` : `· t=${f.t}s ${f.proves ? `证明（${f.provesBy ?? 'model'}）：${f.proves}` : '（无 proves，不进 supports）'}${f.framePath ? ` · 帧：${f.framePath}` : ''}${ocrBit}`);
+          }
         }
         if (r?.flags) out.push(`标记：${r.flags.length > 0 ? r.flags.join(', ') : '无'}`);
         if (r?.chapters?.length > 0) out.push(`章节 ${r.chapters.length}：${r.chapters.slice(0, 8).map((c) => `${c.title}@${c.tStart}s`).join('；')}`);
@@ -214,10 +219,11 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
         }
         const uniqueTimes = [...new Set(requestedTimes.map((n) => Math.round(n * 100) / 100))].sort((a, b) => a - b)
           .filter((n) => n >= 2 && (durationSec <= 0 || n <= durationSec + 1));
-        if (args.frameTimes.length > 0 && uniqueTimes.length === 0) {
+        if (requestedTimes.length > 0 && uniqueTimes.length === 0) {
           return { op: 'pack', status: STATUS.ERROR, result: { error: 'frameTimes contains no valid timestamps (need >= 2s and <= video duration); pass none to auto-select candidates.' } };
         }
-        const times = uniqueTimes.length > 0
+        const explicitTimes = uniqueTimes.length > 0;
+        let times = explicitTimes
           ? uniqueTimes
           : candidateTimes({ chapters, segments, durationSec, maxCandidates: 8 });
         await pruneExpiredArtifacts(workdir, cfg);
@@ -235,6 +241,16 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
             else frameNote = `${stream.status}:${stream.reason ?? 'no-stream'}`;
           }
           if (frameNote === null) {
+            if (!explicitTimes) {
+              // Auto mode: real scene cuts + chapters/turn cues + uniform grid,
+              // merged with a minimum gap and capped (see mergeCandidateTimes).
+              const semantic = candidateTimes({ chapters, segments, durationSec, minGapSec: 6, maxCandidates: 12 });
+              const scene = await deps.detectSceneCuts(bins.ffmpeg, source, {
+                timeoutMs: Math.max(1000, Math.min(45000, frameDeadline - Date.now())), signal,
+              }).catch(() => ({ times: [] }));
+              times = mergeCandidateTimes({ semantic, scene: scene?.times ?? [], durationSec, minGapSec: 6, maxCandidates: 10 });
+              if (times.length === 0) times = candidateTimes({ chapters, segments, durationSec, maxCandidates: 8 });
+            }
             for (const t of times) {
               if (signal?.aborted || Date.now() >= frameDeadline) { frameNote ??= signal?.aborted ? 'error:aborted' : 'error:frame-budget-exhausted'; break; }
               const framePath = frameArtifactPath(workdir, url, t);
@@ -249,6 +265,23 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
               });
             }
           }
+        }
+        // Optional local OCR over the accepted frame images (on-screen text,
+        // slides, captions burned into video). Missing OCR → frames stay as-is.
+        if (frames.some((f) => f.accepted && typeof f.framePath === 'string' && f.framePath !== '')) {
+          try {
+            const ocr = await deps.ocrImages(frames.filter((f) => f.accepted && f.framePath).map((f) => f.framePath), runtimeCfg, { timeoutMs: 120000, signal });
+            if (ocr?.ok) {
+              const byPath = new Map((ocr.results ?? []).map((x) => [x.path, x]));
+              for (const f of frames) {
+                const hit = f.framePath ? byPath.get(f.framePath) : null;
+                if (hit && typeof hit.text === 'string' && hit.text.trim() !== '') {
+                  f.ocrText = hit.text;
+                  if (Number.isFinite(hit.avgConfidence)) f.ocrAvgConfidence = hit.avgConfidence;
+                }
+              }
+            }
+          } catch { /* OCR is optional; frames remain usable without it */ }
         }
         // rd_video is called by the model: a `proves` string and its `by` are
         // model-authored tool input, so the host never stamps them as human.
@@ -376,7 +409,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
           const files = Array.isArray(args.files) ? args.files.filter((f) => typeof f === 'string' && f.trim() !== '') : [];
           const samples = [];
           for (const file of files.slice(0, 12)) {
-            const r = await extractPdfStructure(file);
+            const r = await extractPdfStructure(file, { pythonPath: cfg.ocrPythonPath || cfg.asrPythonPath || '' });
             samples.push({ file, ...r });
           }
           const spec = buildSpec(samples);

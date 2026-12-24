@@ -48,6 +48,9 @@ and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
   profile) for logged-in pages. `mode=session` opens the platform login page;
   `mode=media` downloads audio/video/subtitles with optional local `yt-dlp`
   reusing the dedicated profile's session. It never writes the ledger.
+  `mode=ocr` reads local images or public image URLs with optional local
+  RapidOCR, and reads local/HTTP PDFs page by page (text layer + OCR for
+  scanned pages).
   **WeChat is article-by-URL only**: WeChat Official Account search (the old
   Sogou backend) and Xiaohongshu/Zhihu/Weibo/Kuaishou were intentionally
   removed in 3.2.0; `mode=search, platform=wechat` returns `unsupported` with
@@ -62,7 +65,10 @@ and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
   TikTok public video media was live-verified after upgrading local yt-dlp to
   `2026.12.12` (10 s MP4, 1,542,130 bytes).
 - **Video argument cards** — `rd_video` (subtitles, coverage, frame gate,
-  `proves`, saved frame paths, chapters). A real local **faster-whisper**
+  `proves`, saved frame paths, chapters). When `frameTimes` is omitted, auto
+  mode merges real ffmpeg scene cuts, chapter/semantic turn cues and a uniform
+  grid (6 s minimum gap, max 10 candidates). Accepted frames optionally carry
+  local RapidOCR text (`ocrText`, `ocrAvgConfidence`). A real local **faster-whisper**
   backend (`asr=faster-whisper`, alias `local`) provides word timestamps and
   confidence flags when subtitles are absent. A local large-v3-turbo model
   reached 2.55% mean CER on the fixed AISHELL-1 20-speaker subset (small:
@@ -83,7 +89,7 @@ and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
 
 ## Install
 
-The package is a DSH bundle (`argument-ledger-bundle`, version 3.2.0).
+The package is a DSH bundle (`argument-ledger-bundle`, version 3.3.0).
 Install the directory with DSH's Plugin Manager (Plugins → Add plugin) or
 `plugin_manager install_bundle` pointing at this directory. For a fresh
 profile from a terminal, the tested path is
@@ -136,7 +142,7 @@ configuration:
 - **Dedicated work browser.** The user logs in by hand once in a separate Edge profile. The plugin auto-searches/navigates that window over local CDP and extracts visible page text/metadata. It never touches the daily browser profile and never returns cookies. `scope=public` avoids the session; `scope=auto`/`user-session` use the dedicated profile. `mode=session, platform=<id>` opens the login page for you.
 - **Platform coverage and honesty.** GitHub uses its REST API; YouTube/Bilibili/Vimeo have public metadata adapters plus browser; X/Douyin/TikTok/Facebook use the work browser; WeChat reads article URLs only (no search). Live checks (2026-12-22/23): GitHub search/detail; YouTube **media download + FFmpeg merge**, oEmbed/search/detail/subtitle; Bilibili search/detail/audio; Vimeo public oEmbed; WeChat public article read; after manual login, X search + post detail, Douyin search + video detail, Facebook search + post detail; TikTok public `/discover` search fallback + detail + video download. Failed or gated states are reported, not faked; domain-restricted host search leads are labelled `search-result-lead`. DOM extraction has three tiers: platform selectors, a semantic-scored fallback, and JSON-LD/body fallback; any non-platform-selector path sets `raw.extractorFallback=true` and explains which strategy was used.
 - **Zotero is read-only.** The local API is preferred. If it is unreachable and a local `zotero.sqlite` exists, the plugin copies the database (plus `-wal`/`-shm` when present) to a temporary directory under the system temp directory, reads the copy through Node's built-in `node:sqlite`, and deletes the copy in `finally`; it never writes to Zotero and never opens a Zotero window. Top-level items include their **annotations** (highlight/underline/note/text/image metadata, text, comment, page label, position) mapped through the attachment's parent item; both API and DB-copy paths expose the same `annotations` shape. Only `highlight` type mapping is live-verified; other numeric DB type codes are shown as `type-<n>` until confirmed.
-- **No OCR, no local VLM.** Subtitles/user transcripts remain first choice. When they are absent and local ASR is enabled with a present interpreter/model, faster-whisper runs offline with VAD, word timestamps and `condition_on_previous_text=False`; it reports `word` precision only when every segment has real engine words and nothing was truncated, otherwise it downgrades to segment precision and marks truncation. Low-confidence segments/words are flagged; small/base models still make Chinese homophone/proper-name/number errors, so human review is required. `asrPrompt` supplies an initial-prompt hint and `asrHotwords` enables faster-whisper hotword biasing for names/terms; stress testing on arbitrary multi-ten-minute videos and external word-timing validation are not done; "保证精准" is not claimed. Legacy `asr=host` timestamps remain 45 s chunk boundaries, not word-level.
+- **Optional local OCR; no local VLM.** RapidOCR (ONNX Runtime) + PyMuPDF are optional Python dependencies (not bundled); with `ocrPythonPath` or `asrPythonPath` pointing at an environment that has them, `rd_capability.ocr` reports ready. OCR runs locally: `rd_retrieve(mode=ocr, url=<local path or public image/PDF URL>)` returns text with line confidences; scanned PDF pages are OCR'd while text-layer pages are read directly. OCR can misread names/numbers — verify before citing. No local vision model is verified, so VLM scene descriptions are not produced. Subtitles/user transcripts remain first choice. When they are absent and local ASR is enabled with a present interpreter/model, faster-whisper runs offline with VAD, word timestamps and `condition_on_previous_text=False`; it reports `word` precision only when every segment has real engine words and nothing was truncated, otherwise it downgrades to segment precision and marks truncation. Low-confidence segments/words are flagged; small/base models still make Chinese homophone/proper-name/number errors, so human review is required. `asrPrompt` supplies an initial-prompt hint and `asrHotwords` enables faster-whisper hotword biasing for names/terms; stress testing on arbitrary multi-ten-minute videos and external word-timing validation are not done; "保证精准" is not claimed. Legacy `asr=host` timestamps remain 45 s chunk boundaries, not word-level.
 - **Optional binaries** (`yt-dlp`, `ffmpeg`, Python + PyMuPDF, the isolated
   faster-whisper venv/model) are not
   bundled. `rd_capability` reports what is missing; tools degrade with a

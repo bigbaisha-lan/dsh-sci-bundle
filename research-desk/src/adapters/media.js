@@ -14,9 +14,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { STATUS } from '../contracts/index.js';
 import { resolveProxyUrl } from './transport.js';
-import { ytDlpSourceArgs } from './ytdlp-args.js';
 import { runChild, minimalChildEnv } from './process-utils.js';
-import { createCookieFileForUrl } from './platform-media.js';
+import { runYtdlpChannel } from './ytdlp-channel.js';
 
 export const TRANSCRIPT_SEGMENT_LIMIT = 200;
 export const TRANSCRIPT_WORD_LIMIT = 2000;
@@ -260,6 +259,10 @@ export function buildArgumentCards(input = {}) {
       t: cand.t,
       skipped: false,
       ...(framePath ? { framePath } : {}),
+      ...(typeof cand.ocrText === 'string' && cand.ocrText.trim() !== '' ? {
+        ocrText: cand.ocrText,
+        ...(Number.isFinite(cand.ocrAvgConfidence) ? { ocrAvgConfidence: cand.ocrAvgConfidence } : {}),
+      } : {}),
       ...(proof ? { proves: proof.proves.trim(), provesBy: proofByOf(proof.by) } : {}),
     });
   }
@@ -323,6 +326,7 @@ export function buildArgumentCards(input = {}) {
       wordsReturned: transcript.wordsReturned,
       framesCandidate: frameCandidates.length,
       framesSkipped: frames.filter((f) => f.skipped).length,
+      framesWithOcr: frames.filter((f) => !f.skipped && typeof f.ocrText === 'string').length,
       framesWithProves: usableFrames.length,
       steps: steps.length,
     },
@@ -377,62 +381,42 @@ export async function findBinaries() {
 export async function ytdlpResolveStream(url, { ytdlpPath, timeoutMs = 40000, signal, cfg } = {}) {
   if (!ytdlpPath) return { status: STATUS.UNSUPPORTED, missing: ['yt-dlp'] };
   if (signal?.aborted) return { status: STATUS.ERROR, reason: 'aborted', detail: 'Operation cancelled.' };
-  const loopback = isLoopbackUrl(url);
-  const proxy = loopback ? '' : await resolveProxyUrl().catch(() => '');
-  const env = minimalChildEnv(proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy } : {});
-  const proxyArgs = loopback ? ['--proxy', ''] : [];
-  const sourceArgs = ytDlpSourceArgs(url);
-  const cookieSource = cfg ? await createCookieFileForUrl(url, cfg, { signal }) : { file: '', cleanup: async () => {} };
-  const cookieArgs = cookieSource.file ? ['--cookies', cookieSource.file] : [];
-  // Bounded total budget: a short selector list shares one timeout instead of
-  // multiplying timeoutMs by every selector.
-  const selectors = ['160', '18', 'worst[height<=480][vcodec!=none]', 'best[height<=480]', 'best'];
-  const deadline = Date.now() + timeoutMs;
-  let lastDetail = '';
-  try {
-  for (const selector of selectors) {
-    if (signal?.aborted) return { status: STATUS.ERROR, reason: 'aborted', detail: 'Operation cancelled.' };
-    const remaining = deadline - Date.now();
-    if (remaining < 500) { lastDetail ||= 'stream-resolve-budget-exhausted'; break; }
-    const r = await run(ytdlpPath, ['--ignore-config', ...cookieArgs, ...proxyArgs, ...sourceArgs, '--no-playlist', '--no-warnings', '-f', selector, '-g', '--', url], { timeoutMs: remaining, env, signal });
-    if (r.aborted) return { status: STATUS.ERROR, reason: 'aborted', detail: 'Operation cancelled.' };
-    if (r.code === 0) {
-      const streamUrl = r.stdout.split(/\r?\n/u).map((x) => x.trim()).find((x) => /^https?:\/\//iu.test(x)) ?? '';
-      if (streamUrl !== '') return { status: STATUS.OK, url: streamUrl };
-    }
-    lastDetail = r.stderr.slice(0, 200);
-    if (/not a bot|sign in to confirm|captcha|confirm you.re not a bot/iu.test(r.stderr)) {
-      return { status: STATUS.LOGIN_REQUIRED, reason: 'login-required-or-verified-required', detail: lastDetail };
-    }
+  const channel = await runYtdlpChannel({
+    ytdlpPath, url, cfg, kind: 'stream', signal, timeoutMs,
+    makeArgs: ({ cookieArgs, formatArgs, proxyArgs, sourceArgs }) => [
+      '--ignore-config', ...cookieArgs, ...proxyArgs, ...formatArgs, ...sourceArgs,
+      '--no-playlist', '--no-warnings', '-g', '--', url,
+    ],
+  });
+  if (channel.ok) {
+    const streamUrl = channel.result.stdout.split(/\r?\n/u).map((x) => x.trim()).find((x) => /^https?:\/\//iu.test(x)) ?? '';
+    if (streamUrl !== '') return { status: STATUS.OK, url: streamUrl, cookieState: channel.cookieState };
+    return { status: STATUS.ERROR, reason: 'stream-resolve-failed', detail: 'yt-dlp -g returned no HTTP(S) stream URL' };
   }
-  const blocked = /sign in|login|cookies|bot|challenge/i.test(lastDetail);
-  return { status: blocked ? STATUS.BLOCKED : STATUS.ERROR, reason: blocked ? 'bot-or-login' : 'stream-resolve-failed', detail: lastDetail };
-  } finally {
-    await cookieSource.cleanup();
-  }
+  const c = channel.classification;
+  return { status: c.status, reason: c.reason, detail: [c.action, String(channel.result?.stderr ?? '').slice(0, 200)].filter(Boolean).join(' | ') };
 }
 
 /** Optional yt-dlp metadata+auto subtitles probe. Returns envelope-like result. */
 export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000, signal, cfg } = {}) {
   if (!ytdlpPath) return { status: STATUS.UNSUPPORTED, missing: ['yt-dlp'], note: 'yt-dlp not found' };
   if (signal?.aborted) return { status: STATUS.ERROR, reason: 'aborted', detail: 'Operation cancelled.' };
-  const loopback = isLoopbackUrl(url);
-  const proxy = loopback ? '' : await resolveProxyUrl().catch(() => '');
-  const env = minimalChildEnv(proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy } : {});
-  const proxyArgs = loopback ? ['--proxy', ''] : [];
-  const sourceArgs = ytDlpSourceArgs(url);
-  const cookieSource = cfg ? await createCookieFileForUrl(url, cfg, { signal }) : { file: '', cleanup: async () => {} };
-  const cookieArgs = cookieSource.file ? ['--cookies', cookieSource.file] : [];
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-yt-'));
   try {
     // First pass: metadata JSON only (fast).
     const deadline = Date.now() + timeoutMs;
-    const metaRes = await run(ytdlpPath, ['--ignore-config', ...cookieArgs, ...proxyArgs, ...sourceArgs, '--dump-single-json', '--skip-download', '--no-warnings', '--', url], { timeoutMs, env, signal });
-    if (metaRes.aborted) return { status: STATUS.ERROR, reason: 'aborted', detail: 'Operation cancelled.' };
-    if (metaRes.code !== 0) {
-      const blocked = /sign in|login|cookies|bot/i.test(metaRes.stderr + metaRes.stdout);
-      return { status: blocked ? STATUS.BLOCKED : STATUS.ERROR, reason: blocked ? 'bot-or-login' : 'ytdlp-meta-failed', detail: (metaRes.stderr || metaRes.stdout).slice(0, 300) };
+    const common = ({ cookieArgs, proxyArgs, sourceArgs }) => [
+      '--ignore-config', ...cookieArgs, ...proxyArgs, ...sourceArgs, '--no-warnings',
+    ];
+    const metaChannel = await runYtdlpChannel({
+      ytdlpPath, url, cfg, kind: 'transcript', signal, timeoutMs,
+      makeArgs: (ctx) => [...common(ctx), '--dump-single-json', '--skip-download', '--', url],
+    });
+    if (!metaChannel.ok) {
+      const c = metaChannel.classification;
+      return { status: c.status, reason: c.reason, detail: (metaChannel.result?.stderr || metaChannel.result?.stdout || c.action || '').slice(0, 300) };
     }
+    const metaRes = metaChannel.result;
     let data;
     try { data = JSON.parse(metaRes.stdout); } catch { return { status: STATUS.ERROR, reason: 'invalid-json' }; }
     const subs = { ...(data.subtitles ?? {}), ...(data.automatic_captions ?? {}) };
@@ -441,8 +425,11 @@ export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000, signal, cf
     let usedLang = null;
     if (Object.keys(subs).length > 0) {
       const remaining = Math.max(500, deadline - Date.now());
-      const subRes = await run(ytdlpPath, ['--ignore-config', ...cookieArgs, ...proxyArgs, ...sourceArgs, '--skip-download', '--no-warnings', '--write-subs', '--write-auto-subs', '--sub-format', 'vtt', '--sub-langs', Object.keys(subs).slice(0, 3).join(','), '-o', path.join(tmpDir, '%(id)s.%(ext)s'), '--', url], { timeoutMs: remaining, env, signal });
-      if (subRes.code === 0) {
+      const subChannel = await runYtdlpChannel({
+        ytdlpPath, url, cfg, kind: 'transcript', signal, timeoutMs: remaining,
+        makeArgs: (ctx) => [...common(ctx), '--skip-download', '--write-subs', '--write-auto-subs', '--sub-format', 'vtt', '--sub-langs', Object.keys(subs).slice(0, 3).join(','), '-o', path.join(tmpDir, '%(id)s.%(ext)s'), '--', url],
+      });
+      if (subChannel.ok) {
         const files = fs.readdirSync(tmpDir).filter((f) => f.endsWith('.vtt'));
         for (const f of files) {
           const parsed = parseSubtitles(fs.readFileSync(path.join(tmpDir, f), 'utf8'));
@@ -452,6 +439,7 @@ export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000, signal, cf
     }
     return {
       status: STATUS.OK,
+      cookieState: metaChannel.cookieState,
       title: data.title ?? '',
       uploader: data.uploader ?? data.channel ?? '',
       durationSec: data.duration ?? undefined,
@@ -463,7 +451,6 @@ export async function ytdlpProbe(url, { ytdlpPath, timeoutMs = 40000, signal, cf
       chapters: normalizeChapters(data.chapters ?? []),
     };
   } finally {
-    await cookieSource.cleanup();
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch { /* ignore */ }
   }
 }
@@ -573,4 +560,63 @@ export function candidateTimes({ chapters = [], segments = [], durationSec = 0, 
     for (let k = 1; k <= Math.min(maxCandidates, 6); k += 1) push((durationSec * k) / (Math.min(maxCandidates, 6) + 1));
   }
   return times.slice(0, maxCandidates);
+}
+
+/** Evenly spaced grid times (uniform coverage fallback between scene cuts). */
+export function uniformTimes(durationSec, count = 6) {
+  const d = Number(durationSec);
+  if (!Number.isFinite(d) || d <= 2 || count <= 0) return [];
+  const out = [];
+  const usable = d - 2.5;
+  for (let k = 0; k < count; k += 1) {
+    const t = 2 + (count === 1 ? usable / 2 : (usable * k) / (count - 1));
+    out.push(Number(Math.min(d - 0.5, Math.max(2, t)).toFixed(1)));
+  }
+  return out;
+}
+
+/**
+ * Merge chapter/turn candidates, scene cuts and the uniform grid into one
+ * deterministic, gap-separated set. Scene cuts and chapter boundaries keep
+ * priority over the uniform grid; no frame timestamp is ever invented beyond
+ * the real duration.
+ */
+export function mergeCandidateTimes({ semantic = [], scene = [], durationSec = 0, minGapSec = 6, maxCandidates = 10 }) {
+  const d = Number(durationSec);
+  const limit = Number.isFinite(d) && d > 0 ? d + 0.5 : Infinity;
+  const out = [];
+  const ok = (t) => Number.isFinite(t) && t >= 2 && t <= limit && !out.some((x) => Math.abs(x - t) < minGapSec);
+  for (const t of [...scene, ...semantic, ...uniformTimes(d, 6)]) {
+    const n = Number(t);
+    if (ok(n)) out.push(Number(n.toFixed(1)));
+    if (out.length >= maxCandidates) break;
+  }
+  return out.sort((a, b) => a - b);
+}
+
+/**
+ * Detect real scene cuts with ffmpeg's scene score + showinfo timestamps.
+ * Bounded by maxScanSec (default 600 s) so long recordings stay cheap; a
+ * missing/broken ffmpeg returns an honest empty list, never a guess.
+ */
+export async function detectSceneCuts(ffmpegPath, source, { threshold = 0.3, maxScanSec = 600, timeoutMs = 45000, signal } = {}) {
+  if (!ffmpegPath || !source) return { ok: false, times: [], reason: 'ffmpeg-or-source-missing' };
+  const isHttp = /^https?:/iu.test(String(source));
+  const proxy = isHttp && !isLoopbackUrl(String(source)) ? await resolveProxyUrl().catch(() => '') : '';
+  const env = minimalChildEnv(proxy ? { HTTPS_PROXY: proxy, HTTP_PROXY: proxy, ALL_PROXY: proxy } : {});
+  const args = ['-hide_banner', '-nostats', '-v', 'info'];
+  if (isHttp) args.push('-user_agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36');
+  if (Number.isFinite(Number(maxScanSec)) && Number(maxScanSec) > 0) args.push('-t', String(Number(maxScanSec)));
+  args.push('-i', source, '-an', '-vf', `select='gt(scene,${threshold})',showinfo`, '-f', 'null', '-');
+  const r = await runChild(ffmpegPath, args, { timeoutMs, env, signal, maxStdout: 2048, maxStderr: 1024 * 1024 });
+  if (r.aborted) return { ok: false, times: [], reason: 'aborted' };
+  const times = [];
+  const re = /pts_time:\s*([0-9]+(?:\.[0-9]+)?)/gu;
+  let m;
+  while ((m = re.exec(String(r.stderr ?? ''))) !== null) {
+    const t = Number(m[1]);
+    if (Number.isFinite(t) && t >= 2) times.push(Number(t.toFixed(1)));
+  }
+  // Some ffmpeg builds report no pts_time in stderr; derive nothing in that case.
+  return { ok: r.code === 0 || times.length > 0, times: [...new Set(times)].sort((a, b) => a - b), ...(r.code !== 0 && times.length === 0 ? { reason: 'scene-detect-failed' } : {}) };
 }

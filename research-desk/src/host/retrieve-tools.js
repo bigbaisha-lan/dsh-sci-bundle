@@ -12,16 +12,22 @@
  * @module @research-desk/host/retrieve-tools
  */
 import { STATUS } from '../contracts/index.js';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { pruneExpiredArtifacts } from '../core/hygiene.js';
 import { retrieveByUrl, retrieveWeb, failedItem, item } from '../adapters/retrieve.js';
 import { retrieveViaCdp } from '../adapters/cdp.js';
-import { getPlatform, platformFromUrl, PLATFORM_IDS } from '../adapters/platform-registry.js';
+import { getPlatform, platformFromUrl, PLATFORM_IDS, isHostAllowedForPlatform } from '../adapters/platform-registry.js';
 import {
   searchGithub, searchPlatformBrowser, retrievePlatformUrl, openPlatformSession, retrievePlatformMedia,
 } from '../adapters/platform-access.js';
 import { registerTool, renderText, jsonSchema } from './tool-kit.js';
 import { resolveKey, workdirFor } from './search-tools.js';
 import { findBinaries } from '../adapters/media.js';
+import { ocrImages, ocrPdfPages } from '../adapters/ocr.js';
+import { transportRequest } from '../adapters/transport.js';
+import { assertPublicHttpUrl } from '../adapters/url-policy.js';
 
 const HOST_SEARCH_SITE = {
   x: 'site:x.com', douyin: 'site:douyin.com', tiktok: 'site:tiktok.com', facebook: 'site:facebook.com',
@@ -73,9 +79,9 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
   registerTool(ctx, {
     name: 'rd_retrieve',
     timeoutMs: 180000,
-    description: 'Search/read 9 platforms (public APIs or dedicated work browser); WeChat articles open by URL (no search); yt-dlp media; open login; discovery. No ledger writes.',
+    description: 'Search/read 9 platforms (public APIs or dedicated work browser); WeChat articles open by URL (no search); yt-dlp media; local OCR (mode=ocr); open login; discovery. No ledger writes.',
     parameters: jsonSchema({
-      mode: { type: 'string', enum: ['search', 'url', 'platform', 'discovery', 'session', 'media'], description: 'default url' },
+      mode: { type: 'string', enum: ['search', 'url', 'platform', 'discovery', 'session', 'media', 'ocr'], description: 'default url' },
       url: { type: 'string', description: 'URL' },
       platform: { type: 'string', enum: ['auto', ...PLATFORM_IDS], description: 'platform id' },
       scope: { type: 'string', enum: ['auto', 'public', 'user-session'], description: 'default auto' },
@@ -113,6 +119,7 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
         }
         if (v.mode === 'search') {
           const out = [`rd_retrieve(search) ${v.status} · platform=${v.platform ?? 'auto'} · engine=${v.engine ?? '?'}`];
+          if (v.diagnostics?.fallback) out.push(`· host fallback: ${v.diagnostics.fallback}`);
           for (const e of v.errors ?? []) out.push(`· ${e.status}: ${e.reason}${e.notes ? ` — ${e.notes.join('; ')}` : ''}`);
           for (const it of v.items ?? []) {
             const text = it.content?.text ? ` — ${String(it.content.text).replace(/\s+/g, ' ').slice(0, 160)}` : '';
@@ -170,6 +177,90 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
         return { mode, platform, kind, item: {}, discovery: {}, query: '', ...r };
       }
 
+      if (mode === 'ocr') {
+        const target = String(args.url ?? '').trim();
+        if (target === '') return fail(STATUS.ERROR, 'url is required for mode=ocr (local image path or public image URL)');
+        let localPath = target;
+        let sourceInfo = { kind: 'local' };
+        if (/^https?:\/\//iu.test(target)) {
+          let normalized;
+          try { normalized = await assertPublicHttpUrl(target); } catch (e) { return fail(STATUS.BLOCKED, String(e?.message ?? e), ['URL refused by outbound policy']); }
+          let resp;
+          try { resp = await transportRequest(normalized, { timeoutMs: 30000, signal: exec?.signal, maxBytes: 25 * 1024 * 1024 }); } catch (e) { return fail(STATUS.ERROR, 'image-download-failed', [String(e?.message ?? e).slice(0, 160)]); }
+          if (resp.statusCode < 200 || resp.statusCode >= 300) return fail(STATUS.ERROR, `image-http-${resp.statusCode}`, ['Image download failed.']);
+          const ctype = String(resp.headers?.['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+          const finalUrl = String(resp.finalUrl ?? normalized);
+          let extFromUrl = '';
+          try { extFromUrl = path.extname(new URL(finalUrl).pathname).toLowerCase(); } catch { /* ignore */ }
+          const ext = /^\.(?:png|jpe?g|webp|bmp|tiff?|gif|pdf)$/iu.test(extFromUrl) ? extFromUrl : ctype === 'application/pdf' ? '.pdf' : ctype === 'image/png' ? '.png' : ctype === 'image/webp' ? '.webp' : ctype === 'image/gif' ? '.gif' : ctype === 'image/bmp' ? '.bmp' : '.jpg';
+          const dir = path.join(workdir, '.desk', 'retrieval', 'ocr');
+          fs.mkdirSync(dir, { recursive: true });
+          const name = crypto.createHash('sha1').update(normalized).digest('hex').slice(0, 20);
+          localPath = path.join(dir, `${name}${ext}`);
+          fs.writeFileSync(localPath, resp.buffer);
+          sourceInfo = { kind: 'url', url: finalUrl, bytes: resp.buffer.length, contentType: ctype || null };
+        } else if (!fs.existsSync(localPath) || !fs.statSync(localPath).isFile()) {
+          return fail(STATUS.ERROR, 'file-not-found', [target]);
+        }
+        const localExt = path.extname(localPath).toLowerCase();
+        if (localExt === '.pdf') {
+          // PDF full-text read: text-layer pages come straight from PyMuPDF;
+          // scanned pages (short text layer) are OCR'd locally, bounded.
+          const ocrTmp = path.join(workdir, '.desk', 'retrieval', 'ocr', 'tmp');
+          fs.mkdirSync(ocrTmp, { recursive: true });
+          const pdfOcr = await ocrPdfPages(localPath, cfg, { maxPages: 40, timeoutMs: 420000, signal: exec?.signal, tmpDir: ocrTmp });
+          if (pdfOcr.status !== STATUS.OK) {
+            return { mode, status: pdfOcr.status, item: failedItem('document', target, { status: pdfOcr.status, reason: pdfOcr.reason ?? 'pdf-ocr-failed', missing: pdfOcr.missing ?? ['ocr'], notes: [pdfOcr.hint ?? pdfOcr.detail ?? pdfOcr.reason ?? 'PDF OCR unavailable'].filter(Boolean) }), info: {}, errors: [{ status: pdfOcr.status, reason: pdfOcr.reason ?? 'pdf-ocr-failed' }] };
+          }
+          const pages = pdfOcr.pages ?? [];
+          const joined = pages.map((p) => `[page ${p.page}${p.source === 'ocr' ? ' · OCR' : ''}]\n${p.text}`).join('\n\n');
+          const ocrPages = pages.filter((p) => p.source === 'ocr').length;
+          const rel = path.relative(workdir, localPath).replace(/\\/gu, '/');
+          const it = item({
+            platform: 'document', kind: 'pdf', url: target, canonicalUrl: sourceInfo.url ?? target, title: path.basename(localPath),
+            text: joined, contentKind: 'text+ocr',
+            via: { method: 'local-pdf-ocr', provider: 'pymupdf+rapidocr', session: 'local' },
+            provenanceGrade: 'user-provided', rights: 'local-only',
+            capability: { status: STATUS.OK, missing: [], notes: [
+              `Pages processed: ${pages.length}/${pdfOcr.pageCount}; text-layer ${pages.length - ocrPages}, OCR ${ocrPages}. OCR may misread names/numbers; verify before citing.`,
+              'Recognised locally: the document was not uploaded anywhere.',
+            ] },
+          });
+          it.raw = { engine: pdfOcr.engine, version: pdfOcr.version ?? null, pageCount: pdfOcr.pageCount, processedPages: pdfOcr.processedPages, ocrPages };
+          return {
+            mode: 'ocr', status: STATUS.OK, item: it,
+            info: { engine: pdfOcr.engine, version: pdfOcr.version ?? null, pages: pages.length, pageCount: pdfOcr.pageCount, ocrPages, chars: joined.length },
+            files: [{ path: rel, bytes: fs.statSync(localPath).size, mime: 'application/pdf', role: 'document', sha256: crypto.createHash('sha256').update(fs.readFileSync(localPath)).digest('hex') }],
+            errors: [], notes: it.capability.notes,
+          };
+        }
+        const r = await ocrImages([localPath], cfg, { timeoutMs: 120000, signal: exec?.signal });
+        if (r.status !== STATUS.OK) {
+          return { mode, status: r.status, item: failedItem('image', target, { status: r.status, reason: r.reason ?? 'ocr-failed', missing: r.missing ?? ['ocr'], notes: [r.hint ?? r.reason ?? 'OCR unavailable'].filter(Boolean) }), info: {}, errors: [{ status: r.status, reason: r.reason ?? 'ocr-failed', notes: [r.hint ?? ''].filter(Boolean) }] };
+        }
+        const first = (r.results ?? [])[0] ?? { text: '', lines: [], chars: 0, avgConfidence: null };
+        const rel = path.relative(workdir, localPath).replace(/\\/gu, '/');
+        const ext = path.extname(localPath).toLowerCase();
+        const mime = ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.bmp': 'image/bmp', '.tif': 'image/tiff', '.tiff': 'image/tiff' })[ext] ?? 'application/octet-stream';
+        const it = item({
+          platform: 'image', kind: 'image', url: target, canonicalUrl: sourceInfo.url ?? target, title: path.basename(localPath),
+          text: first.text, contentKind: 'ocr-text',
+          via: { method: 'local-ocr', provider: r.engine ?? 'rapidocr', session: 'local' },
+          provenanceGrade: 'user-provided', rights: 'local-only',
+          capability: { status: STATUS.OK, missing: [], notes: [
+            `Local OCR: ${(first.lines ?? []).length} lines, avg confidence ${first.avgConfidence ?? 'n/a'}. OCR may misread names/numbers; verify before citing.`,
+            'Recognised locally: the image was not uploaded anywhere.',
+          ] },
+        });
+        it.raw = { engine: r.engine, version: r.version ?? null, avgConfidence: first.avgConfidence ?? null, lineCount: (first.lines ?? []).length };
+        return {
+          mode: 'ocr', status: STATUS.OK, item: it,
+          info: { engine: r.engine, version: r.version ?? null, chars: first.chars ?? 0, lines: (first.lines ?? []).length, avgConfidence: first.avgConfidence ?? null, source: sourceInfo },
+          files: [{ path: rel, bytes: fs.statSync(localPath).size, mime, role: 'image', sha256: crypto.createHash('sha256').update(fs.readFileSync(localPath)).digest('hex') }],
+          errors: [], notes: it.capability.notes,
+        };
+      }
+
       if (mode === 'search') {
         const query = String(args.query ?? '').trim();
         if (query === '') return fail(STATUS.ERROR, 'query is required');
@@ -183,6 +274,7 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
             return { mode, status: r.status, platform: 'github', engine: r.engine, items: r.items, query, urls: r.items.map((x) => x.canonicalUrl), discovery: {}, errors: r.errors ?? [], total: r.total ?? null };
           }
           r = await searchPlatformBrowser(platformId, query, { cfg, maxResults, scope, signal: exec?.signal });
+          let fallbackDiag = '';
           // If the platform search page is login/captcha-gated or its DOM
           // yields nothing, fall back to host web discovery restricted to the
           // platform's own domain. This is honestly labelled as a lead-only
@@ -193,10 +285,17 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
             if (fallbackDef && siteFilter && hostToolNames(ctx, exec?.agent).includes('web_search')) {
               try {
                 const raw = await callHostTool(ctx, 'web_search', { queries: [`${siteFilter} ${query}`] }, exec);
+                fallbackDiag = raw === null ? 'host-tool-null' : raw?.error ? `host-tool-error:${String(raw.error).slice(0, 120)}` : 'host-results-received';
                 const seenFallback = new Set();
                 const fallbackItems = [];
                 for (const x of collectWebItems(raw)) {
-                  const canonical = fallbackDef.canonicalize ? fallbackDef.canonicalize(x.url) : null;
+                  // Canonicalize to the platform's content shape when possible;
+                  // otherwise keep an allowlisted on-domain URL as a plain lead
+                  // (e.g. Vimeo blog posts / help pages returned by web search).
+                  let canonical = fallbackDef.canonicalize ? fallbackDef.canonicalize(x.url) : null;
+                  if (!canonical) {
+                    try { if (isHostAllowedForPlatform(fallbackDef, x.url)) canonical = String(x.url).split('#')[0]; } catch { canonical = null; }
+                  }
                   if (!canonical || seenFallback.has(canonical)) continue;
                   seenFallback.add(canonical);
                   fallbackItems.push(item({
@@ -216,10 +315,13 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
                     errors: [],
                   };
                 }
-              } catch { /* fall through to honest browser error */ }
+                fallbackDiag += `;items:${fallbackItems.length}`;
+              } catch (e) { fallbackDiag = `exception:${String(e?.message ?? e).slice(0, 120)}`; /* fall through to honest browser error */ }
+            } else {
+              fallbackDiag = `skipped:${hostToolNames(ctx, exec?.agent).join(',') || 'no-host-tools'}`;
             }
           }
-          return { mode, status: r.status, platform: platformId, engine: r.engine, items: r.items ?? [], query, urls: (r.items ?? []).map((x) => x.canonicalUrl ?? x.url), discovery: {}, errors: r.errors ?? [], ...(r.diagnostics ? { diagnostics: r.diagnostics } : {}), ...(r.browser ? { browser: r.browser } : {}) };
+          return { mode, status: r.status, platform: platformId, engine: r.engine, items: r.items ?? [], query, urls: (r.items ?? []).map((x) => x.canonicalUrl ?? x.url), discovery: {}, errors: r.errors ?? [], diagnostics: { ...(r.diagnostics ?? {}), ...(fallbackDiag ? { fallback: fallbackDiag } : {}) }, ...(r.browser ? { browser: r.browser } : {}) };
         }
         // Generic web discovery: delegate to host discovery tools (never duplicate web search engines).
         const hostTools = hostToolNames(ctx, exec?.agent);
@@ -273,8 +375,23 @@ function collectWebItems(value) {
     seen.add(v.url);
     out.push({ url: v.url, title: String(v.title ?? v.name ?? '').slice(0, 300), snippet: String(v.snippet ?? v.description ?? v.summary ?? (typeof v.text === 'string' ? v.text : '')).slice(0, 600) });
   };
+  // Host web_search providers often return a rendered markdown block
+  // ("- [title](url) — snippet") rather than structured objects. Parse those
+  // links so the domain-restricted lead-only fallback actually works.
+  const pushMarkdown = (s) => {
+    const re = /\[([^\]\n]{1,300})\]\((https?:\/\/[^\s)]+)\)/gu;
+    let m;
+    while ((m = re.exec(s)) !== null) {
+      const url = m[2];
+      if (seen.has(url)) continue;
+      const after = s.slice(re.lastIndex, s.indexOf('\n', re.lastIndex) === -1 ? undefined : s.indexOf('\n', re.lastIndex)).replace(/^[\s—–-]+/u, '').trim();
+      seen.add(url);
+      out.push({ url, title: m[1].trim().slice(0, 300), snippet: after.slice(0, 600) });
+    }
+  };
   const walk = (v, depth = 0) => {
     if (v === null || v === undefined || depth > 6) return;
+    if (typeof v === 'string') { if (/\]\(https?:\/\//u.test(v)) pushMarkdown(v); return; }
     if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
     if (typeof v === 'object') {
       if (typeof v.url === 'string') push(v);
@@ -282,7 +399,11 @@ function collectWebItems(value) {
       if (Array.isArray(v.items)) for (const r of v.items) push(r);
       if (Array.isArray(v.sources)) for (const r of v.sources) push(r);
       for (const [k, val] of Object.entries(v)) {
-        if (['content', 'text', 'answer', 'summary'].includes(k)) continue;
+        if (['content', 'text', 'answer', 'summary'].includes(k)) {
+          if (typeof val === 'string' && /\]\(https?:\/\//u.test(val)) pushMarkdown(val);
+          else if (Array.isArray(val)) { for (const x of val) { if (typeof x === 'string' && /\]\(https?:\/\//u.test(x)) pushMarkdown(x); else if (x && typeof x === 'object') walk(x, depth + 1); } }
+          continue;
+        }
         if (typeof val === 'object') walk(val, depth + 1);
       }
     }
@@ -301,14 +422,22 @@ function collectUrls(value) {
   };
   const walk = (v, depth = 0) => {
     if (v === null || v === undefined || depth > 5) return;
-    if (typeof v === 'string') { if (/^https?:\/\//iu.test(v)) push(v); return; }
+    if (typeof v === 'string') {
+      if (/^https?:\/\//iu.test(v)) { push(v); return; }
+      for (const m of v.matchAll(/\]\((https?:\/\/[^\s)]+)\)/gu)) push(m[1]);
+      return;
+    }
     if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
     if (typeof v === 'object') {
       if (typeof v.url === 'string') push(v.url);
       if (Array.isArray(v.sources)) { for (const s of v.sources) if (s?.url) push(s.url); }
       if (Array.isArray(v.results)) { for (const r of v.results) { if (r?.url) push(r.url); if (r?.link) push(r.link); } }
       for (const [k, val] of Object.entries(v)) {
-        if (['content', 'text', 'answer', 'snippet', 'summary'].includes(k)) continue;
+        if (['content', 'text', 'answer', 'snippet', 'summary'].includes(k)) {
+          if (typeof val === 'string') { for (const m of val.matchAll(/\]\((https?:\/\/[^\s)]+)\)/gu)) push(m[1]); }
+          else if (Array.isArray(val)) { for (const x of val) { if (typeof x === 'string') { for (const m of x.matchAll(/\]\((https?:\/\/[^\s)]+)\)/gu)) push(m[1]); } else if (x && typeof x === 'object') walk(x, depth + 1); } }
+          continue;
+        }
         if (typeof val === 'object') walk(val, depth + 1);
       }
     }
