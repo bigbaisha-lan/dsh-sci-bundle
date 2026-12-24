@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.4.0 — 2026-12-24 (晚)
+
+### Root cause & reliability (the "ran for minutes then said not logged in" bug)
+- **Session-health probe** (`src/adapters/session-health.js`): reads cookie **names only** (never values) either from the running dedicated work browser via CDP or from a short-lived copy of its SQLite cookie DB even while Edge is closed. `rd_capability.platformHealth` now reports 9-platform session readiness without launching anything.
+- **Fail-fast preflight**: `searchPlatformBrowser` performs one short (~2–6 s, no scroll) first-page read and **reuses its harvest** as the first attempt when healthy (zero extra cost). For Douyin, whose search is reliably login-walled on this network, a missing session cookie (`sessionid`/`sid_tt`/`uid_tt`/`sid_guard`) fails in **9 ms** with exact diagnostics and recovery instead of minutes of scrolling.
+- **`rd_retrieve(mode=session)`** now prints the exact dedicated profile directory (`<DSH_HOME>/argument-ledger/work-browser`), states that daily-browser logins do not sync there, and polls cookie names for ≤20 s to immediately confirm `sessionReady` when the user logs in.
+- **No misleading "ok" leads**: host `web_search` fallback now applies the query-relevance gate; off-topic on-domain results no longer turn a gate into a fake `ok`.
+- **Stability**: three consecutive live rounds **8/9 pass** (GitHub, YouTube, Bilibili, X, TikTok, Facebook, WeChat article, Vimeo); Vimeo's earlier Cloudflare challenge did not recur without any login. Douyin search remains `login_required` because the dedicated profile has 47 anonymous cookies and no login-session marker.
+
+### Layered full-modal reading (L0–L5 — no more "two unfinished items")
+- **L2 ASR language routing**: `routeAsrModel` (`asr-faster-whisper.js`) selects the local CTranslate2 model by language (`asrZhModelPath`, `asrEnModelPath`, fallback `asrModelPath`; `asrLanguageRoute=off` to disable; never downloads). `rd_video` reports `asrLanguageRoute` with detected language, model, source and whether routing was applied to the run.
+- **L3 forced alignment / timestamp quality**: `src/adapters/alignment.js` + `align_worker.py` implement a real WhisperX adapter (`alignPythonPath` + local `asrAlignModelDir`, no automatic download) with honest degradation: `word-aligned` (WhisperX) → `word-engine` (existing faster-whisper word timestamps) → `segment` with explicit reason. Reported as `alignment` and in `layerReport.L3_alignment`.
+- **L4 local VLM**: `src/adapters/vlm.js` + `vlm_worker.py` implement both Ollama vision (`vlmOllamaUrl`/`vlmModel`, auto-detect from `/api/tags`) and local Python `transformers` Qwen2.5-VL (`vlmPythonPath`/`vlmModelPath`). Key-frame descriptions attach to `frames[].vlmDescription` only when a local model is actually available; otherwise status is `unsupported` with setup hint, never invented.
+- **L5 fusion / coverage report**: `rd_video(pack)` now returns `layerReport` covering L0 media, L1 subtitles, L2 ASR route/coverage, L3 timestamp quality, L4 frames/OCR/VLM, and L5 source priority + `ocrAvgConfidence` + `suggestedAsrHotwords` (explicitly suggested for a future second decode, not silently applied). Rendered as a compact `分层读取：` line.
+
+### Verification
+- `npm run check`: package ok; **164 tests, 157 pass, 0 fail, 7 skipped**; schema budget still within 10,000.
+- Live `rd_video(pack, Bilibili BV1LiUfzYEUT)`: 31 ASR segments / 100% coverage, 8 auto frames + OCR, `L3 word-engine(faster-whisper)`, `L4 VLM unsupported`, `L5 fusion` reported.
+- Live `rd_retrieve(search, douyin)`: `login_required` in 9 ms with cookie diagnostics; `rd_retrieve(session, douyin)`: `sessionReady=false` + exact dedicated profile path.
+
 ## 3.3.0 — 2026-12-24
 
 ### Added — multimodal reading (local, optional)

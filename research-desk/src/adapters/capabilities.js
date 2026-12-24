@@ -18,6 +18,9 @@ import { runChild, minimalChildEnv } from './process-utils.js';
 import { resolveProxyUrl } from './transport.js';
 import { ANONYMOUS_FIRST, SESSION_FIRST } from './ytdlp-channel.js';
 import { inspectOcr } from './ocr.js';
+import { platformHealthSnapshot } from './session-health.js';
+import { inspectAligner } from './alignment.js';
+import { inspectVlm } from './vlm.js';
 
 async function tryBin(name, args = ['--version']) {
   const r = await runChild(name, args, { timeoutMs: 4000, env: minimalChildEnv(), maxStderr: 256 });
@@ -114,7 +117,8 @@ export async function probeCapabilities({ ctx, cfg, scope } = {}) {
   caps.ocr = ocr.ready
     ? { status: STATUS.OK, engine: ocr.engine, version: ocr.version ?? null, pythonPath: ocr.python, hint: ocr.hint }
     : { status: STATUS.UNSUPPORTED, missing: ['ocr'], reason: ocr.reason, hint: ocr.hint };
-  caps.vlm = { status: STATUS.UNSUPPORTED, missing: ['vlm'], hint: 'No local vision model verified.' };
+  caps.vlm = await inspectVlm(cfg ?? {}).catch((error) => ({ ready: false, status: STATUS.ERROR, reason: String(error?.message ?? error).slice(0, 120) }));
+  caps.alignment = inspectAligner(cfg ?? {});
 
   // Read-only access-channel preflight (no platform requests). Documents the
   // anti-bot / geo / DOM resilience rules active in this installation.
@@ -224,7 +228,10 @@ export async function probeCapabilities({ ctx, cfg, scope } = {}) {
   caps.workBrowser = browserOn
     ? { status: 'configured', autoLaunch: cfg?.browserAutoLaunch !== false, headless: cfg?.browserHeadless === true,
         live: await inspectWorkBrowser(cfg).catch((error) => ({ status: STATUS.ERROR, reason: String(error?.message ?? error).slice(0, 120) })),
-        hint: 'Dedicated Edge profile (default <DSH_HOME>/argument-ledger/work-browser). live reports current endpoint/marker verification; login state is only known when a page is read.' }
+        hint: 'Dedicated Edge profile (default <DSH_HOME>/argument-ledger/work-browser). live reports endpoint/marker; platformHealth reports login-cookie state (names only).' }
+    : { status: STATUS.UNSUPPORTED, missing: ['browser-access-disabled'], hint: 'browserAccess is false in plugin config.' };
+  caps.platformHealth = browserOn
+    ? await platformHealthSnapshot(cfg).catch((error) => ({ status: STATUS.ERROR, reason: String(error?.message ?? error).slice(0, 120) }))
     : { status: STATUS.UNSUPPORTED, missing: ['browser-access-disabled'], hint: 'browserAccess is false in plugin config.' };
 
   // Zotero local API: short local probe; no Zotero window is opened here.

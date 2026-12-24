@@ -1,6 +1,6 @@
-# 9 平台每轮访问探针（2026-12-24T06:57:15.373Z）
+# 9 平台每轮访问探针（2026-12-24T07:54:39.853Z）
 
-查询：`faster whisper`｜严格通过：**7/9**｜work-browser warm-up：ok
+查询：`faster whisper`｜严格通过：**8/9**｜work-browser warm-up：ok
 
 | 平台 | 要求 | 检索状态/引擎 | 检索相关性 | 详情状态/抽取策略 | 判定 |
 |---|---|---|---|---|---|
@@ -10,6 +10,6 @@
 | x | search+detail | ok / work-browser | 5/5 | ok / platform-specific | pass |
 | douyin | search+detail | login_required / work-browser | 0/0 | ok / platform-specific | degraded:search:login_required |
 | tiktok | search+detail | ok / work-browser-discovery | 5/5 | ok / structured-data | pass |
-| facebook | search+detail | ok / work-browser | 3/3 | ok / platform-cleaned | pass |
+| facebook | search+detail | ok / work-browser | 2/3 | ok / platform-cleaned | pass |
 | wechat | detail | not-applicable / none | - | ok / platform-specific | pass |
-| vimeo | search+detail | blocked / work-browser | 0/0 | ok / - | degraded:search:blocked |
+| vimeo | search+detail | ok / work-browser | 4/5 | ok / - | pass |

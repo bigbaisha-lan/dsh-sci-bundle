@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-12-24T06:57:15.373Z",
-  "startedAt": "2026-12-24T06:54:03.539Z",
+  "generatedAt": "2026-12-24T07:54:39.853Z",
+  "startedAt": "2026-12-24T07:52:06.723Z",
   "query": "faster whisper",
   "warm": {
     "status": "ok",
     "launched": false,
     "port": 9222
   },
-  "passCount": 7,
+  "passCount": 8,
   "total": 9,
   "rows": [
     {
@@ -67,10 +67,10 @@
         "engine": "work-browser",
         "count": 5,
         "titles": [
-          "Use AI for work without being an expert. Open monday.com and start.",
+          "Skip the code and API keys and build any workflow for your work with Sidekick",
           "Real Time AI Transcribtion \"Sentiment Analysis\" Real Time AI Transcribtion \"Sentiment Analysis\" 3:33",
           "Convert speech to text in realtime without delay | using faster-whisper module",
-          "Copilot can help take on complex work in less time.",
+          "Dominate the Best Free Multiplayer Sports Games on Roblox",
           "Running Inside a Process Running Inside a Process 37:30"
         ],
         "relevance": {
@@ -166,9 +166,9 @@
         "titles": [
           "ナギ｜海外AIウォッチ",
           "Paul Sufka, MD",
-          "录音转文字，我现在不往云端传了。",
-          "录音想喂给 AI 总结又不想传第三方 今天在纯 CPU 测了开源 faster-whisper 免 Key",
-          "把李沐老师的 autocut 用 faster-whisper 改写了一下，如他介绍视频中所说，改写后速度提升了4倍，因为 whisper 和 faster-whisper 接口和依赖不同，我的实现做了以下修改，感觉不适合发 PR 了"
+          "Barret李靖",
+          "写给本地有显卡的同学：",
+          "一小时录音不到一分钟就能转成文字，还能自动分辨谁在说话。"
         ],
         "relevance": {
           "relevant": 5,
@@ -176,9 +176,9 @@
           "ratios": [
             0.5,
             0.5,
-            1,
-            1,
-            1
+            0.5,
+            0.5,
+            0.5
           ]
         },
         "errors": [],
@@ -187,8 +187,8 @@
       "detail": {
         "status": "ok",
         "via": "platform-specific",
-        "title": "Before I ever set foot in America, I knew Clint Eastwood. I was a teenager in Austria, lifting weights and dreaming, and there he was on the screen in those westerns. The poncho. The cigar. The squint. He barely said a word, and you couldn't look at anybody else. When I moved",
-        "chars": 351,
+        "title": "Among the million reasons I loved Clint was that he could do a fast-talking scene like this with the greatest of ease. We never rehearsed it. He simply said, “Why don’t you start behind the desk and just go from there?” And that is what you see on the finished film. He was so",
+        "chars": 415,
         "truncated": false,
         "extractorStrategy": "platform-specific",
         "extractorFallback": false,
@@ -227,8 +227,9 @@
             "status": "login_required",
             "reason": "login-required",
             "notes": [
-              "Platform asks for login. Ask the user to log in in the dedicated work browser window, then retry.",
-              "恢复动作：Log in in the dedicated work browser window, then retry."
+              "Dedicated work browser has 53 douyin cookies but no login-session marker (sessionid/sid_tt/uid_tt/sid_guard).",
+              "恢复动作：Log in in the dedicated work browser window, then retry.",
+              "会话诊断：专用工作浏览器中有 53 个 douyin cookie，登录态标记 缺失（需要 sessionid / sid_tt / uid_tt / sid_guard 之一）。这是独立于日常浏览器的专用 Edge 配置；请在此窗口手工登录一次（rd_retrieve mode=session），不要在日常浏览器登录。"
             ]
           }
         ],
@@ -255,7 +256,7 @@
       },
       "verdict": "degraded:search:login_required",
       "recovery": [
-        "Platform asks for login. Ask the user to log in in the dedicated work browser window, then retry.",
+        "Dedicated work browser has 53 douyin cookies but no login-session marker (sessionid/sid_tt/uid_tt/sid_guard).",
         "恢复动作：Log in in the dedicated work browser window, then retry."
       ]
     },
@@ -275,7 +276,7 @@
           "vizzakeyboard 使用 K Crew 的 Dr Rick Trager Chase Theme 创作的 S’mores cookie #faster #whisper #baking #fyp #viral",
           "Craig Christopher 使用 Craig Christopher 的 original sound - Craig Christopher 创作的 faster-whisper: free captions with every word timed Comment TOOLS and I'll send ",
           "WorksmartOS 使用 WorksmartOS 的 original sound 创作的 faster-whisper: up to 4x OpenAI Whisper The free, MIT-licensed faster-whisper project (about 26,600 GitHub stars",
-          "Halnos AI 使用 Halnos AI 的 original sound - Halnos AI 创作的 Same Whisper. 7x the speed. One line of code to swap. Faster Whisper is the same model with a different "
+          "🎞️CinephileASMR💤 使用 🎞️CinephileASMR💤 的 original sound 创作的 ASMR Fastest Whispering(True Story) #ASMR #relaxation #asmrsounds #cinephileasmr"
         ],
         "relevance": {
           "relevant": 5,
@@ -328,17 +329,17 @@
         "engine": "work-browser",
         "count": 3,
         "titles": [
+          "Nur Dito Kartiko",
           "TechMind AI",
-          "The Workflow Lab",
-          "Ada Ships It"
+          "The Workflow Lab"
         ],
         "relevance": {
-          "relevant": 3,
+          "relevant": 2,
           "of": 3,
           "ratios": [
+            0,
             1,
-            1,
-            0.5
+            1
           ]
         },
         "errors": [],
@@ -348,7 +349,7 @@
         "status": "ok",
         "via": "platform-cleaned",
         "title": "Facebook",
-        "chars": 95,
+        "chars": 101,
         "truncated": false,
         "extractorStrategy": "platform-cleaned",
         "extractorFallback": true,
@@ -410,25 +411,28 @@
         "detail"
       ],
       "search": {
-        "status": "blocked",
+        "status": "ok",
         "engine": "work-browser",
-        "count": 0,
-        "titles": [],
-        "relevance": {
-          "relevant": 0,
-          "of": 0,
-          "ratios": []
-        },
-        "errors": [
-          {
-            "status": "blocked",
-            "reason": "human-verification",
-            "notes": [
-              "Platform shows a captcha, network-risk or human-verification page. Stop here and ask the user to complete it manually in the work browser; do not retry with evasion.",
-              "恢复动作：Open this platform in the dedicated work browser, finish verification by hand, then retry."
-            ]
-          }
+        "count": 5,
+        "titles": [
+          "J. Langley",
+          "Fusion Scribe - Using a custom Whisper model",
+          "It will disappear in a whisper",
+          "FasterWhisper & CUDA Setup",
+          "FusionVoice - How to create longer TTS audio files faster using the Studio"
         ],
+        "relevance": {
+          "relevant": 4,
+          "of": 5,
+          "ratios": [
+            0,
+            0.5,
+            0.5,
+            1,
+            1
+          ]
+        },
+        "errors": [],
         "notes": []
       },
       "detail": {
@@ -444,11 +448,8 @@
           "Public metadata only. Use scope=user-session for the logged-in page, or mode=media for audio/video/subtitles."
         ]
       },
-      "verdict": "degraded:search:blocked",
-      "recovery": [
-        "Platform shows a captcha, network-risk or human-verification page. Stop here and ask the user to complete it manually in the work browser; do not retry with evasion.",
-        "恢复动作：Open this platform in the dedicated work browser, finish verification by hand, then retry."
-      ]
+      "verdict": "pass",
+      "recovery": []
     }
   ]
 }

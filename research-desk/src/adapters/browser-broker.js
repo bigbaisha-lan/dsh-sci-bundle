@@ -79,7 +79,7 @@ function localJson(port, pathname, method = 'GET', timeoutMs = 2500) {
 export async function probeWorkBrowserEndpoint(port) {
   const version = await localJson(Number(port), '/json/version', 'GET', 900);
   if (!version.ok) return { up: false, error: version.error ?? `http-${version.statusCode}` };
-  return { up: true, browser: version.data?.Browser ?? null, protocolVersion: version.data?.ProtocolVersion ?? null };
+  return { up: true, browser: version.data?.Browser ?? null, protocolVersion: version.data?.ProtocolVersion ?? null, webSocketDebuggerUrl: version.data?.webSocketDebuggerUrl ?? '' };
 }
 
 function readMarker(profileDir) {

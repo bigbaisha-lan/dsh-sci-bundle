@@ -26,6 +26,9 @@ import {
   frameArtifactPath, normalizeChapters, buildTranscriptView,
 } from '../adapters/media.js';
 import { transcribeWithHostAsr, transcribeWithFasterWhisper, canonicalAsrMode } from '../adapters/asr.js';
+import { routeAsrModel } from '../adapters/asr-faster-whisper.js';
+import { inspectAligner, alignTranscript } from '../adapters/alignment.js';
+import { describeFrames } from '../adapters/vlm.js';
 import { ocrImages } from '../adapters/ocr.js';
 import { extractPdfStructure, buildSpec } from '../adapters/pdf.js';
 import { diagnoseDocument, analyseParagraph, analyseGap, splitSections } from '../core/lint.js';
@@ -61,7 +64,8 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
   // Seams for offline tests: production callers need not pass mediaDeps.
   const deps = {
     findBinaries, ytdlpProbe, retrieveByUrl, frameStatsAt, ytdlpResolveStream,
-    detectSceneCuts, transcribeWithHostAsr, transcribeWithFasterWhisper, ocrImages, ...mediaDeps,
+    detectSceneCuts, transcribeWithHostAsr, transcribeWithFasterWhisper, ocrImages,
+    alignTranscript, describeFrames, ...mediaDeps,
   };
   /* ------------------------------------------------------------- rd_video */
 
@@ -114,6 +118,10 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
           }
         }
         if (r?.flags) out.push(`标记：${r.flags.length > 0 ? r.flags.join(', ') : '无'}`);
+        if (r?.layerReport) {
+          const L = r.layerReport;
+          out.push(`分层读取：L0 ${L.L0_media.status} · L1 字幕 ${L.L1_subtitles.status}(${L.L1_subtitles.segments}) · L2 ASR ${L.L2_asr.status}[route=${L.L2_asr.route?.group ?? 'none'}/${L.L2_asr.route?.model ?? '-'}, ${L.L2_asr.route?.reason ?? '-'}] · L3 时间 ${L.L3_alignment.timestampQuality}(${L.L3_alignment.aligner}) · L4 帧 ${L.L4_visual.framesAccepted} / OCR ${L.L4_visual.ocr.engine} / VLM ${L.L4_visual.vlm.status} · L5 融合 ${L.L5_fusion.selectedTranscript}`);
+        }
         if (r?.chapters?.length > 0) out.push(`章节 ${r.chapters.length}：${r.chapters.slice(0, 8).map((c) => `${c.title}@${c.tStart}s`).join('；')}`);
         if (r?.steps?.length > 0) out.push(`步骤 ${r.steps.length}：`, ...r.steps.slice(0, 6).map((s) => `· ${s.order}. [${s.tStart}s] ${s.text}（${s.provesBy}）`));
         if (r?.flags?.includes('no-transcript')) out.push('没有转录：不产出 claim/supports/steps；可提供字幕文件，或配置 asr=host / asr=faster-whisper 后重试 op=pack。');
@@ -304,6 +312,77 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
           asr: asrInfo,
           asrPartial: asrInfo.status === STATUS.PARTIAL || (Array.isArray(asrInfo.failures) && asrInfo.failures.length > 0),
         });
+        const acceptedFrames = frames.filter((f) => f && f.accepted !== false && typeof f.framePath === 'string' && f.framePath !== '').length;
+        // L2 language routing audit (which local model was selected by language).
+        const textSample = segments.slice(0, 8).map((s) => String(s.text ?? '')).join(' ');
+        const cjkChars = (textSample.match(/[\p{Script=Han}]/gu) ?? []).length;
+        const latinChars = (textSample.match(/[A-Za-z]/gu) ?? []).length;
+        const detectedLanguage = runtimeCfg.asrLanguage && runtimeCfg.asrLanguage !== 'auto'
+          ? runtimeCfg.asrLanguage
+          : (cjkChars > latinChars ? 'zh' : latinChars > cjkChars ? 'en' : 'auto');
+        const routed = routeAsrModel(runtimeCfg, { language: detectedLanguage });
+        const asrLanguageRoute = {
+          language: routed.language, group: routed.group, mode: routed.mode,
+          engine: asrRoute === 'host' ? 'host-local' : asrRoute === 'faster-whisper' ? 'faster-whisper' : 'none',
+          model: routed.modelPath ? path.basename(routed.modelPath) : null,
+          source: routed.source, reason: routed.reason,
+          detectedFrom: runtimeCfg.asrLanguage && runtimeCfg.asrLanguage !== 'auto' ? 'config' : (detectedLanguage === 'auto' ? 'auto' : 'transcript-sample'),
+          appliedToThisRun: Boolean(runtimeCfg.asrLanguage && runtimeCfg.asrLanguage !== 'auto'),
+        };
+        // L3 forced alignment / honest timestamp quality.
+        const alignerInfo = inspectAligner(runtimeCfg);
+        const alignment = await deps.alignTranscript({
+          segments, wordsTotal: card.transcript?.wordsTotal ?? 0,
+          language: routed.language, cfg: runtimeCfg, signal,
+        }).catch(() => ({ status: STATUS.PARTIAL, timestampQuality: 'segment', aligner: 'none', aligned: false, reason: 'alignment-error' }));
+        if (alignment.timestampQuality === 'segment' && card.transcript) card.transcript.timestampPrecision = 'segment';
+        // L4 optional local VLM descriptions (only when a local model is configured).
+        const acceptedPaths = frames.filter((f) => f.accepted && typeof f.framePath === 'string' && f.framePath !== '').map((f) => f.framePath);
+        let vlmInfo = { status: STATUS.UNSUPPORTED, engine: 'none', model: null, reason: 'no-local-vlm-model', results: [] };
+        if (acceptedPaths.length > 0 && runtimeCfg.vlmEnabled !== false) {
+          try {
+            const v = await deps.describeFrames(acceptedPaths.slice(0, 4), runtimeCfg, { signal, timeoutMs: 120000 });
+            vlmInfo = { ...v, results: (v.results ?? []).map(({ path: p, text, confidence, error }) => ({ path: p, text, ...(confidence !== undefined ? { confidence } : {}), ...(error ? { error } : {}) })) };
+            const byPath = new Map((v.results ?? []).map((x) => [x.path, x]));
+            for (const f of frames) {
+              const hit = f.framePath ? byPath.get(f.framePath) : null;
+              if (hit && typeof hit.text === 'string' && hit.text.trim() !== '') f.vlmDescription = hit.text;
+            }
+          } catch { /* VLM is optional; never invent a description */ }
+        }
+        // L5 fusion: source-kind priority + OCR-to-ASR hotword suggestion.
+        // Hotwords are *suggested*, not silently re-decoded in the same pass.
+        const ocrTerms = [...new Set(
+          frames.flatMap((f) => String(f.ocrText ?? '').split(/\s+/u))
+            .map((s) => s.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
+            .filter((s) => /[\p{Script=Han}]/u.test(s) && s.length >= 2 && s.length <= 12),
+        )].slice(0, 20);
+        const fusion = {
+          priority: ['human-cc', 'platform-original-auto-cc', 'local-asr', 'ocr-frame-text', 'vlm-frame-description'],
+          selectedTranscript: transcriptSource,
+          ocrLines: frames.filter((f) => typeof f.ocrText === 'string').length,
+          ocrAvgConfidence: (() => {
+            const c = frames.filter((f) => Number.isFinite(f.ocrAvgConfidence)).map((f) => f.ocrAvgConfidence);
+            return c.length > 0 ? Number((c.reduce((a, b) => a + b, 0) / c.length).toFixed(4)) : null;
+          })(),
+          vlmFrames: frames.filter((f) => typeof f.vlmDescription === 'string').length,
+          suggestedAsrHotwords: ocrTerms.join(', ').slice(0, 800) || null,
+          note: 'OCR terms are suggested as ASR hotwords for a future second decode, not silently applied; no layer scores are invented.',
+        };
+        const layerReport = {
+          L0_media: { status: yt.status === STATUS.OK ? STATUS.OK : yt.status, engine: 'yt-dlp', durationSec, chapters: chapters.length },
+          L1_subtitles: { status: subtitleSegments.length > 0 ? STATUS.OK : STATUS.EMPTY, source: subtitleSegments.length > 0 ? 'ytdlp' : 'none', segments: subtitleSegments.length },
+          L2_asr: { status: asrInfo.used ? STATUS.OK : (asrInfo.status ?? STATUS.EMPTY), route: asrLanguageRoute, coverage: card.transcript?.coverage ?? null, used: Boolean(asrInfo.used) },
+          L3_alignment: { status: alignment.status ?? STATUS.UNSUPPORTED, timestampQuality: alignment.timestampQuality ?? 'segment', aligner: alignment.aligner ?? 'none', aligned: Boolean(alignment.aligned), reason: alignment.reason ?? null, probe: alignerInfo.status },
+          L4_visual: {
+            status: acceptedFrames.length > 0 ? STATUS.OK : STATUS.EMPTY,
+            mode: explicitTimes ? 'explicit' : 'auto(scene+semantic+uniform)',
+            framesAccepted: acceptedFrames, framesCandidate: frames.length,
+            ocr: { status: fusion.ocrLines > 0 ? STATUS.OK : STATUS.UNSUPPORTED, engine: fusion.ocrLines > 0 ? 'rapidocr' : 'none', lines: fusion.ocrLines, avgConfidence: fusion.ocrAvgConfidence },
+            vlm: { status: vlmInfo.status, engine: vlmInfo.engine ?? 'none', model: vlmInfo.model ?? null, frames: fusion.vlmFrames, reason: vlmInfo.reason ?? null },
+          },
+          L5_fusion: fusion,
+        };
         // When frames could not be extracted, say so explicitly (and why).
         if (!gateImplemented) {
           card.flags.push('no-frames-extracted');
@@ -317,12 +396,11 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
           card.flags.push(asrInfo.status === STATUS.EMPTY ? `asr-empty:${reason}` : `asr-unavailable:${reason}`);
         }
         card.credibilityFlags = [...card.flags];
-        const acceptedFrames = frames.filter((f) => f && f.accepted !== false && typeof f.framePath === 'string' && f.framePath !== '').length;
         const degraded = [];
         if (segments.length === 0) degraded.push('no-transcript');
         if (acceptedFrames === 0) degraded.push('no-accepted-frames');
         const packStatus = degraded.length === 0 ? STATUS.OK : degraded.length === 2 ? STATUS.UNSUPPORTED : STATUS.PARTIAL;
-        return { op: 'pack', status: packStatus, result: { ...card, asr: asrInfo, sourceStatus: yt.status, degraded, acceptedFrames } };
+        return { op: 'pack', status: packStatus, result: { ...card, asr: asrInfo, sourceStatus: yt.status, degraded, acceptedFrames, asrLanguageRoute, alignment, layerReport } };
       } catch (error) {
         return { op: args.op, status: STATUS.ERROR, result: { error: String(error?.message ?? error).slice(0, 300) } };
       }

@@ -18,7 +18,7 @@ import path from 'node:path';
 import { pruneExpiredArtifacts } from '../core/hygiene.js';
 import { retrieveByUrl, retrieveWeb, failedItem, item } from '../adapters/retrieve.js';
 import { retrieveViaCdp } from '../adapters/cdp.js';
-import { getPlatform, platformFromUrl, PLATFORM_IDS, isHostAllowedForPlatform } from '../adapters/platform-registry.js';
+import { getPlatform, platformFromUrl, PLATFORM_IDS, isHostAllowedForPlatform, countRelevantResults } from '../adapters/platform-registry.js';
 import {
   searchGithub, searchPlatformBrowser, retrievePlatformUrl, openPlatformSession, retrievePlatformMedia,
 } from '../adapters/platform-access.js';
@@ -26,6 +26,8 @@ import { registerTool, renderText, jsonSchema } from './tool-kit.js';
 import { resolveKey, workdirFor } from './search-tools.js';
 import { findBinaries } from '../adapters/media.js';
 import { ocrImages, ocrPdfPages } from '../adapters/ocr.js';
+import { inspectSessionCookies, clearSessionCookieCache, LOGIN_MARKERS } from '../adapters/session-health.js';
+import { workBrowserSettings } from '../adapters/browser-broker.js';
 import { transportRequest } from '../adapters/transport.js';
 import { assertPublicHttpUrl } from '../adapters/url-policy.js';
 
@@ -106,7 +108,11 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
           return lines.join('\n');
         }
         if (v.mode === 'session') {
-          return [`rd_retrieve(session): ${v.status} · ${v.platform ?? ''}`, ...(v.notes ?? []).map((n) => `· ${n}`), ...(v.errors ?? []).map((e) => `· ${e.status}: ${e.reason}${e.notes ? ` — ${e.notes.join('; ')}` : ''}`)].join('\n');
+          return [
+            `rd_retrieve(session): ${v.status} · ${v.platform ?? ''}${v.sessionReady === true ? ' · 会话已确认就绪' : v.sessionReady === false ? ' · 会话未就绪（等待用户在专用窗口登录）' : ''}`,
+            ...(v.notes ?? []).map((n) => `· ${n}`),
+            ...(v.errors ?? []).map((e) => `· ${e.status}: ${e.reason}${e.notes ? ` — ${e.notes.join('; ')}` : ''}`),
+          ].join('\n');
         }
         if (v.mode === 'media') {
           const out = [`rd_retrieve(media): ${v.status} · ${v.platform ?? '?'} · kind=${v.kind ?? ''}`];
@@ -120,6 +126,7 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
         if (v.mode === 'search') {
           const out = [`rd_retrieve(search) ${v.status} · platform=${v.platform ?? 'auto'} · engine=${v.engine ?? '?'}`];
           if (v.diagnostics?.fallback) out.push(`· host fallback: ${v.diagnostics.fallback}`);
+          if (v.diagnostics?.preflightMs !== undefined) out.push(`· preflight: ${v.diagnostics.preflightMs} ms${v.diagnostics.cookieInfo ? ` · cookies ${v.diagnostics.cookieInfo.cookieCount ?? 0}, login=${v.diagnostics.cookieInfo.hasLoginMarkers ? 'yes' : 'no'}` : ''}`);
           for (const e of v.errors ?? []) out.push(`· ${e.status}: ${e.reason}${e.notes ? ` — ${e.notes.join('; ')}` : ''}`);
           for (const it of v.items ?? []) {
             const text = it.content?.text ? ` — ${String(it.content.text).replace(/\s+/g, ' ').slice(0, 160)}` : '';
@@ -163,7 +170,34 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
       if (mode === 'session') {
         if (!args.platform || getPlatform(args.platform) === null || getPlatform(args.platform).id === 'web') return fail(STATUS.ERROR, 'platform is required for mode=session', [`Supported: ${PLATFORM_IDS.filter((x) => x !== 'web').join(', ')}`]);
         const r = await openPlatformSession(args.platform, cfg);
-        return { mode, status: r.status, platform: r.platform ?? args.platform, item: {}, discovery: {}, urls: r.url ? [r.url] : [], notes: r.notes ?? [], errors: r.status === STATUS.OK ? [] : [{ status: r.status, reason: r.reason ?? 'work-browser-unavailable', notes: r.notes ?? [] }], browser: r.browser ?? {}, ...(r.needsUserAction ? { needsUserAction: true } : {}) };
+        const pid = r.platform ?? args.platform;
+        const expected = LOGIN_MARKERS[pid] ?? [];
+        let sessionReady = false;
+        let sessionInfo = null;
+        if (r.status === STATUS.OK && expected.length > 0) {
+          // Poll cookie *names* only for up to 20s so the user gets immediate
+          // confirmation after logging in the dedicated window. Never reads
+          // cookie values, passwords or form content.
+          for (let i = 0; i < 10; i += 1) {
+            clearSessionCookieCache();
+            const c = await inspectSessionCookies(cfg, { ttlMs: 0 }).catch(() => null);
+            sessionInfo = c?.platforms?.[pid] ?? null;
+            if (sessionInfo?.hasLoginMarkers) { sessionReady = true; break; }
+            if (exec?.signal?.aborted) break;
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+          }
+        }
+        const profile = workBrowserSettings(cfg).profileDir;
+        const notes = [
+          ...(r.notes ?? []),
+          `专用工作浏览器配置目录：${profile}。只在这个窗口登录；日常 Edge 浏览器的登录不会同步到这里。`,
+          ...(sessionReady ? [`会话已确认（检测到 ${sessionInfo.loginMarkersPresent.join(', ')}），现在重试检索即可。`] : (expected.length > 0 ? [`尚未检测到 ${pid} 登录态标记（${expected.join(' / ')}）；请在专用窗口完成后再试。`] : [])),
+        ];
+        return {
+          mode, status: r.status, platform: pid, item: {}, discovery: {}, urls: r.url ? [r.url] : [],
+          notes, errors: r.status === STATUS.OK ? [] : [{ status: r.status, reason: r.reason ?? 'work-browser-unavailable', notes: r.notes ?? [] }],
+          browser: r.browser ?? {}, sessionReady, ...(r.needsUserAction || !sessionReady ? { needsUserAction: true } : {}),
+        };
       }
 
       if (mode === 'media') {
@@ -308,12 +342,19 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
                   if (fallbackItems.length >= maxResults) break;
                 }
                 if (fallbackItems.length > 0) {
-                  return {
-                    mode, status: STATUS.OK, platform: platformId, engine: 'host-web-search-fallback', items: fallbackItems, query,
-                    urls: fallbackItems.map((x) => x.canonicalUrl ?? x.url), discovery: { hostTools: hostToolNames(ctx, exec?.agent) },
-                    notes: [`${fallbackDef.name} platform page was unavailable (${r.status}); used host web_search restricted to ${siteFilter}. These are lead-only results, not logged-in search.`],
-                    errors: [],
-                  };
+                  const relevant = countRelevantResults(fallbackItems, query);
+                  if (relevant < 1) {
+                    fallbackDiag += `;off-topic:${fallbackItems.length}`;
+                    // Do not return "ok" with irrelevant on-domain leads: that
+                    // wastes the user's time and hides the real gate.
+                  } else {
+                    return {
+                      mode, status: STATUS.OK, platform: platformId, engine: 'host-web-search-fallback', items: fallbackItems, query,
+                      urls: fallbackItems.map((x) => x.canonicalUrl ?? x.url), discovery: { hostTools: hostToolNames(ctx, exec?.agent) },
+                      notes: [`${fallbackDef.name} platform page was unavailable (${r.status}); used host web_search restricted to ${siteFilter}. These are lead-only results, not logged-in search.`],
+                      errors: [],
+                    };
+                  }
                 }
                 fallbackDiag += `;items:${fallbackItems.length}`;
               } catch (e) { fallbackDiag = `exception:${String(e?.message ?? e).slice(0, 120)}`; /* fall through to honest browser error */ }
@@ -321,7 +362,7 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
               fallbackDiag = `skipped:${hostToolNames(ctx, exec?.agent).join(',') || 'no-host-tools'}`;
             }
           }
-          return { mode, status: r.status, platform: platformId, engine: r.engine, items: r.items ?? [], query, urls: (r.items ?? []).map((x) => x.canonicalUrl ?? x.url), discovery: {}, errors: r.errors ?? [], diagnostics: { ...(r.diagnostics ?? {}), ...(fallbackDiag ? { fallback: fallbackDiag } : {}) }, ...(r.browser ? { browser: r.browser } : {}) };
+          return { mode, status: r.status, platform: platformId, engine: r.engine, items: r.items ?? [], query, urls: (r.items ?? []).map((x) => x.canonicalUrl ?? x.url), discovery: {}, errors: r.errors ?? [], diagnostics: { ...(r.diagnostics ?? {}), ...(fallbackDiag ? { fallback: fallbackDiag } : {}) }, ...(r.browser ? { browser: r.browser } : {}), ...(r.needsUserAction ? { needsUserAction: true, sessionPlatform: r.sessionPlatform ?? platformId } : {}) };
         }
         // Generic web discovery: delegate to host discovery tools (never duplicate web search engines).
         const hostTools = hostToolNames(ctx, exec?.agent);

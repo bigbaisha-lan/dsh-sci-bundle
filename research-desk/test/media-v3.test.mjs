@@ -200,6 +200,8 @@ async function rdVideoDefinition(cfg, workdir, overrides = {}) {
     ytdlpResolveStream: async () => ({ status: 'ok', url: 'https://example.org/direct' }),
     transcribeWithHostAsr: async () => { throw new Error('host ASR must not be called'); },
     transcribeWithFasterWhisper: async () => { throw new Error('local ASR must not be called'); },
+    alignTranscript: async ({ wordsTotal = 0 }) => ({ status: 'ok', timestampQuality: wordsTotal > 0 ? 'word-engine' : 'segment', aligner: wordsTotal > 0 ? 'faster-whisper' : 'none', aligned: false }),
+    describeFrames: async () => ({ status: 'unsupported', ok: false, reason: 'no-local-vlm-model', engine: 'none', results: [] }),
     ...overrides,
   };
   registerMediaWritingTools(ctx, { withLedger: async () => ({}), cfg, mediaDeps: deps });

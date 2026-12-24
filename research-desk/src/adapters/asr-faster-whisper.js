@@ -94,11 +94,39 @@ function defaultRuntimeProbe(pythonPath) {
  * Read-only inspection. Never starts the worker, loads a model, downloads or
  * transcribes. Missing config/files is an honest capability answer.
  */
+/**
+ * L2 language routing: pick the local CTranslate2 model directory by language
+ * without ever downloading anything. Explicit `asrZhModelPath` /
+ * `asrEnModelPath` override the default `asrModelPath` per language group.
+ */
+export function routeAsrModel(cfg = {}, { language = 'auto', existsSync = fs.existsSync } = {}) {
+  const lang = normalizeAsrLanguage(language).value ?? 'auto';
+  const base = typeof cfg?.asrModelPath === 'string' ? cfg.asrModelPath.trim() : '';
+  const zh = typeof cfg?.asrZhModelPath === 'string' ? cfg.asrZhModelPath.trim() : '';
+  const en = typeof cfg?.asrEnModelPath === 'string' ? cfg.asrEnModelPath.trim() : '';
+  const mode = cfg?.asrLanguageRoute === 'off' ? 'off' : 'auto';
+  const group = ['zh', 'yue'].includes(lang) ? 'zh' : lang === 'en' ? 'en' : 'other';
+  if (mode === 'off') return { mode, language: lang, group, modelPath: base || '', source: 'default', reason: 'routing-disabled' };
+  const chosen = group === 'zh' ? (zh || base) : group === 'en' ? (en || base) : base;
+  const source = group === 'zh' && zh ? 'asrZhModelPath' : group === 'en' && en ? 'asrEnModelPath' : 'asrModelPath';
+  const exists = chosen ? existsSync(path.resolve(chosen)) : false;
+  return {
+    mode, language: lang, group,
+    modelPath: chosen || '',
+    source,
+    exists,
+    reason: chosen === '' ? 'no-model-configured'
+      : source !== 'asrModelPath' ? `language-route:${group}`
+        : !exists ? 'configured-model-missing' : 'single-model-fallback',
+  };
+}
+
 export function inspectLocalAsr(cfg = {}, { probeRuntime = defaultRuntimeProbe, existsSync = fs.existsSync } = {}) {
   const mode = canonicalAsrMode(cfg?.asr);
   const pythonRaw = typeof cfg?.asrPythonPath === 'string' ? cfg.asrPythonPath.trim() : '';
-  const modelRaw = typeof cfg?.asrModelPath === 'string' ? cfg.asrModelPath.trim() : '';
   const languageInfo = normalizeAsrLanguage(cfg?.asrLanguage);
+  const route = routeAsrModel(cfg, { language: languageInfo.value ?? 'auto', existsSync });
+  const modelRaw = route.modelPath ? path.resolve(route.modelPath) : '';
   const timeoutMs = normalizeAsrTimeout(cfg?.asrTimeoutMs);
   const base = {
     backend: 'faster-whisper',
@@ -115,6 +143,7 @@ export function inspectLocalAsr(cfg = {}, { probeRuntime = defaultRuntimeProbe, 
     modelPath: modelRaw ? path.resolve(modelRaw) : null,
     missingModelFiles: [],
     language: languageInfo.value ?? 'auto',
+    route,
     timeoutMs,
     vadFilter: true,
     wordTimestamps: true,

@@ -16,6 +16,7 @@ import {
   countRelevantResults,
 } from './platform-registry.js';
 import { browsePage, ensureWorkBrowser, newTarget, classifyGate } from './browser-broker.js';
+import { preflightBrowserSearch, recoveryNote } from './session-health.js';
 import {
   item, failedItem, retrieveGithub, retrieveYoutube, retrieveBilibili, retrieveX,
 } from './retrieve.js';
@@ -84,6 +85,23 @@ export async function searchPlatformBrowser(platform, query, { cfg, maxResults =
   const limit = Math.min(Math.max(1, Number(maxResults) || 10), 20);
   const candidates = [{ url: def.searchUrl(query), kind: 'work-browser' }];
   for (const makeUrl of def.fallbackSearchUrls ?? []) candidates.push({ url: makeUrl(query), kind: 'work-browser-discovery' });
+  // Fast preflight: one short page read (~2-6s, no scroll). A login/captcha/
+  // region gate fails immediately with exact recovery instead of burning
+  // minutes on scroll/retry loops. On success its harvest is reused as the
+  // first attempt, so healthy platforms pay zero extra navigation.
+  const pre = await preflightBrowserSearch(def.id, candidates[0].url, cfg, { signal });
+  if (signal?.aborted) return { status: STATUS.ERROR, engine: 'work-browser', items: [], errors: [{ status: STATUS.ERROR, reason: 'aborted', notes: ['Operation cancelled.'] }] };
+  if (pre.status !== STATUS.OK) {
+    const reason = pre.gate?.reason ?? pre.reason ?? 'blocked';
+    const notes = recoveryNote(def.id, pre, pre.cookieInfo);
+    return {
+      status: pre.status, engine: 'work-browser', items: [],
+      errors: [{ status: pre.status, reason, notes }],
+      diagnostics: pre.diagnostics,
+      browser: { port: pre.browser?.port, launched: pre.browser?.launched },
+      ...(pre.status === STATUS.LOGIN_REQUIRED ? { needsUserAction: true, sessionPlatform: def.id } : {}),
+    };
+  }
   let lastFailure = null; let lastEmpty = null;
   for (const candidate of candidates) {
     let r = null; let results = []; let relevant = 0; let attempts = 0;
@@ -92,14 +110,18 @@ export async function searchPlatformBrowser(platform, query, { cfg, maxResults =
     // settle — but never retry a captcha/login/region/rate gate.
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       attempts = attempt;
-      // eslint-disable-next-line no-await-in-loop
-      r = await browsePage(cfg, {
-        url: candidate.url, scrollSteps: def.scrollSteps ?? 1,
-        settleMs: (def.settleMs ?? 4500) + (attempt - 1) * 2500,
-        timeoutMs: 32000 + (attempt - 1) * 8000,
-        beforeHarvestExpression: buildBeforeHarvestExpression(def, 'search'),
-        signal,
-      });
+      if (candidates[0] === candidate && attempt === 1) {
+        r = pre;
+      } else {
+        // eslint-disable-next-line no-await-in-loop
+        r = await browsePage(cfg, {
+          url: candidate.url, scrollSteps: def.scrollSteps ?? 1,
+          settleMs: (def.settleMs ?? 4500) + (attempt - 1) * 2500,
+          timeoutMs: 32000 + (attempt - 1) * 8000,
+          beforeHarvestExpression: buildBeforeHarvestExpression(def, 'search'),
+          signal,
+        });
+      }
       if (signal?.aborted) return { status: STATUS.ERROR, engine: 'work-browser', items: [], errors: [{ status: STATUS.ERROR, reason: 'aborted', notes: ['Operation cancelled.'] }] };
       if (r.status !== STATUS.OK) {
         const transient = r.status === STATUS.TIMEOUT || r.status === STATUS.ERROR || r.reason === 'browse-failed';
@@ -120,9 +142,10 @@ export async function searchPlatformBrowser(platform, query, { cfg, maxResults =
         : r.gate?.type === 'rate_limited' ? STATUS.RATE_LIMITED
           : (r.status === STATUS.BLOCKED ? STATUS.BLOCKED : r.status);
       lastFailure = {
-        status: gateStatus, engine: 'work-browser', items: [], errors: [{ status: gateStatus, reason: gateReason, notes: r.gate ? [r.gate.note, ...(r.gate.action ? [`恢复动作：${r.gate.action}`] : [])] : (r.notes ?? []) }],
+        status: gateStatus, engine: 'work-browser', items: [], errors: [{ status: gateStatus, reason: gateReason, notes: recoveryNote(def.id, r, r.cookieInfo ?? pre.cookieInfo) }],
         browser: { port: r.browser?.port, launched: r.browser?.launched },
       };
+      if (gateStatus === STATUS.LOGIN_REQUIRED || gateStatus === STATUS.BLOCKED) break;
       continue;
     }
     const discoveryOnly = candidate.kind === 'work-browser-discovery';
