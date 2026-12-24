@@ -401,7 +401,7 @@ async function evaluateValue(conn, expression, timeoutMs = 30000) {
  */
 export async function browsePage(cfg = {}, {
   url, scrollSteps = 0, settleMs = 2500, timeoutMs = 30000, harvestExpression = HARVEST_EXPRESSION,
-  keepOpen = false, beforeHarvestExpression = '', signal,
+  keepOpen = false, beforeHarvestExpression = '', harvestEachScroll = false, signal,
 } = {}) {
   const pause = (ms) => {
     if (signal?.aborted) return Promise.resolve();
@@ -446,15 +446,35 @@ export async function browsePage(cfg = {}, {
     if (typeof beforeHarvestExpression === 'string' && beforeHarvestExpression.trim() !== '') {
       await evaluateValue(conn, beforeHarvestExpression, timeoutMs).catch(() => null);
     }
+    // Virtualized/lazy feeds recycle earlier DOM nodes as we scroll; when
+    // `harvestEachScroll` is on, merge links seen at every step (deduped by
+    // href, keeping the richest context) instead of only the final viewport.
+    const merged = harvestEachScroll ? new Map() : null;
+    const addLinks = (arr) => {
+      for (const l of arr ?? []) {
+        if (!l?.href) continue;
+        const prev = merged.get(l.href);
+        if (!prev || String(l.context ?? '').length > String(prev.context ?? '').length) merged.set(l.href, l);
+      }
+    };
     for (let i = 0; i < Math.max(0, scrollSteps); i += 1) {
       await evaluateValue(conn, 'window.scrollBy(0, Math.max(window.innerHeight * 0.9, 500)); true', 5000).catch(() => false);
       // eslint-disable-next-line no-await-in-loop
       await pause(1800);
       checkAbort();
+      if (merged) {
+        // eslint-disable-next-line no-await-in-loop
+        const snap = await evaluateValue(conn, harvestExpression, Math.min(timeoutMs, 10000)).catch(() => null);
+        addLinks(snap?.links);
+      }
     }
     checkAbort();
     const data = await evaluateValue(conn, harvestExpression, timeoutMs);
     if (!data || typeof data !== 'object') throw new Error('empty-page-harvest');
+    if (merged) {
+      addLinks(data.links);
+      if (merged.size > 0) data.links = [...merged.values()];
+    }
     const gate = classifyGate({ url: String(data.url || url), title: String(data.title || ''), text: String(data.text || '') });
     return { status: gate ? (gate.type === 'login' ? 'login_required' : 'blocked') : 'ok', gate, page: data, finalUrl: data.url || url, browser: { port, launched: browser.launched, proxy: browser.proxy } };
   } catch (error) {

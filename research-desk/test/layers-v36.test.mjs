@@ -101,10 +101,47 @@ test('Session health: login markers are checked by name only; Douyin fails fast 
   clearSessionCookieCache();
   assert.ok((LOGIN_MARKERS.douyin ?? []).includes('sessionid'));
   assert.ok(STRICT_LOGIN_SEARCH.has('douyin'));
-  const c = await inspectProfileCookieNames({ browserProfileDir: 'C:/definitely-missing-profile' });
+  const missingProfile = path.join(os.tmpdir(), 'rd-missing-profile-for-test');
+  const c = await inspectProfileCookieNames({ browserProfileDir: missingProfile });
   assert.equal(c.available, false);
-  const r = await searchPlatformBrowser('douyin', 'faster whisper', { cfg: { browserProfileDir: 'C:/definitely-missing-profile' } });
+  const r = await searchPlatformBrowser('douyin', 'faster whisper', { cfg: { browserProfileDir: missingProfile, cdpPort: 59999 } });
   assert.equal(r.status, 'login_required');
   assert.ok((r.diagnostics?.preflightMs ?? 9999) < 2000, 'login wall must fail fast, not after long scrolling');
   assert.match((r.errors?.[0]?.notes ?? []).join(' '), /登录态标记/);
+});
+
+test('L3 English alignment: language-aware model dirs and free VLM backend selection', async () => {
+  const { alignModelDirs, inspectAligner } = await import('../src/adapters/alignment.js');
+  const zhDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-zh-'));
+  const enDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rd-en-'));
+  const dirs = alignModelDirs({ asrAlignModelDir: zhDir, asrEnAlignModelDir: enDir });
+  assert.equal(dirs.zh, path.resolve(zhDir));
+  assert.equal(dirs.en, path.resolve(enDir));
+  fs.rmSync(zhDir, { recursive: true, force: true });
+  fs.rmSync(enDir, { recursive: true, force: true });
+  assert.equal(inspectAligner({ alignPythonPath: 'C:/missing/python.exe' }, { language: 'en' }).ready, false);
+  const { inspectVlm } = await import('../src/adapters/vlm.js');
+  const off = await inspectVlm({ vlmBackend: 'off' }, null);
+  assert.equal(off.ready, false);
+  assert.equal(off.reason, 'vlm-disabled');
+  const ctx = {
+    get(name) {
+      if (name === 'agentDefaultModel') return { currentSelection: () => ({ provider: 'paid', model: 'expensive-vl' }) };
+      if (name === 'attachments') return { saveImage: async () => ({ attachmentId: 'x' }) };
+      if (name === 'llm') return {
+        listProviders: () => [{ id: 'workbuddy' }, { id: 'paid' }],
+        listModels: async (p) => p === 'workbuddy' ? [{ id: 'hy4flash-free', inputModalities: ['text', 'image'] }] : [{ id: 'expensive-vl', inputModalities: ['text', 'image'] }],
+        resolveModelInfo: async (p, m) => ({ provider: p, id: m, inputModalities: ['text', 'image'] }),
+        stream: async function* () {},
+      };
+      return null;
+    },
+  };
+  const free = await inspectVlm({ vlmBackend: 'auto' }, ctx);
+  assert.equal(free.ready, true);
+  assert.equal(free.provider, 'workbuddy');
+  assert.equal(free.model, 'hy4flash-free');
+  assert.equal(free.free, true);
+  const explicit = await inspectVlm({ vlmBackend: 'auto', vlmProvider: 'paid', vlmModel: 'expensive-vl' }, ctx);
+  assert.equal(explicit.model, 'expensive-vl');
 });

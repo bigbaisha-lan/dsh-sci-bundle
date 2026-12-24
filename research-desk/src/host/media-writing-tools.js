@@ -55,7 +55,7 @@ function findCachedMedia(workdir, url) {
   const platform = bv ? 'bilibili' : yt ? 'youtube' : '';
   if (!platform) return '';
   const dir = path.join(workdir, '.desk', 'retrieval', 'media', platform);
-  for (const ext of ['.m4a', '.mp3', '.wav', '.mp4']) {
+  for (const ext of ['.m4a', '.mp3', '.wav', '.mp4', '.webm']) {
     const p = path.join(dir, `${id}${ext}`);
     try { if (existsSync(p) && statSync(p).size > 1000) return p; } catch { /* next */ }
   }
@@ -313,7 +313,7 @@ export function registerMediaWritingTools(ctx, { withLedger, cfg, mediaDeps = {}
         // Must run before buildArgumentCards so descriptions reach card.frames.
         const acceptedPaths = frames.filter((f) => f.accepted && typeof f.framePath === 'string' && f.framePath !== '').map((f) => f.framePath);
         let vlmInfo = { status: STATUS.UNSUPPORTED, engine: 'none', model: null, reason: 'no-local-vlm-model', results: [] };
-        if (acceptedPaths.length > 0 && runtimeCfg.vlmEnabled !== false) {
+        if (acceptedPaths.length > 0 && runtimeCfg.vlmEnabled !== false && runtimeCfg.vlmBackend !== 'off') {
           try {
             const v = await deps.describeFrames(acceptedPaths.slice(0, 4), runtimeCfg, { ctx, signal, timeoutMs: 120000 });
             vlmInfo = { ...v, results: (v.results ?? []).map(({ path: p, text, confidence, error, engine, model, sourceKind }) => ({ path: p, text, ...(confidence !== undefined ? { confidence } : {}), ...(engine ? { engine } : {}), ...(model ? { model } : {}), ...(sourceKind ? { sourceKind } : {}), ...(error ? { error } : {}) })) };

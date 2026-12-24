@@ -119,6 +119,7 @@ export async function searchPlatformBrowser(platform, query, { cfg, maxResults =
           settleMs: (def.settleMs ?? 4500) + (attempt - 1) * 2500,
           timeoutMs: 32000 + (attempt - 1) * 8000,
           beforeHarvestExpression: buildBeforeHarvestExpression(def, 'search'),
+          harvestEachScroll: (def.scrollSteps ?? 1) > 1,
           signal,
         });
       }
@@ -131,7 +132,14 @@ export async function searchPlatformBrowser(platform, query, { cfg, maxResults =
       results = cleanBrowserResults(def, r.page, limit);
       relevant = countRelevantResults(results, query);
       const discoveryOnly = candidate.kind === 'work-browser-discovery';
-      if (results.length > 0 && (!discoveryOnly || relevant >= 2)) break;
+      // A no-scroll preflight is not enough for lazy/virtualized feeds: require
+      // at least 2 results (or 2 relevant for discovery fallback) so the full
+      // scroll + incremental harvest attempt still runs.
+      const fromPreflight = candidates[0] === candidate && attempt === 1 && r === pre;
+      const enough = fromPreflight && (def.scrollSteps ?? 1) > 1
+        ? relevant >= 2
+        : (results.length > 0 && (!discoveryOnly || relevant >= 2));
+      if (enough) break;
       // Empty or off-topic: retry once if the budget allows.
     }
     if (r.status !== STATUS.OK) {
@@ -219,7 +227,16 @@ export async function retrievePlatformUrl(url, { platform, scope = 'auto', cfg =
   const publicFn = PUBLIC_DETAIL[def.id] ?? (def.id === 'vimeo' ? retrieveVimeo : null);
   const tryPublic = async () => {
     if (!publicFn) return null;
-    return publicFn(url, { token, web, signal });
+    const first = await publicFn(url, { token, web, signal });
+    // Official public metadata APIs (oEmbed/view) can hit a transient TLS/proxy
+    // reset; one bounded retry on the same compliant endpoint is safe (never
+    // retries login/captcha/geo gates).
+    if (first && (first.capability?.status === STATUS.ERROR || first.capability?.status === STATUS.BLOCKED)) {
+      await new Promise((r) => setTimeout(r, 400));
+      const second = await publicFn(url, { token, web, signal });
+      if (second && (second.capability?.status === STATUS.OK || second.capability?.status === STATUS.PARTIAL)) return second;
+    }
+    return first;
   };
   const tryBrowserOnce = async (attempt = 1) => {
     const r = await browsePage(cfg, {

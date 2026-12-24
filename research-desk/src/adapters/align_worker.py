@@ -43,16 +43,45 @@ def load_ctc(model_dir):
 
 
 def clean_text(text, vocab):
-    """Keep only characters the CTC tokenizer knows; preserve word spaces for Latin."""
+    """Normalize text to CTC vocabulary, returning (target, orig_indices).
+
+    orig_indices[i] is the index into the original text for target char i.
+    Digits/punctuation expand to their spoken-word form ("4.1" -> "FOURPOINTONE")
+    so forced alignment covers actual speech; labels are mapped back to the
+    original text afterwards.
+    """
+    keys = set(vocab)
+    upper_only = any(k.isupper() and len(k) == 1 for k in keys) and not any(k.islower() and len(k) == 1 for k in keys)
+    is_zh = any("\u4e00" <= k <= "\u9fff" for k in keys)
+    src = str(text or "")
+    if upper_only:
+        src = src.upper()
+    digits_en = {"0": "ZERO", "1": "ONE", "2": "TWO", "3": "THREE", "4": "FOUR", "5": "FIVE", "6": "SIX", "7": "SEVEN", "8": "EIGHT", "9": "NINE"}
+    digits_zh = {"0": "零", "1": "一", "2": "二", "3": "三", "4": "四", "5": "五", "6": "六", "7": "七", "8": "八", "9": "九"}
+    punct_en = {".": "POINT", "%": "PERCENT", "+": "PLUS", "/": "SLASH", "&": "AND", "@": "AT", "#": "HASH", "$": "DOLLAR"}
     out = []
-    for ch in str(text or "").lower():
-        if ch in vocab:
+    idx = []
+    for i, ch in enumerate(src):
+        if ch in keys:
             out.append(ch)
-        elif ch.isspace() and " " in vocab:
-            if out and out[-1] != " ":
-                out.append(" ")
-        # punctuation / unknown chars are dropped from the alignment target
-    return "".join(out).strip()
+            idx.append(i)
+        elif ch.isspace() or ch in "|_":
+            continue
+        elif ch in digits_en and not is_zh:
+            for dch in digits_en[ch]:
+                if dch in keys:
+                    out.append(dch)
+                    idx.append(i)
+        elif ch in digits_zh and is_zh:
+            if ch in keys:
+                out.append(ch)
+                idx.append(i)
+        elif ch in punct_en and not is_zh:
+            for pch in punct_en[ch]:
+                if pch in keys:
+                    out.append(pch)
+                    idx.append(i)
+    return "".join(out), idx
 
 
 def ctc_viterbi(log_probs, target_ids, blank_id):
@@ -95,10 +124,10 @@ def align_segment_ctc(processor, model, wav, t_start, t_end, text, sample_rate=1
         return []
     chunk = wav[i0:i1]
     vocab = processor.tokenizer.get_vocab()
-    target = clean_text(text, vocab)
+    target, target_idx = clean_text(text, vocab)
     if not target:
         return []
-    target_ids = [vocab[ch] for ch in target if ch in vocab]
+    target_ids = [vocab[ch] for ch in target]
     blank_id = getattr(processor.tokenizer, "pad_token_id", None)
     if blank_id is None:
         blank_id = vocab.get("<pad>", vocab.get("|", 0))
@@ -118,34 +147,42 @@ def align_segment_ctc(processor, model, wav, t_start, t_end, text, sample_rate=1
         last = tid
     if not tokens:
         return []
+    # Map aligned normalized characters back to original text spans.
     id_to_char = {v: k for k, v in vocab.items()}
-    words = []
-    cur = ""
-    cur_start = None
-    for idx, (tid, frame) in enumerate(tokens):
-        ch = id_to_char.get(tid, "")
+    char_times = []
+    for tid, frame in tokens:
         start = round(i0 / sample_rate + frame * stride_sec, 2)
-        end = round(i0 / sample_rate + (tokens[idx + 1][1] if idx + 1 < len(tokens) else frame + 1) * stride_sec, 2)
+        end = round(i0 / sample_rate + (frame + 1) * stride_sec, 2)
         if end <= start:
             end = round(start + 0.04, 2)
-        if re.match(r"^[a-z0-9]$", ch):
-            if not cur:
-                cur_start = start
-            cur += ch
-            cur_end = end
-            nxt = id_to_char.get(tokens[idx + 1][0], "") if idx + 1 < len(tokens) else ""
-            if not re.match(r"^[a-z0-9]$", nxt):
-                words.append({"word": cur, "start": cur_start, "end": cur_end})
-                cur = ""
+        char_times.append((start, end))
+    # Group by original word spans: Latin/digit sequences stay whole words,
+    # CJK characters are aligned individually.
+    is_zh = is_zh_vocab(vocab)
+    words = []
+    pos = 0
+    while pos < len(text):
+        if text[pos].isspace() or text[pos] in "|_.,;:!?，。！？、；：":
+            pos += 1
+            continue
+        if is_zh and "\u4e00" <= text[pos] <= "\u9fff":
+            end_pos = pos + 1
         else:
-            if cur:
-                words.append({"word": cur, "start": cur_start, "end": end})
-                cur = ""
-            if ch.strip():
-                words.append({"word": ch, "start": start, "end": end})
-    if cur:
-        words.append({"word": cur, "start": cur_start, "end": end})
+            end_pos = pos
+            while end_pos < len(text) and re.match(r"^[A-Za-z0-9.@#%+\-_/']$", text[end_pos], re.I):
+                end_pos += 1
+        if end_pos <= pos:
+            pos += 1
+            continue
+        times = [char_times[k] for k in range(min(len(target_idx), len(char_times))) if pos <= target_idx[k] < end_pos]
+        if times:
+            words.append({"word": text[pos:end_pos], "start": times[0][0], "end": max(t[1] for t in times)})
+        pos = end_pos
     return words
+
+
+def is_zh_vocab(vocab):
+    return any("\u4e00" <= k <= "\u9fff" for k in vocab)
 
 
 def probe(model_dir):

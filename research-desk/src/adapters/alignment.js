@@ -1,14 +1,15 @@
 /**
- * Argument Ledger · L3 forced alignment / timestamp quality (v3.4)
+ * Argument Ledger · L3 forced alignment / timestamp quality (v3.6)
  * ============================================================================
  * Honest, layered timestamp policy:
- *  1. `word-aligned` — optional local wav2vec2 CTC forced alignment via
- *     `align_worker.py` (Viterbi over phoneme/character CTC logits) when
- *     `alignPythonPath`/`asrPythonPath` has transformers+torch+soundfile and
- *     `asrAlignModelDir` points at a local CTC model directory. WhisperX is
- *     also supported when installed. Nothing is downloaded automatically.
- *  2. `word-engine` — the ASR engine already emitted complete word timestamps.
- *  3. `segment` — degradation when neither is available; explicit reason.
+ *  1. `word-aligned` — local wav2vec2 CTC Viterbi forced alignment via
+ *     `align_worker.py` (`local_files_only`, no download). Language-aware:
+ *       - `asrAlignModelDir` (zh / default) and `asrEnAlignModelDir` (en)
+ *       - mixed zh/en audio is aligned per-segment with BOTH models and merged
+ *       - digits/punctuation expand to spoken forms during alignment and are
+ *         mapped back to the original word labels (no invented timestamps)
+ *  2. `word-engine` — ASR engine already emitted complete word timestamps.
+ *  3. `segment` — degradation with explicit reason.
  *
  * @module @research-desk/adapters/alignment
  */
@@ -26,36 +27,48 @@ const WORKER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'align_wo
 const inspectCache = new Map();
 export function clearAlignProbeCache() { inspectCache.clear(); }
 
-/** Read-only probe of optional forced-alignment runtime + local model dir. */
-export function inspectAligner(cfg = {}) {
-  const python = String(cfg?.alignPythonPath || cfg?.asrPythonPath || '').trim();
-  const modelDir = String(cfg?.asrAlignModelDir || '').trim();
-  const key = `${python}|${modelDir}`;
-  if (inspectCache.has(key)) return inspectCache.get(key);
-  let result = {
-    ready: false, status: STATUS.UNSUPPORTED, aligner: 'none',
-    reason: !python ? 'align-python-not-configured' : !modelDir ? 'align-model-not-configured' : 'aligner-unavailable',
-    hint: 'Optional L3: configure asrAlignModelDir with a local wav2vec2 CTC model and alignPythonPath/asrPythonPath with transformers+torch+soundfile (no automatic download). Without it, engine word timestamps or segment timing are used honestly.',
+/** Return configured local CTC model directories by language group. */
+export function alignModelDirs(cfg = {}) {
+  const zh = String(cfg?.asrAlignModelDir || '').trim();
+  const en = String(cfg?.asrEnAlignModelDir || '').trim();
+  return {
+    zh: zh && fs.existsSync(path.resolve(zh)) ? path.resolve(zh) : '',
+    en: en && fs.existsSync(path.resolve(en)) ? path.resolve(en) : '',
   };
-  if (python && modelDir && fs.existsSync(path.resolve(modelDir))) {
-    try {
-      const r = { stdout: execFileSync(python, [WORKER, 'probe', '--model-dir', path.resolve(modelDir)], {
-        encoding: 'utf8', timeout: 15000, windowsHide: true,
-        env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }, stdio: ['ignore', 'pipe', 'ignore'],
-      }) };
-      const line = String(r.stdout ?? '').trim().split(/\r?\n/u).pop() ?? '';
-      const parsed = JSON.parse(line);
-      if (parsed?.ok) result = {
-        ready: true, status: STATUS.OK, aligner: parsed.engine ?? 'wav2vec2-ctc',
-        model: parsed.model ?? path.basename(path.resolve(modelDir)),
-        version: parsed.transformers ?? null, python, modelDir: path.resolve(modelDir),
-        reason: null,
-        hint: `Local forced alignment available (${parsed.engine ?? 'wav2vec2-ctc'}, ${parsed.model ?? ''}); word timestamps are refined by CTC Viterbi alignment.`,
-      };
-      else result = { ...result, reason: parsed?.reason ?? 'aligner-unavailable', detail: parsed?.detail };
-    } catch (e) {
-      result = { ...result, reason: 'align-probe-failed', detail: String(e?.message ?? e).slice(0, 160) };
-    }
+}
+
+/** Read-only probe of one local CTC model directory. */
+export function inspectAligner(cfg = {}, { language = 'auto' } = {}) {
+  const python = String(cfg?.alignPythonPath || cfg?.asrPythonPath || '').trim();
+  const dirs = alignModelDirs(cfg);
+  const hint = 'Optional L3: configure asrAlignModelDir (zh) / asrEnAlignModelDir (en) with local wav2vec2 CTC models and alignPythonPath/asrPythonPath with transformers+torch+soundfile (no automatic download). Without it, engine word timestamps or segment timing are used honestly.';
+  const unavailable = {
+    ready: false, status: STATUS.UNSUPPORTED, aligner: 'none',
+    reason: !python ? 'align-python-not-configured' : !dirs.zh && !dirs.en ? 'align-model-not-configured' : 'aligner-unavailable',
+    hint,
+  };
+  if (!python) return unavailable;
+  const chosen = language === 'en' ? (dirs.en || dirs.zh) : (dirs.zh || dirs.en);
+  if (!chosen) return unavailable;
+  const key = `${python}|${chosen}`;
+  if (inspectCache.has(key)) return inspectCache.get(key);
+  let result = { ...unavailable, reason: 'aligner-unavailable' };
+  try {
+    const r = { stdout: execFileSync(python, [WORKER, 'probe', '--model-dir', chosen], {
+      encoding: 'utf8', timeout: 15000, windowsHide: true,
+      env: { ...process.env, PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8' }, stdio: ['ignore', 'pipe', 'ignore'],
+    }) };
+    const line = String(r.stdout ?? '').trim().split(/\r?\n/u).pop() ?? '';
+    const parsed = JSON.parse(line);
+    if (parsed?.ok) result = {
+      ready: true, status: STATUS.OK, aligner: parsed.engine ?? 'wav2vec2-ctc',
+      model: parsed.model ?? path.basename(chosen), modelDir: chosen, dirs,
+      version: parsed.transformers ?? null, python, reason: null,
+      hint: `Local forced alignment available (${parsed.engine ?? 'wav2vec2-ctc'}, zh=${dirs.zh ? path.basename(dirs.zh) : '-'}, en=${dirs.en ? path.basename(dirs.en) : '-'}).`,
+    };
+    else result = { ...unavailable, reason: parsed?.reason ?? 'aligner-unavailable', detail: parsed?.detail };
+  } catch (e) {
+    result = { ...unavailable, reason: 'align-probe-failed', detail: String(e?.message ?? e).slice(0, 160) };
   }
   inspectCache.set(key, result);
   return result;
@@ -82,12 +95,43 @@ async function prepareWav(source, ffmpegPath, { timeoutMs = 120000, signal } = {
   return { path: out, tmp };
 }
 
+/** Detect rough language group of a segment for model routing. */
+function segmentLanguage(text) {
+  const cjk = (String(text ?? '').match(/[\p{Script=Han}]/gu) ?? []).length;
+  const latin = (String(text ?? '').match(/[A-Za-z]/gu) ?? []).length;
+  if (cjk === 0 && latin > 0) return 'en';
+  if (latin === 0 && cjk > 0) return 'zh';
+  return 'mixed';
+}
+
+async function runCtcModel({ python, modelDir, wavPath, segments, language, timeoutMs, signal }) {
+  const hfCache = path.join(path.dirname(modelDir), '.hf-cache');
+  const pyTmp = path.join(hfCache, 'tmp');
+  fs.mkdirSync(pyTmp, { recursive: true });
+  const payload = JSON.stringify({ segments, language });
+  let r;
+  try {
+    r = await runChild(python, [WORKER, 'align', '--model-dir', modelDir, '--audio', wavPath, '--payload', payload], {
+    timeoutMs, signal,
+    env: minimalChildEnv({ PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', HF_HOME: hfCache, HF_HUB_CACHE: hfCache, TRANSFORMERS_CACHE: hfCache, HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', TMP: pyTmp, TEMP: pyTmp, TMPDIR: pyTmp }),
+    maxStdout: 16 * 1024 * 1024, maxStderr: 8192,
+    });
+  } catch (e) {
+    return { ok: false, reason: 'alignment-process-failed', detail: String(e?.message ?? e).slice(0, 200) };
+  }
+  const line = String(r.stdout ?? '').trim().split(/\r?\n/u).pop() ?? '';
+  try { return JSON.parse(line); } catch {
+    return { ok: false, reason: 'alignment-invalid-output', detail: `exit=${r.code} timedOut=${Boolean(r.timedOut)} aborted=${Boolean(r.aborted)} stderr=${String(r.stderr ?? '').replace(/\s+/gu, ' ').slice(-220)}` };
+  }
+}
+
 /**
  * Decide the honest timestamp quality for a transcript and optionally run
- * local CTC forced alignment when configured. Never fabricates word timings.
+ * language-aware local CTC forced alignment. Never fabricates word timings.
  */
 export async function alignTranscript({ segments = [], wordsTotal = 0, audioPath = '', ffmpegPath = '', language = 'auto', cfg = {}, timeoutMs = 300000, signal } = {}) {
-  const aligner = inspectAligner(cfg);
+  const aligner = inspectAligner(cfg, { language });
+  const dirs = alignModelDirs(cfg);
   const hasEngineWords = wordsTotal > 0 && segments.some((s) => Array.isArray(s.words) && s.words.length > 0);
   if (!aligner.ready) {
     return {
@@ -105,26 +149,48 @@ export async function alignTranscript({ segments = [], wordsTotal = 0, audioPath
     return { status: STATUS.PARTIAL, timestampQuality: hasEngineWords ? 'word-engine' : 'segment', aligner: aligner.aligner, alignModel: aligner.model, aligned: false, reason: 'audio-unavailable-for-alignment' };
   }
   try {
-    const payload = JSON.stringify({ segments, language });
-    const hfCache = path.join(path.dirname(aligner.modelDir), '.hf-cache');
-    const pyTmp = path.join(hfCache, 'tmp');
-    fs.mkdirSync(pyTmp, { recursive: true });
-    const r = await runChild(aligner.python, [WORKER, 'align', '--model-dir', aligner.modelDir, '--audio', prepared.path, '--payload', payload], {
-      timeoutMs, signal,
-      env: minimalChildEnv({ PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', HF_HOME: hfCache, HF_HUB_CACHE: hfCache, TRANSFORMERS_CACHE: hfCache, HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1', TMP: pyTmp, TEMP: pyTmp, TMPDIR: pyTmp }),
-      maxStdout: 16 * 1024 * 1024, maxStderr: 8192,
-    });
-    const line = String(r.stdout ?? '').trim().split(/\r?\n/u).pop() ?? '';
-    const parsed = JSON.parse(line);
-    if (parsed?.ok && Array.isArray(parsed.segments) && parsed.segments.length > 0 && (parsed.wordsAligned ?? 0) > 0) {
+    // Route each segment only to models whose vocabulary can actually cover it:
+    // CJK -> zh model, Latin -> en model, mixed -> both. Keeps CPU work bounded.
+    const groups = { zh: [], en: [] };
+    for (const seg of segments) {
+      const text = String(seg?.text ?? '');
+      const hasCjk = /[\p{Script=Han}]/u.test(text);
+      const hasLatin = /[A-Za-z]/u.test(text);
+      if (hasCjk && dirs.zh) groups.zh.push(seg);
+      if (hasLatin && dirs.en) groups.en.push(seg);
+      if (!hasCjk && !hasLatin && dirs.zh) groups.zh.push(seg);
+    }
+    // Bound CPU work per model: longest/most relevant segments first.
+    groups.zh = groups.zh.slice(0, 20);
+    groups.en = groups.en.sort((a, b) => (String(b?.text ?? '').match(/[A-Za-z]/gu)?.length ?? 0) - (String(a?.text ?? '').match(/[A-Za-z]/gu)?.length ?? 0)).slice(0, 10);
+    const all = [];
+    const used = [];
+    let failures = 0;
+    let detail = null;
+    const perModelTimeout = Math.min(timeoutMs, 120000);
+    for (const [grp, dir] of [['zh', dirs.zh], ['en', dirs.en]]) {
+      if (!dir || groups[grp].length === 0) continue;
+      const parsed = await runCtcModel({ python: aligner.python, modelDir: dir, wavPath: prepared.path, segments: groups[grp], language: grp, timeoutMs: perModelTimeout, signal }).catch((e) => ({ ok: false, reason: 'ctc-exception', detail: String(e?.message ?? e).slice(0, 160) }));
+      if (parsed?.ok && Array.isArray(parsed.segments)) {
+        used.push(path.basename(dir));
+        all.push(...parsed.segments);
+      } else {
+        failures += 1;
+        detail = parsed?.detail ?? parsed?.reason ?? 'alignment-failed';
+      }
+    }
+    all.sort((a, b) => Number(a.tStart ?? 0) - Number(b.tStart ?? 0));
+    const wordsAligned = all.reduce((n, s) => n + (s.words?.length ?? 0), 0);
+    if (wordsAligned > 0) {
       return {
-        status: STATUS.OK, timestampQuality: 'word-aligned', aligner: parsed.engine ?? aligner.aligner,
-        alignModel: aligner.model, aligned: true, segments: parsed.segments,
-        wordsAligned: parsed.wordsAligned, reason: null,
-        hint: `Word timestamps refined by ${parsed.engine ?? 'local CTC'} forced alignment; verify names/numbers.`,
+        status: failures > 0 && used.length < 2 ? STATUS.PARTIAL : STATUS.OK,
+        timestampQuality: 'word-aligned', aligner: 'wav2vec2-ctc',
+        alignModel: used.join('+'), aligned: true, segments: all, wordsAligned,
+        reason: failures > 0 ? 'partial-alignment' : null, detail,
+        hint: `Word timestamps refined by local CTC forced alignment (${used.join(' + ')}); verify names/numbers.`,
       };
     }
-    return { status: STATUS.PARTIAL, timestampQuality: hasEngineWords ? 'word-engine' : 'segment', aligner: aligner.aligner, alignModel: null, aligned: false, reason: parsed?.reason ?? 'alignment-failed', detail: parsed?.detail ?? null, hint: aligner.hint };
+    return { status: STATUS.PARTIAL, timestampQuality: hasEngineWords ? 'word-engine' : 'segment', aligner: aligner.aligner, alignModel: null, aligned: false, reason: 'alignment-failed', detail, hint: aligner.hint };
   } catch {
     return { status: STATUS.ERROR, timestampQuality: hasEngineWords ? 'word-engine' : 'segment', aligner: aligner.aligner, alignModel: null, aligned: false, reason: 'alignment-invalid-output' };
   } finally {

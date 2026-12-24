@@ -128,7 +128,11 @@ export const PLATFORM_DEFS = Object.freeze({
     id: 'facebook', name: 'Facebook', kind: 'post', hosts: ['facebook.com', 'www.facebook.com', 'm.facebook.com', 'mbasic.facebook.com'],
     home: 'https://www.facebook.com/', loginUrl: 'https://www.facebook.com/login',
     searchUrl: (q) => `https://www.facebook.com/search/top?q=${enc(q)}`,
-    canonicalize: canonicalFacebook, browserSearch: true, scrollSteps: 2, settleMs: 5000,
+    fallbackSearchUrls: [
+      (q) => `https://www.facebook.com/search/posts/?q=${enc(q)}`,
+      (q) => `https://www.facebook.com/search/videos/?q=${enc(q)}`,
+    ],
+    canonicalize: canonicalFacebook, browserSearch: true, scrollSteps: 3, settleMs: 5000,
     detailReadySelectors: ['[role="article"]'], searchReadySelectors: ['[role="article"]'],
     detailSelectors: { content: ['[role="article"]', '[data-ad-preview="message"]', 'main'], title: ['h1', '[role="heading"]'], author: ['[role="article"] h3 a', '[role="article"] h4 a', 'strong a'] },
     media: { ytdlp: true, transcript: false },
@@ -490,6 +494,16 @@ export function countRelevantResults(items, query) {
   return (items ?? []).filter((it) => {
     const hay = String(`${it?.title ?? ''} ${it?.snippet ?? ''} ${it?.content?.text ?? ''}`).toLowerCase();
     return tokens.some((t) => hay.includes(t));
+  }).length;
+}
+
+/** Strict relevance for lead-only fallbacks: require every query token. */
+export function countStrictRelevantResults(items, query) {
+  const tokens = queryTokens(query);
+  if (tokens.length === 0) return (items ?? []).length;
+  return (items ?? []).filter((it) => {
+    const hay = String(`${it?.title ?? ''} ${it?.snippet ?? ''} ${it?.content?.text ?? ''}`).toLowerCase();
+    return tokens.every((t) => hay.includes(t));
   }).length;
 }
 

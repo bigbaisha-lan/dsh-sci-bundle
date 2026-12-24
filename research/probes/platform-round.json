@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-24T07:54:39.853Z",
-  "startedAt": "2026-12-24T07:52:06.723Z",
+  "generatedAt": "2026-12-24T10:50:14.885Z",
+  "startedAt": "2026-12-24T10:47:13.173Z",
   "query": "faster whisper",
   "warm": {
     "status": "ok",
@@ -67,11 +67,11 @@
         "engine": "work-browser",
         "count": 5,
         "titles": [
-          "Skip the code and API keys and build any workflow for your work with Sidekick",
+          "Use AI for work without being an expert. Open monday.com and start.",
           "Real Time AI Transcribtion \"Sentiment Analysis\" Real Time AI Transcribtion \"Sentiment Analysis\" 3:33",
           "Convert speech to text in realtime without delay | using faster-whisper module",
-          "Dominate the Best Free Multiplayer Sports Games on Roblox",
-          "Running Inside a Process Running Inside a Process 37:30"
+          "Managing your image is exhausting. What if someone already loved the real you?",
+          "Local Speech-to-Text: whisper.cpp vs WhisperX vs faster-whisper (A Tie for First)"
         ],
         "relevance": {
           "relevant": 3,
@@ -164,11 +164,11 @@
         "engine": "work-browser",
         "count": 5,
         "titles": [
-          "ナギ｜海外AIウォッチ",
           "Paul Sufka, MD",
-          "Barret李靖",
-          "写给本地有显卡的同学：",
-          "一小时录音不到一分钟就能转成文字，还能自动分辨谁在说话。"
+          "ナギ｜海外AIウォッチ",
+          "免费开源工具推荐：faster-whisper，录音会议转文字，本地跑不上传。",
+          "开完一小时会，原版 Whisper 慢还老是时间轴错位，GitHub 25.5K 星 m-bain/whisperX 做到 70 倍实时速度，不到 60 秒转完一小时录音，还能标清哪句是谁说的。",
+          "录音转文字，我现在不往云端传了。"
         ],
         "relevance": {
           "relevant": 5,
@@ -176,9 +176,9 @@
           "ratios": [
             0.5,
             0.5,
+            1,
             0.5,
-            0.5,
-            0.5
+            1
           ]
         },
         "errors": [],
@@ -187,8 +187,8 @@
       "detail": {
         "status": "ok",
         "via": "platform-specific",
-        "title": "Among the million reasons I loved Clint was that he could do a fast-talking scene like this with the greatest of ease. We never rehearsed it. He simply said, “Why don’t you start behind the desk and just go from there?” And that is what you see on the finished film. He was so",
-        "chars": 415,
+        "title": "Shave my bush? You mean deforestation?! Why so you can build a data center?",
+        "chars": 145,
         "truncated": false,
         "extractorStrategy": "platform-specific",
         "extractorFallback": false,
@@ -213,26 +213,28 @@
         "detail"
       ],
       "search": {
-        "status": "login_required",
+        "status": "ok",
         "engine": "work-browser",
-        "count": 0,
-        "titles": [],
-        "relevance": {
-          "relevant": 0,
-          "of": 0,
-          "ratios": []
-        },
-        "errors": [
-          {
-            "status": "login_required",
-            "reason": "login-required",
-            "notes": [
-              "Dedicated work browser has 53 douyin cookies but no login-session marker (sessionid/sid_tt/uid_tt/sid_guard).",
-              "恢复动作：Log in in the dedicated work browser window, then retry.",
-              "会话诊断：专用工作浏览器中有 53 个 douyin cookie，登录态标记 缺失（需要 sessionid / sid_tt / uid_tt / sid_guard 之一）。这是独立于日常浏览器的专用 Edge 配置；请在此窗口手工登录一次（rd_retrieve mode=session），不要在日常浏览器登录。"
-            ]
-          }
+        "count": 5,
+        "titles": [
+          "Faster-Whisper语音识别模型 #AI开发 #大模型 #LLM大模型 #语言识别 #百度飞浆",
+          "合集 08:24 43 Mac上跑Whisper语音转文字，四个方案差距大到离谱！ openai-whisper、whisper.cpp、faster-whisper、mlx-whisper，四个方案都基于同一个Whisper模型，但在Mac上的表现差距巨 大。这期视频从安装到使用全覆盖，最后给出明确选型建议。 核心结",
+          "potplayer如何生成有声字幕 借助 POTPlayer + Faster Whisper 插件，孩子不仅可以“看”英语，还能“听懂”“读出”，逐步提高听力和词汇量。全程自动化、无广告，是家长们值得尝试的“黑科技”英语学习工具！ potplayer 播放器，推荐64位，对faster whisper插件友好 引擎文",
+          "你做一条视频还在烧几百积分？ 做一条视频烧几百上千积分？其实 WorkBuddy 串 6 个工具 → 只要 20 积分 ！#WorkBuddy #HyperFrames #FasterWhisper #Remotion #FFmpeg #SoundPass #Captions #AI工作流 #视频制作 #副业 #AI工",
+          "离线语音转字幕，本地无网络也能用 这期视频带你了解本地离线语音识别工具 Faster-Whisper-Offline！无需联网，也能高速将语音一键转换成精准字幕，特别适合做短视频、自媒体、课程录制、播客剪辑等内容创作。 #AI字幕 #Whisper #语音识别 #视频剪辑 #AI工具 #本地部署#本地字幕生成#语音转文"
         ],
+        "relevance": {
+          "relevant": 5,
+          "of": 5,
+          "ratios": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        "errors": [],
         "notes": []
       },
       "detail": {
@@ -254,11 +256,8 @@
           "For video/audio/subtitles use mode=media; downloads reuse the dedicated work browser profile through yt-dlp and never expose cookies."
         ]
       },
-      "verdict": "degraded:search:login_required",
-      "recovery": [
-        "Dedicated work browser has 53 douyin cookies but no login-session marker (sessionid/sid_tt/uid_tt/sid_guard).",
-        "恢复动作：Log in in the dedicated work browser window, then retry."
-      ]
+      "verdict": "pass",
+      "recovery": []
     },
     {
       "platform": "tiktok",
@@ -272,8 +271,8 @@
         "engine": "work-browser-discovery",
         "count": 5,
         "titles": [
-          "Vassity I AI 使用 Vassity I AI 的 original sound 创作的 🔥 Faster Whisper is a Free OpenSource high-speed speech-to-text engine powered by CTranslate2! It delivers id",
           "vizzakeyboard 使用 K Crew 的 Dr Rick Trager Chase Theme 创作的 S’mores cookie #faster #whisper #baking #fyp #viral",
+          "Vassity I AI 使用 Vassity I AI 的 original sound 创作的 🔥 Faster Whisper is a Free OpenSource high-speed speech-to-text engine powered by CTranslate2! It delivers id",
           "Craig Christopher 使用 Craig Christopher 的 original sound - Craig Christopher 创作的 faster-whisper: free captions with every word timed Comment TOOLS and I'll send ",
           "WorksmartOS 使用 WorksmartOS 的 original sound 创作的 faster-whisper: up to 4x OpenAI Whisper The free, MIT-licensed faster-whisper project (about 26,600 GitHub stars",
           "🎞️CinephileASMR💤 使用 🎞️CinephileASMR💤 的 original sound 创作的 ASMR Fastest Whispering(True Story) #ASMR #relaxation #asmrsounds #cinephileasmr"
@@ -286,7 +285,7 @@
             1,
             1,
             1,
-            1
+            0.5
           ]
         },
         "errors": [],
@@ -327,18 +326,22 @@
       "search": {
         "status": "ok",
         "engine": "work-browser",
-        "count": 3,
+        "count": 5,
         "titles": [
           "Nur Dito Kartiko",
           "TechMind AI",
-          "The Workflow Lab"
+          "Norale Milenio",
+          "Ada Ships It",
+          "Repo in 30 Seconds"
         ],
         "relevance": {
-          "relevant": 2,
-          "of": 3,
+          "relevant": 3,
+          "of": 5,
           "ratios": [
             0,
             1,
+            0,
+            0.5,
             1
           ]
         },
@@ -411,28 +414,25 @@
         "detail"
       ],
       "search": {
-        "status": "ok",
+        "status": "blocked",
         "engine": "work-browser",
-        "count": 5,
-        "titles": [
-          "J. Langley",
-          "Fusion Scribe - Using a custom Whisper model",
-          "It will disappear in a whisper",
-          "FasterWhisper & CUDA Setup",
-          "FusionVoice - How to create longer TTS audio files faster using the Studio"
-        ],
+        "count": 0,
+        "titles": [],
         "relevance": {
-          "relevant": 4,
-          "of": 5,
-          "ratios": [
-            0,
-            0.5,
-            0.5,
-            1,
-            1
-          ]
+          "relevant": 0,
+          "of": 0,
+          "ratios": []
         },
-        "errors": [],
+        "errors": [
+          {
+            "status": "blocked",
+            "reason": "human-verification",
+            "notes": [
+              "Platform shows a captcha, network-risk or human-verification page. Stop here and ask the user to complete it manually in the work browser; do not retry with evasion.",
+              "恢复动作：Open this platform in the dedicated work browser, finish verification by hand, then retry."
+            ]
+          }
+        ],
         "notes": []
       },
       "detail": {
@@ -448,8 +448,11 @@
           "Public metadata only. Use scope=user-session for the logged-in page, or mode=media for audio/video/subtitles."
         ]
       },
-      "verdict": "pass",
-      "recovery": []
+      "verdict": "degraded:search:blocked",
+      "recovery": [
+        "Platform shows a captcha, network-risk or human-verification page. Stop here and ask the user to complete it manually in the work browser; do not retry with evasion.",
+        "恢复动作：Open this platform in the dedicated work browser, finish verification by hand, then retry."
+      ]
     }
   ]
 }

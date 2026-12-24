@@ -166,7 +166,7 @@ test('named-platform search falls back to domain-restricted host discovery and l
   const tools = new Map();
   const hostTools = {
     web_search: { execute: async () => ({ sources: [
-      { url: 'https://x.com/jack/status/20?ref=abc', title: 'jack on X', snippet: 'just setting up my twttr' },
+      { url: 'https://x.com/jack/status/20?ref=abc', title: 'jack on X', snippet: 'just setting up my twitter (twttr)' },
       { url: 'https://example.com/not-x', title: 'wrong domain', snippet: 'should be filtered' },
     ] }) },
   };

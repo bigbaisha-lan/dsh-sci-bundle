@@ -24,16 +24,19 @@ export function resolveAsrRuntimeCfg(cfg, workdir) {
   const envModel = typeof process.env.RD_ASR_MODEL === 'string' ? process.env.RD_ASR_MODEL.trim() : '';
   const envAlignPython = typeof process.env.RD_ALIGN_PYTHON === 'string' ? process.env.RD_ALIGN_PYTHON.trim() : '';
   const envAlignModel = typeof process.env.RD_ALIGN_MODEL_DIR === 'string' ? process.env.RD_ALIGN_MODEL_DIR.trim() : '';
+  const envAlignEnModel = typeof process.env.RD_ALIGN_EN_MODEL_DIR === 'string' ? process.env.RD_ALIGN_EN_MODEL_DIR.trim() : '';
   const filePython = fileSetting(workdir, 'RD_ASR_PYTHON');
   const fileModel = fileSetting(workdir, 'RD_ASR_MODEL');
   const fileAlignPython = fileSetting(workdir, 'RD_ALIGN_PYTHON');
   const fileAlignModel = fileSetting(workdir, 'RD_ALIGN_MODEL_DIR');
+  const fileAlignEnModel = fileSetting(workdir, 'RD_ALIGN_EN_MODEL_DIR');
   return {
     ...cfg,
     asrPythonPath: envPython || filePython || cfg?.asrPythonPath || '',
     asrModelPath: envModel || fileModel || cfg?.asrModelPath || '',
     alignPythonPath: envAlignPython || fileAlignPython || cfg?.alignPythonPath || '',
     asrAlignModelDir: envAlignModel || fileAlignModel || cfg?.asrAlignModelDir || '',
+    asrEnAlignModelDir: envAlignEnModel || fileAlignEnModel || cfg?.asrEnAlignModelDir || '',
   };
 }
 

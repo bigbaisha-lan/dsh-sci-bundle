@@ -25,6 +25,9 @@ import { runChild, minimalChildEnv } from './process-utils.js';
 const WORKER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'vlm_worker.py');
 const VISION_HINT = /llava|qwen2?\.?5?-vl|qwen-vl|moondream|vision|internvl|pixtral|gemma3/i;
 const PROMPT = 'Describe the scene, charts, tables and visible entities in this frame concisely in the language of the text. Do not invent or guess text; if text is unreadable, say so.';
+// Some reverse-proxy providers prepend operational notices ("> [dsh-connect-...] 被限流...")
+// to the stream; strip them so they never enter evidence or descriptions.
+const PROVIDER_NOTICE = /^\s*>\s*\[[^\]]*(?:workbuddy|dsh-connect|system|notice)[^\]]*\].*$/gimu;
 const probeCache = new Map();
 
 export function clearVlmProbeCache() { probeCache.clear(); }
@@ -44,46 +47,91 @@ async function ollamaModels(url, timeoutMs = 1500) {
 }
 
 /** Inspect the DSH conversation model for image input support (read-only). */
-export async function inspectHostLlmVision(ctx = {}) {
-  const selection = typeof ctx?.get === 'function' ? ctx.get('agentDefaultModel')?.currentSelection?.() : null;
+export async function inspectHostLlmVision(ctx = {}, cfg = {}) {
   const llm = typeof ctx?.get === 'function' ? ctx.get('llm') : null;
   const attachments = typeof ctx?.get === 'function' ? ctx.get('attachments') : null;
-  if (!selection?.provider || !selection?.model || typeof llm?.stream !== 'function' || typeof attachments?.saveImage !== 'function') {
-    return { ready: false, reason: 'host-llm-unavailable', provider: selection?.provider ?? null, model: selection?.model ?? null };
+  if (typeof llm?.stream !== 'function' || typeof attachments?.saveImage !== 'function') {
+    return { ready: false, reason: 'host-llm-unavailable', provider: null, model: null };
   }
-  let info = null;
-  try {
-    if (typeof llm.resolveModelInfo === 'function') info = await llm.resolveModelInfo(selection.provider, selection.model);
-    else if (typeof llm.listModels === 'function') info = (await llm.listModels(selection.provider)).find((m) => m?.id === selection.model) ?? null;
-  } catch { info = null; }
-  const modalities = info?.inputModalities ?? [];
-  const vision = Array.isArray(modalities) ? modalities.includes('image') : false;
-  return {
-    ready: vision, reason: vision ? null : 'host-model-no-vision',
-    provider: selection.provider, model: selection.model,
-    inputModalities: modalities,
-  };
+  const selection = typeof ctx?.get === 'function' ? ctx.get('agentDefaultModel')?.currentSelection?.() : null;
+  const candidates = [];
+  const explicitProvider = typeof cfg?.vlmProvider === 'string' ? cfg.vlmProvider.trim() : '';
+  const explicitModel = typeof cfg?.vlmModel === 'string' ? cfg.vlmModel.trim() : '';
+  if (explicitProvider && explicitModel) candidates.push({ provider: explicitProvider, model: explicitModel, free: false, explicit: true });
+  if (selection?.provider && selection?.model) {
+    candidates.push({ provider: selection.provider, model: selection.model, free: isFreeModel(selection.provider, selection.model) });
+  }
+  // Discover other configured provider/model routes and prefer free/light ones.
+  if (typeof llm.listProviders === 'function') {
+    try {
+      const providers = await llm.listProviders() ?? [];
+      for (const p of providers) {
+        const id = typeof p === 'string' ? p : p?.id;
+        if (!id || id === explicitProvider) continue;
+        if (typeof llm.listModels !== 'function') continue;
+        const models = await llm.listModels(id).catch(() => []);
+        for (const m of models ?? []) {
+          if (!m?.id) continue;
+          candidates.push({ provider: id, model: m.id, free: isFreeModel(id, m.id), inputModalities: m.inputModalities });
+        }
+      }
+    } catch { /* provider discovery is optional */ }
+  }
+  candidates.forEach((c, i) => { c.order = i; });
+  candidates.sort((a, b) => (Number(Boolean(b.explicit)) - Number(Boolean(a.explicit))) || (Number(b.free) - Number(a.free)) || (a.order - b.order));
+  let last = null;
+  for (const c of candidates) {
+    let info = c.inputModalities ? { inputModalities: c.inputModalities } : null;
+    if (!info) {
+      try {
+        if (typeof llm.resolveModelInfo === 'function') info = await llm.resolveModelInfo(c.provider, c.model);
+        else if (typeof llm.listModels === 'function') info = (await llm.listModels(c.provider)).find((m) => m?.id === c.model) ?? null;
+      } catch { info = null; }
+    }
+    const modalities = info?.inputModalities ?? c.inputModalities ?? [];
+    const vision = Array.isArray(modalities) && modalities.includes('image');
+    if (vision) return { ready: true, reason: null, provider: c.provider, model: c.model, free: c.free, inputModalities: modalities, candidates: candidates.length };
+    last = { provider: c.provider, model: c.model, inputModalities: modalities };
+  }
+  return { ready: false, reason: last ? 'host-model-no-vision' : 'host-llm-unavailable', provider: last?.provider ?? null, model: last?.model ?? null, inputModalities: last?.inputModalities ?? [] };
+}
+
+function isFreeModel(provider, model) {
+  return /free|flash|hy4|lite|mini|light/i.test(`${provider} ${model}`) || /workbuddy/i.test(String(provider));
 }
 
 /** Read-only inspection of local VLM availability (cached by config). */
 export async function inspectVlm(cfg = {}, ctx = null) {
   let host = null;
-  if (cfg?.vlmPreferHostModel !== false) {
-    host = await inspectHostLlmVision(ctx).catch(() => ({ ready: false, reason: 'host-llm-unavailable' }));
+  const backend = String(cfg?.vlmBackend || 'auto').toLowerCase();
+  if (backend === 'off') {
+    const out = { ready: false, status: STATUS.UNSUPPORTED, engine: 'none', model: null, reason: 'vlm-disabled', hint: 'VLM disabled by vlmBackend=off (no image tokens consumed). RapidOCR still reads text in frames.' };
+    return out;
   }
-  const key = `${cfg?.vlmOllamaUrl ?? ''}|${cfg?.vlmModel ?? ''}|${cfg?.vlmPythonPath ?? ''}|${cfg?.vlmModelPath ?? ''}|${cfg?.vlmPreferHostModel === false ? 'no-host' : `${host?.provider}:${host?.model}:${host?.reason ?? 'ok'}`}`;
+  if (backend === 'auto' || backend === 'host-llm') {
+    host = await inspectHostLlmVision(ctx, cfg).catch(() => ({ ready: false, reason: 'host-llm-unavailable' }));
+  }
+  const key = `${backend}|${cfg?.vlmOllamaUrl ?? ''}|${cfg?.vlmModel ?? ''}|${cfg?.vlmProvider ?? ''}|${cfg?.vlmPythonPath ?? ''}|${cfg?.vlmModelPath ?? ''}|${host?.provider}:${host?.model}:${host?.reason ?? 'ok'}`;
   if (probeCache.has(key)) return probeCache.get(key);
   if (host?.ready) {
     const out = {
       ready: true, status: STATUS.OK, engine: 'host-llm', model: host.model, provider: host.provider,
-      hint: `Using the configured DSH conversation model ${host.provider}/${host.model} for key-frame descriptions (model-generated, not OCR-grounded; verify before citing). Set vlmPreferHostModel=false to force a local-only model.`,
+      free: Boolean(host.free),
+      hint: `Using ${host.free ? 'free-tier ' : ''}DSH conversation model ${host.provider}/${host.model} for key-frame descriptions (model-generated, not OCR-grounded; verify before citing). Choose vlmBackend=off to disable, host-llm for host only, ollama/transformers for local only, or set vlmProvider/vlmModel explicitly.`,
     };
     probeCache.set(key, out);
     return out;
   }
-  const ollama = cfg?.vlmEnabled === false ? { base: '', models: [] } : await ollamaModels(cfg?.vlmOllamaUrl);
-  const chosen = typeof cfg?.vlmModel === 'string' && cfg.vlmModel.trim() !== ''
-    ? ollama.models.find((m) => String(m.name) === cfg.vlmModel.trim())
+  if (backend === 'host-llm') {
+    const out = { ready: false, status: STATUS.UNSUPPORTED, engine: 'none', model: null, reason: host?.reason ?? 'host-model-no-vision', hint: 'vlmBackend=host-llm requires a vision-capable DSH conversation model; switch to auto or a local backend.' };
+    probeCache.set(key, out);
+    return out;
+  }
+  const ollama = cfg?.vlmEnabled === false || backend === 'transformers' ? { base: '', models: [] } : await ollamaModels(cfg?.vlmOllamaUrl);
+  const ollamaModel = typeof cfg?.vlmOllamaModel === 'string' && cfg.vlmOllamaModel.trim() !== ''
+    ? cfg.vlmOllamaModel.trim() : (typeof cfg?.vlmModel === 'string' ? cfg.vlmModel.trim() : '');
+  const chosen = ollamaModel !== ''
+    ? ollama.models.find((m) => String(m.name) === ollamaModel)
     : ollama.models.find((m) => VISION_HINT.test(String(m.name ?? '')));
   if (chosen) {
     const out = {
@@ -95,7 +143,7 @@ export async function inspectVlm(cfg = {}, ctx = null) {
   }
   const py = String(cfg?.vlmPythonPath || '').trim();
   const dir = String(cfg?.vlmModelPath || '').trim();
-  if (py && dir && fs.existsSync(path.resolve(dir))) {
+  if ((backend === 'auto' || backend === 'transformers') && py && dir && fs.existsSync(path.resolve(dir))) {
     try {
       const r = await runChild(py, [WORKER, 'probe', '--model-dir', dir], { timeoutMs: 12000, env: minimalChildEnv({ PYTHONUTF8: '1' }) });
       const parsed = JSON.parse(String(r.stdout ?? '').trim().split(/\r?\n/u).pop() ?? '{}');
@@ -150,7 +198,8 @@ async function describeWithHostLlm(imagePaths, inspected, ctx, { signal, timeout
         if (chunk?.type === 'text-delta') text += String(chunk.text ?? '');
         if (chunk?.type === 'finish' && chunk.reason?.kind === 'error') throw new Error(chunk.reason?.failure?.message ?? 'llm-error');
       }
-      results.push({ path: p, text: text.trim(), confidence: null, engine: 'host-llm', model: inspected.model, sourceKind: 'model-description' });
+      const clean = text.replace(PROVIDER_NOTICE, '').replace(/^\s*>\s*(?:\[[^\]]*\])?[^\n]*(?:限流|rate[- ]?limit|switched to another account)[^\n]*$/gimu, '').trim();
+      results.push({ path: p, text: clean, confidence: null, engine: 'host-llm', model: inspected.model, sourceKind: 'model-description' });
     } catch (e) {
       results.push({ path: p, text: '', confidence: null, error: String(e?.message ?? e).slice(0, 160) });
     } finally { clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); }

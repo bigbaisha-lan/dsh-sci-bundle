@@ -1,5 +1,28 @@
 # Changelog
 
+## 3.6.0 — 2026-12-24 (深夜): 完整中英双语强制对齐、免费对话模型 VLM 可选、平台稳定性收口
+
+### L3 完整英文 / 中英混排强制对齐
+- 新增本地英文 CTC 模型 `facebook/wav2vec2-base-960h`（360 MB，`research/asr-eval/models/align-en-ctc`，`RD_ALIGN_EN_MODEL_DIR` 配置）与中文 `align-zh-ctc` 并用；按段路由：中文段走中文模型、拉丁段走英文模型、混排段两者都跑后按时间合并。
+- `align_worker.py` 文本归一化：英文/中文数字与标点按**真实读法**展开（如 `4.1` → `FOUR POINT ONE`）做 CTC Viterbi 对齐，再把时间戳映射回原文标签（`V4.1`、`100,000`），不插值伪造；修复英文模型遇中文字符的死循环。
+- 实测：YouTube「Me at the zoo」纯英文 `word-aligned(wav2vec2-ctc, words=26)`；B 站中英混排 60 s `word-aligned(wav2vec2-ctc, words=201)`；单段 `DeepSeek V4.1 每日 2 亿 Token` 对齐耗时 0.3 s。
+
+### L4 VLM 优先免费对话模型 + 可选项
+- `vlmBackend`: `auto`（默认，优先免费模型）/ `host-llm` / `ollama` / `transformers` / `off`；`vlmProvider` + `vlmModel` 显式指定模型；`vlmPreferFree` 默认 true。
+- 自动枚举 DSH 已配置 provider/model，优先 `workbuddy` / `free` / `flash` / `lite` / `mini` 且支持 `image` 输入的模型；实测 `workbuddy/hy4flash-free` 为首选（免费档），`rd_capability.vlm` 标注 `free-tier`。
+- 过滤反代注入的运营提示行（`> [dsh-connect-workbuddy] ... 被限流 ...`），不进入画面描述与证据。
+
+### 平台稳定性（发现 / 读取解耦 + 增量抽取）
+- 登录态：抖音登录后在专用窗口稳定通过（5/5 相关），`platformHealth` 与 9 ms 快速失败保持。
+- 虚拟列表：长滚动页面每一步都做增量 harvest 并合并去重（`harvestEachScroll`），避免回收前期结果；Facebook 搜索增加 `/search/posts/` 与 `/search/videos/` 回退页；预检短读不再因 2 条弱结果提前结束，而是继续完整滚动。
+- 官方公开 API：oEmbed/view 遇瞬时 TLS/proxy 错误时一次有界重试（同合规端点，不重试登录/验证码门禁）。
+- 严格来源门禁：宿主 `web_search` fallback 改为「全部查询词命中」+ 短语加引号，避免把 `faster` 泛词博客伪装成相关结果。
+- 全层实测 9 平台：8/9 稳定通过（仅 Vimeo 搜索页 Cloudflare 质询仍为站点侧门禁，详情 oEmbed 已通过）。
+
+### Verification
+- `npm run check`: 167 tests, 160 pass, 0 fail, 7 skipped; package / schema ok.
+- `rd_video(pack, YouTube jNQXAC9IVRw)` 英文 `word-aligned(26 words)` + VLM 免费模型；`rd_video(pack, Bilibili BV1LiUfzYEUT)` 混排 `word-aligned(201 words)` + OCR + VLM。
+
 ## 3.5.0 — 2026-12-24 (夜): 对话模型即 VLM + 本地 CTC 强制对齐全部落地
 
 ### L4 VLM — 直接调用 DSH 对话模型（无需另装本地视觉模型）

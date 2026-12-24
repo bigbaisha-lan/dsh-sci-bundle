@@ -18,7 +18,7 @@ import path from 'node:path';
 import { pruneExpiredArtifacts } from '../core/hygiene.js';
 import { retrieveByUrl, retrieveWeb, failedItem, item } from '../adapters/retrieve.js';
 import { retrieveViaCdp } from '../adapters/cdp.js';
-import { getPlatform, platformFromUrl, PLATFORM_IDS, isHostAllowedForPlatform, countRelevantResults } from '../adapters/platform-registry.js';
+import { getPlatform, platformFromUrl, PLATFORM_IDS, isHostAllowedForPlatform, countStrictRelevantResults } from '../adapters/platform-registry.js';
 import {
   searchGithub, searchPlatformBrowser, retrievePlatformUrl, openPlatformSession, retrievePlatformMedia,
 } from '../adapters/platform-access.js';
@@ -318,7 +318,10 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
             const siteFilter = HOST_SEARCH_SITE[platformId];
             if (fallbackDef && siteFilter && hostToolNames(ctx, exec?.agent).includes('web_search')) {
               try {
-                const raw = await callHostTool(ctx, 'web_search', { queries: [`${siteFilter} ${query}`] }, exec);
+                // Quote multi-word phrases so generic site noise ("faster" blog
+                // posts) does not drown out actual query matches.
+                const phrase = /\s/u.test(query) && !/"/u.test(query) ? `"${query}"` : query;
+                const raw = await callHostTool(ctx, 'web_search', { queries: [`${siteFilter} ${phrase}`] }, exec);
                 fallbackDiag = raw === null ? 'host-tool-null' : raw?.error ? `host-tool-error:${String(raw.error).slice(0, 120)}` : 'host-results-received';
                 const seenFallback = new Set();
                 const fallbackItems = [];
@@ -342,7 +345,7 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
                   if (fallbackItems.length >= maxResults) break;
                 }
                 if (fallbackItems.length > 0) {
-                  const relevant = countRelevantResults(fallbackItems, query);
+                  const relevant = countStrictRelevantResults(fallbackItems, query);
                   if (relevant < 1) {
                     fallbackDiag += `;off-topic:${fallbackItems.length}`;
                     // Do not return "ok" with irrelevant on-domain leads: that

@@ -153,10 +153,10 @@ export async function preflightBrowserSearch(platform, url, cfg = {}, { signal }
   // Douyin's search page consistently redirects anonymous browsers to a login
   // wall, sometimes only after hydration. Failing on the missing session cookie
   // avoids minutes of scrolling only to be told "not logged in" at the end.
-  if (STRICT_LOGIN_SEARCH.has(platform) && info && !info.hasLoginMarkers) {
+  if (STRICT_LOGIN_SEARCH.has(platform) && (!info || !info.hasLoginMarkers)) {
     return {
       status: STATUS.LOGIN_REQUIRED, reason: 'missing-login-cookie',
-      gate: { type: 'login', reason: 'login-required', note: `Dedicated work browser has ${info.cookieCount} ${platform} cookies but no login-session marker (${(info.loginMarkersExpected ?? []).join('/')}).`, action: 'Log in in the dedicated work browser window, then retry.' },
+      gate: { type: 'login', reason: 'login-required', note: `Dedicated work browser has ${info?.cookieCount ?? 0} ${platform} cookies but no login-session marker (${(info?.loginMarkersExpected ?? LOGIN_MARKERS[platform] ?? []).join('/')}).`, action: 'Log in in the dedicated work browser window, then retry.' },
       cookieInfo: info, preflightMs: Date.now() - started,
       diagnostics: { preflightMs: Date.now() - started, cookieInfo: info, decidedBy: 'cookie-names' },
     };
