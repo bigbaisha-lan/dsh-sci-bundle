@@ -59,7 +59,7 @@ function localRuntimeSetting(name) {
 /**
  * Apply the plugin.
  * @param {import('@deepseek-ai/cordis').Context} ctx
- * @param {{ kbDir?: string, registerSkills?: boolean, asr?: string, asrPythonPath?: string, asrModelPath?: string, asrLanguage?: string, asrPrompt?: string, asrHotwords?: string, asrTimeoutMs?: number, proxy?: string, cdpPort?: number, cdpAllowHosts?: string[], zoteroDataDir?: string, browserAccess?: boolean, browserAutoLaunch?: boolean, browserHeadless?: boolean, browserProfileDir?: string, artifactRetentionDays?: number, mediaTimeoutMs?: number }} config
+ * @param {{ kbDir?: string, registerSkills?: boolean, asr?: string, asrPythonPath?: string, asrModelPath?: string, asrLanguage?: string, asrPrompt?: string, asrHotwords?: string, asrTimeoutMs?: number, ocrPythonPath?: string, asrZhModelPath?: string, asrEnModelPath?: string, asrLanguageRoute?: string, alignPythonPath?: string, asrAlignModelDir?: string, asrEnAlignModelDir?: string, vlmEnabled?: boolean, vlmBackend?: string, vlmPreferFree?: boolean, vlmProvider?: string, vlmModel?: string, vlmOllamaUrl?: string, vlmOllamaModel?: string, vlmPythonPath?: string, vlmModelPath?: string, proxy?: string, cdpPort?: number, cdpAllowHosts?: string[], zoteroDataDir?: string, browserAccess?: boolean, browserAutoLaunch?: boolean, browserHeadless?: boolean, browserProfileDir?: string, artifactRetentionDays?: number, mediaTimeoutMs?: number }} config
  */
 export function apply(ctx, config = {}) {
   const cfg = {
@@ -81,6 +81,7 @@ export function apply(ctx, config = {}) {
     asrLanguageRoute: config?.asrLanguageRoute === 'off' ? 'off' : 'auto',
     alignPythonPath: typeof config?.alignPythonPath === 'string' ? config.alignPythonPath.trim() : '',
     asrAlignModelDir: typeof config?.asrAlignModelDir === 'string' ? config.asrAlignModelDir.trim() : '',
+    asrEnAlignModelDir: typeof config?.asrEnAlignModelDir === 'string' ? config.asrEnAlignModelDir.trim() : '',
     vlmEnabled: config?.vlmEnabled !== false,
     vlmBackend: typeof config?.vlmBackend === 'string' ? config.vlmBackend.trim().toLowerCase() : 'auto',
     vlmProvider: typeof config?.vlmProvider === 'string' ? config.vlmProvider.trim() : '',

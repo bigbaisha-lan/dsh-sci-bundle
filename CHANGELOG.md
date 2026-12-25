@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.6.1 — 2026-12-25 (发布体检版)
+
+- 发布前全面体检：9 平台探针 **9/9 PASS（退出码 0）**；167 tests / 160 pass / 0 fail / 7 skipped；schema / package 均通过。
+- 打包清洁：排除 `src/adapters/__pycache__` 与 `*.pyc`（pack 58 文件、247,575 B）；无硬编码本机路径进入源码。
+- 配置：`cordis.patch.yml` 补齐全部可选多模态配置默认值；`asrEnAlignModelDir` 加入插件配置解析。
+- 文档：新增面向朋友的 `docs/RELEASE-NOTES.md`；`README.md` 配置表同步；`docs/DETAIL.md`、`docs/CDP-GUIDE.md`、`THIRD_PARTY_NOTICES.md` 更新到 3.6；详见 `research/RELEASE-AUDIT-2026-12-25.md`。
+
 ## 3.6.0 — 2026-12-24 (深夜): 完整中英双语强制对齐、免费对话模型 VLM 可选、平台稳定性收口
 
 ### L3 完整英文 / 中英混排强制对齐

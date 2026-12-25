@@ -107,6 +107,17 @@ article. All outbound retrieval is bounded by a tool timeout and AbortSignal.
   short-lived current-user-only temp file for the child process and deleted; they are never
   returned, logged or sent elsewhere.
 - `mode=discovery` lists platforms and available host search tools.
+- `mode=ocr, url=<local image path or public image/PDF URL>` runs optional local
+  RapidOCR (and PyMuPDF for PDF text layers; short-text pages are OCR'd).
+  Returns `item.text`, line count, average confidence and the local file
+  reference; public URLs are SSRF-checked before download. Scanned PDFs return
+  page markers `[page N · OCR]`. No image or document is uploaded.
+- Session health: `rd_capability.platformHealth` reads **cookie names only**
+  from the dedicated work browser (CDP when running, or a short-lived local
+  copy of its SQLite cookie DB while closed) and reports per-platform login
+  marker readiness. A browser search preflight fails in milliseconds on a
+  known login gate instead of running long scroll loops, and
+  `mode=session` polls for the login marker to confirm `sessionReady`.
 
 Cache hygiene: per-query search snapshots (`searches/<queryId>.json`) are
 kept only for the newest 10 (`last.json` is retained for import); stale
@@ -173,7 +184,23 @@ for generic `scope=user-session` URLs outside the known platforms.
 
 ## Limitations to keep in mind
 
-- No OCR or local vision model; image content reports `unsupported`.
+- **Optional local OCR and VLM** (no models bundled or auto-downloaded):
+  RapidOCR + PyMuPDF enable `rd_retrieve(mode=ocr)` and per-frame `ocrText` in
+  `rd_video`. VLM frame descriptions default to the cheapest/free vision-capable
+  DSH conversation model (`vlmBackend=auto`, `vlmPreferFree=true`) discovered via
+  `ctx.llm`/`ctx.attachments`; `vlmBackend=off|host-llm|ollama|transformers`
+  and `vlmProvider`/`vlmModel` give explicit control. Descriptions are marked
+  `sourceKind=model-description`, never human evidence; provider-injected
+  operational notices are stripped. When no vision model is available, status
+  is `unsupported` rather than invented.
+- **Bilingual forced alignment**: `rd_video(pack)` reports `alignment` and
+  `layerReport` (L0 media, L1 subtitles, L2 language-routed ASR, L3 timestamp
+  quality, L4 frames/OCR/VLM, L5 fusion). With local zh + en wav2vec2 CTC
+  models (`asrAlignModelDir` / `asrEnAlignModelDir`) it produces genuine
+  `word-aligned` word timestamps for Chinese, English and mixed speech; digits
+  and punctuation are expanded to spoken forms during alignment and mapped back
+  to original labels. Otherwise it degrades honestly to `word-engine` (ASR
+  engine words) or `segment` with a reason.
 - Local ASR is verified on real Chinese/English fixtures, a loopback
   media→worker path, a 4-minute repeated-speech stability run, and a real
   Bilibili ~60 s clip. On the fixed AISHELL-1 20-sample subset: base 19.75%,
@@ -190,7 +217,12 @@ for generic `scope=user-session` URLs outside the known platforms.
   path sets `raw.extractorFallback=true`, `raw.extractorStrategy` and
   `raw.fieldProvenance` so a selector miss is visible rather than mistaken for
   a clean platform extraction. Live verification depends on manual login in
-  the dedicated window. On 2026-12-23: YouTube media download with authorized
+  the dedicated window. On 2026-12-25: a full 9-platform round passed
+  (`node research/probes/platform-round.mjs`, GitHub/YouTube/Bilibili/X/Douyin/
+  TikTok/Facebook/Vimeo search+detail, WeChat article-by-URL); earlier Vimeo
+  search can still hit an intermittent Cloudflare challenge on some networks,
+  which is reported honestly as `blocked/human-verification` with recovery
+  action. On 2026-12-23: YouTube media download with authorized
   dedicated-profile cookies + FFmpeg merge produced a 475,989-byte valid MP4
   (the earlier 403 was caused by the plugin's stale pinned client list and
   muxed-only selector); TikTok, Bilibili, GitHub and Vimeo public paths also

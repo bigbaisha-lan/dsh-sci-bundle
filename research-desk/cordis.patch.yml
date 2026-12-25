@@ -23,6 +23,27 @@
         # Optional <=800-char hotwords passed to faster-whisper's hotwords biasing.
         asrHotwords: ''
         asrTimeoutMs: 1800000
+        # Optional local multimodal runtimes (never downloaded automatically).
+        # Empty paths fall back to env / <workspace>/_keys.local.env:
+        # RD_OCR_PYTHON, RD_ALIGN_PYTHON, RD_ALIGN_MODEL_DIR, RD_ALIGN_EN_MODEL_DIR.
+        ocrPythonPath: ''
+        asrZhModelPath: ''
+        asrEnModelPath: ''
+        asrLanguageRoute: auto
+        alignPythonPath: ''
+        asrAlignModelDir: ''
+        asrEnAlignModelDir: ''
+        # VLM: auto prefers a free vision-capable DSH conversation model;
+        # off disables image tokens; host-llm|ollama|transformers force a backend.
+        vlmEnabled: true
+        vlmBackend: auto
+        vlmPreferFree: true
+        vlmProvider: ''
+        vlmModel: ''
+        vlmOllamaUrl: ''
+        vlmOllamaModel: ''
+        vlmPythonPath: ''
+        vlmModelPath: ''
         # Zotero data directory for the read-only DB-copy fallback.
         # Empty = $ZOTERO_DATA_DIR or ~/Zotero; only used when the local API is unreachable.
         zoteroDataDir: ''

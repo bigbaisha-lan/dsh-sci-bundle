@@ -101,7 +101,10 @@ and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
 
 ## Install
 
-The package is a DSH bundle (`argument-ledger-bundle`, version 3.6.0).
+New to the plugin? See [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md) for a
+step-by-step Chinese install, first-login and optional-dependency guide.
+
+The package is a DSH bundle (`argument-ledger-bundle`, version 3.6.1).
 Install the directory with DSH's Plugin Manager (Plugins → Add plugin) or
 `plugin_manager install_bundle` pointing at this directory. For a fresh
 profile from a terminal, the tested path is
@@ -123,6 +126,14 @@ configuration:
 | `asrPrompt` | `''` | Optional ≤800-char domain/name hint passed as `initial_prompt` (combines with the Simplified-Chinese prompt for `zh`). |
 | `asrHotwords` | `''` | Optional ≤800-char names/terms passed to faster-whisper `hotwords` biasing (hint, not a guarantee). |
 | `asrTimeoutMs` | `1800000` | Wall-clock timeout per transcription. |
+| `ocrPythonPath` | `''` | Python with RapidOCR + PyMuPDF for local image/PDF OCR; empty → `RD_OCR_PYTHON`. |
+| `asrZhModelPath` / `asrEnModelPath` | `''` | Optional per-language local Whisper model dirs (`asrLanguageRoute=auto`; `off` disables routing). |
+| `alignPythonPath` | `''` | Python with `transformers` + `torch` + `soundfile` for local wav2vec2 CTC forced alignment; empty → `RD_ALIGN_PYTHON`. |
+| `asrAlignModelDir` / `asrEnAlignModelDir` | `''` | Local Chinese / English wav2vec2 CTC model dirs; empty → `RD_ALIGN_MODEL_DIR` / `RD_ALIGN_EN_MODEL_DIR`. |
+| `vlmBackend` | `auto` | `auto \| host-llm \| ollama \| transformers \| off`. `auto` prefers a free vision-capable DSH conversation model (`vlmPreferFree=true`); `off` disables image tokens. |
+| `vlmProvider` / `vlmModel` | `''` | Pin an exact host model route (overrides free preference). |
+| `vlmOllamaUrl` / `vlmOllamaModel` | `''` / auto | Local Ollama vision endpoint / model. |
+| `vlmPythonPath` / `vlmModelPath` | `''` | Local `transformers` Qwen2.5-VL interpreter / model dir. |
 | `proxy` | `auto` (bundle patch) | HTTP proxy for API/search requests: `''` follows env only, `auto` also probes common local ports, or explicit `http(s)://...`. Browser/yt-dlp use the same resolved proxy. |
 | `browserAccess` | `true` | Enable the dedicated work-browser platform layer. Disable for public-API-only use. |
 | `browserAutoLaunch` | `true` | Auto-start the dedicated Edge when a platform task needs it. |
