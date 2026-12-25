@@ -10,6 +10,7 @@ _edge_profile/
 
 # 第三方调研源码拷贝（参考资料，不随包发布）
 _research/sources/
+research/archive/_research/sources/
 
 # 测试与开发的临时产物
 _holdout/

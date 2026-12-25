@@ -109,7 +109,7 @@ and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
 New to the plugin? See [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md) for a
 step-by-step Chinese install, first-login and optional-dependency guide.
 
-The package is a DSH bundle (`argument-ledger-bundle`, version 3.6.2). Pulling
+The package is a DSH bundle (`argument-ledger-bundle`, version 3.6.3). Pulling
 the repository (`git clone https://github.com/bigbaisha-lan/dsh-sci-bundle.git`,
 plugin lives in `research-desk/`) and selecting that directory is the supported
 distribution path. Install the directory with DSH's Plugin Manager (Plugins → Add plugin) or
