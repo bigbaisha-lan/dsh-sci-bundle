@@ -87,10 +87,18 @@ export function hitRecordSummary(hit) {
 export function dedupeHits(envelopes) {
   const flat = [];
   for (const env of envelopes) {
+    let rank = 0;
     for (const hit of env.hits ?? []) {
-      const own = { source: hit.source, sourceId: hit.sourceId };
-      const existing = Array.isArray(hit.mergedFrom) ? hit.mergedFrom.filter((m) => m.source !== own.source || m.sourceId !== own.sourceId) : [];
-      flat.push({ ...hit, mergedFrom: [own, ...existing] });
+      rank += 1;
+      const own = { source: hit.source, sourceId: hit.sourceId, rank };
+      const from = { ...own, ...(env.queryPlanned ? { queryPlanned: env.queryPlanned } : {}) };
+      flat.push({
+        ...hit,
+        mergedFrom: [own],
+        retrievedFrom: [from],
+        fieldSources: initialFieldSources(hit),
+        metadataConflicts: [],
+      });
     }
   }
   const byId = new Map();
@@ -105,13 +113,7 @@ export function dedupeHits(envelopes) {
     for (const key of keys) {
       if (byId.has(key)) {
         const target = byId.get(key);
-        if (!target.mergedFrom.some((m) => m.source === hit.source && m.sourceId === hit.sourceId)) {
-          target.mergedFrom.push({ source: hit.source, sourceId: hit.sourceId });
-        }
-        if (target.abstract === undefined && hit.abstract !== undefined) target.abstract = hit.abstract;
-        if (target.isOa === undefined && hit.isOa !== undefined) target.isOa = hit.isOa;
-        if (target.oaUrl === undefined && hit.oaUrl !== undefined) target.oaUrl = hit.oaUrl;
-        if (target.isRetracted === undefined && hit.isRetracted !== undefined) target.isRetracted = hit.isRetracted;
+        mergeProvenance(target, hit);
         merged = true;
         break;
       }
@@ -143,6 +145,89 @@ export function dedupeHits(envelopes) {
     }
   }
   return { hits: kept, suspectedPairs: suspected.length };
+}
+
+/** Fields whose winning value is attributable to one contributing source. */
+export const FUSION_TRACKED_FIELDS = Object.freeze([
+  'title', 'authors', 'year', 'venue', 'type', 'doi', 'arxivId', 'pmid', 'pmcid',
+  'abstract', 'citedBy', 'isOa', 'oaUrl', 'isRetracted',
+]);
+
+/** Fields compared across sources after a merge; disagreements are surfaced, never hidden. */
+export const FUSION_COMPARE_FIELDS = Object.freeze(['title', 'year', 'isRetracted']);
+
+function present(value) {
+  if (value === undefined || value === null) return false;
+  if (typeof value === 'string') return value.trim() !== '';
+  if (Array.isArray(value)) return value.length > 0;
+  return true;
+}
+
+function initialFieldSources(hit) {
+  const out = {};
+  for (const field of FUSION_TRACKED_FIELDS) {
+    if (present(hit[field])) out[field] = hit.source ?? '';
+  }
+  return out;
+}
+
+function normalizeTitleForCompare(value) {
+  return String(value ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+function fieldValuesAgree(field, a, b) {
+  if (field === 'title') return normalizeTitleForCompare(a) === normalizeTitleForCompare(b);
+  if (field === 'year') return Number(a) === Number(b);
+  return a === b;
+}
+
+/**
+ * Merge a duplicate hit into the first (highest-priority) record.
+ * - The first non-empty value wins and is attributed in `fieldSources`.
+ * - Every contributing occurrence keeps its source order (`retrievedFrom`).
+ * - `isRetracted` is monotonic: any source saying true keeps the record flagged.
+ * - Title/year/retraction disagreements are appended to `metadataConflicts`.
+ */
+function mergeProvenance(target, hit) {
+  const sameSource = target.retrievedFrom.some((m) => m.source === hit.source && m.sourceId === hit.sourceId);
+  if (!sameSource) {
+    const own = hit.mergedFrom?.[0] ?? { source: hit.source, sourceId: hit.sourceId };
+    target.mergedFrom.push({ source: hit.source, sourceId: hit.sourceId, ...(own.rank !== undefined ? { rank: own.rank } : {}) });
+    target.retrievedFrom.push(...(hit.retrievedFrom ?? [{ source: hit.source, sourceId: hit.sourceId }]));
+  }
+  for (const field of FUSION_TRACKED_FIELDS) {
+    const incoming = hit[field];
+    if (!present(incoming)) continue;
+    if (!present(target[field])) {
+      target[field] = incoming;
+      target.fieldSources[field] = hit.source ?? '';
+      continue;
+    }
+    if (field === 'isRetracted' && target[field] !== incoming) {
+      const keptBefore = target[field];
+      target.metadataConflicts.push({
+        field,
+        kept: { source: target.fieldSources[field] ?? '', value: keptBefore },
+        other: { source: hit.source ?? '', value: incoming },
+      });
+      if (incoming === true) {
+        target.isRetracted = true;
+        target.fieldSources[field] = hit.source ?? '';
+      }
+      continue;
+    }
+    if (FUSION_COMPARE_FIELDS.includes(field) && !fieldValuesAgree(field, target[field], incoming)) {
+      target.metadataConflicts.push({
+        field,
+        kept: { source: target.fieldSources[field] ?? '', value: target[field] },
+        other: { source: hit.source ?? '', value: incoming },
+      });
+    }
+  }
 }
 
 /**
@@ -239,6 +324,7 @@ export function logEntriesFor({ envelopes, query, options = {}, retrievedAt, que
     yearFrom: options.yearFrom ?? null,
     filters: options.filter ?? null,
     ruleVersion: FILTER_RULE_VERSION,
+    queryPlans: envelopes.map((e) => ({ source: e.source, plan: e.queryPlan ?? null })),
   }));
   const deduped = options.deduped ?? null;
   const filtered = options.filtered ?? null;
@@ -274,6 +360,8 @@ export function logEntriesFor({ envelopes, query, options = {}, retrievedAt, que
       source: env.source,
       endpoint: env.endpoint,
       query_raw: query,
+      query_planned: env.queryPlanned ?? query,
+      query_plan: env.queryPlan ?? null,
       strategy_hash: strategyHash,
       filters: options.filter ?? null,
       page: options.page ?? 1,

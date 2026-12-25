@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import { STATUS } from '../contracts/index.js';
 import { fetchText, fetchTextWithRetry, parseJson, normalizeDoi, shortHash } from '../adapters/http.js';
 import { runSearch, CORE_SOURCES, ADAPTERS } from '../adapters/search.js';
+import { QUERY_PLAN_VERSION } from '../adapters/query-plan.js';
 import {
   dedupeHits,
   filterHits,
@@ -299,10 +300,20 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
         log: { type: 'string' },
         queryId: { type: 'string' },
         cache: { type: 'string' },
+        queryPlan: { type: 'object' },
+        fusion: { type: 'object' },
+        emptyState: { type: 'object' },
         notes: { type: 'array' },
       }),
       render: renderText((v) => {
         const out = [`rd_search(${v.op}) 状态：${v.status}`];
+        if (v.op === 'search' && v.queryPlan?.sources) {
+          for (const plan of v.queryPlan.sources) {
+            if (plan.planned !== plan.raw || (plan.warnings?.length ?? 0) > 0) {
+              out.push(`· 检索词计划 ${plan.source}: ${plan.planned}${plan.warnings?.length ? `（${plan.warnings.join('; ')}）` : ''}`);
+            }
+          }
+        }
         if (v.op === 'verify' && v.records.length > 0 && v.records[0].fields !== undefined) {
           const rec = v.records[0];
           out.push(`判定：${rec.verdict}`);
@@ -333,6 +344,10 @@ export function registerSearchTools(ctx, { withLedger, cfg }) {
           out.push('失败/降级：', ...v.failures.map((f) => `· ${f.source}: ${f.status}${f.reason ? ` (${f.reason})` : ''}`));
         }
         if (v.budgetRemaining !== undefined && v.budgetRemaining !== null) out.push(`剩余额度：${v.budgetRemaining}`);
+        if (v.fusion) {
+          out.push(`融合：原始 ${v.fusion.retrievedHits} 条 → 去重后 ${v.fusion.uniqueHits} 条（合并 ${v.fusion.mergedDuplicates} 条），可见过滤移除 ${v.fusion.removedByFilter} 条，元数据冲突 ${v.fusion.metadataConflicts} 处；保留各源排序，未做跨源质量排名。`);
+        }
+        if (v.emptyState) out.push(`空结果说明：${v.emptyState.message}`);
         if (v.log) out.push(`检索日志：${v.log}`);
         if (v.queryId) out.push(`检索 id：${v.queryId}`);
         if (v.notes && v.notes.length > 0) out.push(...v.notes);
@@ -677,6 +692,10 @@ async function doSearch(ctx, args, exec, workdir) {
     .filter((e) => e.status !== STATUS.OK)
     .map((e) => ({ source: e.source, status: e.status, reason: e.reason ?? null }));
   const partial = failures.length > 0;
+  const queryPlan = {
+    version: envelopes[0]?.queryPlan?.version ?? QUERY_PLAN_VERSION,
+    sources: envelopes.map((e) => e.queryPlan ?? { source: e.source, raw: query, normalized: query, planned: query, rewrites: [], warnings: [], syntax: 'plain' }),
+  };
 
   const deduped = dedupeHits(envelopes);
   const filtered = filterHits(deduped.hits, {
@@ -702,6 +721,29 @@ async function doSearch(ctx, args, exec, workdir) {
   });
   const written = await appendSearchLog(workdir, args.reviewSlug, logEntries);
 
+  const retrievedHits = envelopes.reduce((n, e) => n + (Array.isArray(e.hits) ? e.hits.length : 0), 0);
+  const fusion = {
+    retrievedHits,
+    uniqueHits: deduped.hits.length,
+    mergedDuplicates: retrievedHits - deduped.hits.length,
+    visibleAfterFilter: filtered.kept.length,
+    removedByFilter: filtered.removed.total,
+    metadataConflicts: deduped.hits.reduce((n, h) => n + (h.metadataConflicts?.length ?? 0), 0),
+    ranking: 'source-order-union (no cross-source quality ranking)',
+  };
+  let emptyState = null;
+  if (filtered.kept.length === 0) {
+    const okSources = envelopes.filter((e) => e.status === STATUS.OK).length;
+    if (okSources === 0) {
+      emptyState = { kind: 'sources-unavailable', message: '所有来源都未成功返回（见 failures）；这是来源不可用，不等于没有匹配文献。如实报告状态并稍后重试，不要换词硬撞限流。' };
+    } else if (deduped.hits.length > 0) {
+      emptyState = { kind: 'filtered-out', message: `原始命中 ${deduped.hits.length} 条，但都被可见过滤移除了；检查 topic/yearFrom 或关闭过滤后重试一次，不要谎称数据库为空。` };
+    } else {
+      emptyState = { kind: 'no-match', message: '检索词没有命中记录。先用更宽泛或同义的关键词重试一次；仍为空就如实告诉用户“没有匹配到”，不要把无结果说成有结果。' };
+    }
+    notes.push(emptyState.message);
+  }
+
   const budget = envelopes.map((e) => e.budgetRemaining).find((x) => typeof x === 'number');
   const records = filtered.kept.map((hit) => ({
     ...hit,
@@ -716,6 +758,8 @@ async function doSearch(ctx, args, exec, workdir) {
     queryId,
     ts: new Date().toISOString(),
     query,
+    queryPlan,
+    fusion,
     args: {
       sources, limit, page,
       yearFrom: args.yearFrom ?? null,
@@ -738,6 +782,9 @@ async function doSearch(ctx, args, exec, workdir) {
     failures,
     partial,
     queryId,
+    queryPlan,
+    fusion,
+    ...(emptyState ? { emptyState } : {}),
     ...(budget !== undefined ? { budgetRemaining: budget } : {}),
     log: written.file,
     cache,

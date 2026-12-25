@@ -11,6 +11,7 @@
 
 import { STATUS } from '../contracts/index.js';
 import { fetchTextWithRetry, parseJson, normalizeDoi } from './http.js';
+import { planSourceQuery, summarizeQueryPlan, QUERY_PLAN_VERSION } from './query-plan.js';
 
 /** Core sources in priority order. */
 export const CORE_SOURCES = Object.freeze(['openalex', 'crossref', 'arxiv', 'europepmc']);
@@ -22,11 +23,13 @@ const ENDPOINTS = Object.freeze({
   europepmc: 'https://www.ebi.ac.uk/europepmc/webservices/rest/search',
 });
 
-function baseEnvelope(source, queryRaw, endpoint) {
+function baseEnvelope(source, queryRaw, endpoint, plan = planSourceQuery(source, queryRaw)) {
   return {
     source,
     endpoint,
     queryRaw,
+    queryPlanned: plan.query,
+    queryPlan: summarizeQueryPlan(plan),
     hits: [],
     partial: false,
     status: STATUS.OK,
@@ -68,12 +71,13 @@ function makeHit(partial) {
 
 export async function searchOpenAlex(query, options = {}) {
   const limit = Math.min(options.limit ?? 10, 50);
-  const params = new URLSearchParams({ search: query, per_page: String(limit) });
+  const plan = planSourceQuery('openalex', query);
+  const params = new URLSearchParams({ search: plan.query, per_page: String(limit) });
   if (options.yearFrom) params.set('filter', `from_publication_date:${options.yearFrom}-01-01`);
   if (Number.isInteger(options.page) && options.page > 1) params.set('page', String(options.page));
   if (options.apiKey) params.set('api_key', options.apiKey);
   const endpoint = ENDPOINTS.openalex;
-  const env = baseEnvelope('openalex', query, endpoint);
+  const env = baseEnvelope('openalex', query, endpoint, plan);
   const res = await fetchTextWithRetry(`${endpoint}?${params.toString()}`, {
     headers: options.apiKey ? {} : {},
     timeoutMs: options.timeoutMs ?? 15000,
@@ -124,11 +128,12 @@ export async function searchOpenAlex(query, options = {}) {
 
 export async function searchCrossref(query, options = {}) {
   const limit = Math.min(options.limit ?? 10, 50);
-  const params = new URLSearchParams({ query, rows: String(limit), mailto: 'research-desk@example.invalid' });
+  const plan = planSourceQuery('crossref', query);
+  const params = new URLSearchParams({ query: plan.query, rows: String(limit), mailto: 'research-desk@example.invalid' });
   if (options.yearFrom) params.set('filter', `from-pub-date:${options.yearFrom}-01-01`);
   if (Number.isInteger(options.page) && options.page > 1) params.set('offset', String((options.page - 1) * limit));
   const endpoint = ENDPOINTS.crossref;
-  const env = baseEnvelope('crossref', query, endpoint);
+  const env = baseEnvelope('crossref', query, endpoint, plan);
   const res = await fetchTextWithRetry(`${endpoint}?${params.toString()}`, { timeoutMs: options.timeoutMs ?? 15000, signal: options.signal, ...retryOptions(options) });
   if (res.status !== STATUS.OK) {
     env.status = res.status;
@@ -164,9 +169,10 @@ export async function searchCrossref(query, options = {}) {
 export async function searchArxiv(query, options = {}) {
   const limit = Math.min(options.limit ?? 10, 50);
   const start = Number.isInteger(options.page) && options.page > 1 ? (options.page - 1) * limit : 0;
-  const params = new URLSearchParams({ search_query: `all:${query}`, start: String(start), max_results: String(limit) });
+  const plan = planSourceQuery('arxiv', query);
+  const params = new URLSearchParams({ search_query: plan.query, start: String(start), max_results: String(limit) });
   const endpoint = ENDPOINTS.arxiv;
-  const env = baseEnvelope('arxiv', query, endpoint);
+  const env = baseEnvelope('arxiv', query, endpoint, plan);
   const res = await fetchTextWithRetry(`${endpoint}?${params.toString()}`, { timeoutMs: options.timeoutMs ?? 15000, signal: options.signal, ...retryOptions(options) });
   if (res.status !== STATUS.OK) {
     env.status = res.status;
@@ -204,10 +210,11 @@ export async function searchArxiv(query, options = {}) {
 
 export async function searchEuropePmc(query, options = {}) {
   const limit = Math.min(options.limit ?? 10, 50);
-  const params = new URLSearchParams({ query, format: 'json', pageSize: String(limit), resultType: 'core' });
+  const plan = planSourceQuery('europepmc', query);
+  const params = new URLSearchParams({ query: plan.query, format: 'json', pageSize: String(limit), resultType: 'core' });
   if (Number.isInteger(options.page) && options.page > 1) params.set('page', String(options.page));
   const endpoint = ENDPOINTS.europepmc;
-  const env = baseEnvelope('europepmc', query, endpoint);
+  const env = baseEnvelope('europepmc', query, endpoint, plan);
   const res = await fetchTextWithRetry(`${endpoint}?${params.toString()}`, { timeoutMs: options.timeoutMs ?? 15000, signal: options.signal, ...retryOptions(options) });
   if (res.status !== STATUS.OK) {
     env.status = res.status;
@@ -258,14 +265,20 @@ export async function runSearch(query, options = {}) {
   const sources = (Array.isArray(options.sources) && options.sources.length > 0 ? options.sources : [...CORE_SOURCES])
     .filter((s) => ADAPTERS[s] !== undefined);
   const results = await Promise.all(sources.map(async (source) => {
+    const plan = planSourceQuery(source, query);
     try {
-      return await ADAPTERS[source](query, options);
+      const env = await ADAPTERS[source](query, options);
+      if (env.queryPlan === undefined) {
+        env.queryPlanned = plan.query;
+        env.queryPlan = summarizeQueryPlan(plan);
+      }
+      return env;
     } catch (error) {
-      const env = baseEnvelope(source, query, ENDPOINTS[source]);
+      const env = baseEnvelope(source, query, ENDPOINTS[source], plan);
       env.status = STATUS.ERROR;
       env.reason = String(error?.message ?? error).slice(0, 160);
       return env;
     }
   }));
-  return { query, sources: results };
+  return { query, queryPlanVersion: QUERY_PLAN_VERSION, sources: results };
 }

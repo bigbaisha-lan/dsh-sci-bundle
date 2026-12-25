@@ -1,6 +1,6 @@
 {
   "name": "argument-ledger-bundle",
-  "version": "3.6.3",
+  "version": "3.7.0",
   "description": "Argument Ledger: an evidence ledger for argument-driven writing with reproducible search/PRISMA, 9-platform retrieval through a dedicated work browser, verified yt-dlp media, local faster-whisper ASR, video argument cards, and writing checks.",
   "type": "module",
   "license": "MIT",

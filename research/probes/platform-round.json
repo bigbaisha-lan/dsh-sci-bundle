@@ -1,13 +1,13 @@
 {
-  "generatedAt": "2026-12-25T05:10:05.681Z",
-  "startedAt": "2026-12-25T05:07:14.936Z",
+  "generatedAt": "2026-12-25T07:32:10.930Z",
+  "startedAt": "2026-12-25T07:29:00.251Z",
   "query": "faster whisper",
   "warm": {
     "status": "ok",
     "launched": false,
     "port": 9222
   },
-  "passCount": 9,
+  "passCount": 8,
   "total": 9,
   "rows": [
     {
@@ -67,10 +67,10 @@
         "engine": "work-browser",
         "count": 5,
         "titles": [
-          "If you can type it, you can see it – with new AI tools from Squarespace.",
+          "If you can type it, you can create it – with new AI tools from Squarespace.",
           "Real Time AI Transcribtion \"Sentiment Analysis\" Real Time AI Transcribtion \"Sentiment Analysis\" 3:33",
           "Convert speech to text in realtime without delay | using faster-whisper module",
-          "Is more ever going to feel like enough?",
+          "Kid-level joy. Maybe Jesus had it right when he told adults to be childlike.",
           "Running Inside a Process Running Inside a Process 37:30"
         ],
         "relevance": {
@@ -117,8 +117,8 @@
         "titles": [
           "音频视频语音识别转文本字幕工具faster-whisper1.2整合包支持批量操作和MAC电脑",
           "语音转文字，本地部署，Fast whisper免费分享",
-          "音频&amp;视频都能翻译！Faster Whisper GUI+SRT翻译脚本，全AI自动翻译流程教程！",
           "分享｜合唱whisper轻声细语—拉纤人少年儿童合唱团",
+          "Faster Whisper 基本使用",
           "faster-whisper 音频转字幕 懒人整合包"
         ],
         "relevance": {
@@ -127,8 +127,8 @@
           "ratios": [
             1,
             0.5,
-            1,
             0.5,
+            1,
             1
           ]
         },
@@ -165,19 +165,19 @@
         "count": 5,
         "titles": [
           "Paul Sufka, MD",
+          "看到 faster-whipser 也已经支持了 OpenAI 最近开源的 whipser-large-v3 模型，试了一下，相较于 OpenAI 官方的 RESTful API，除了本地可以访问之外更快之外还有几个优势：",
+          "看到 faster-whipser 也已经支持了 OpenAI 最近开源的 whipser-large-v3 模型，试了一下，相较于 OpenAI 官方的 RESTful API，除了本地可以访问之外更快之外还有几个优势：",
           "录音转文字，我现在不往云端传了。",
-          "看到 faster-whipser 也已经支持了 OpenAI 最近开源的 whipser-large-v3 模型，试了一下，相较于 OpenAI 官方的 RESTful API，除了本地可以访问之外更快之外还有几个优势：",
-          "看到 faster-whipser 也已经支持了 OpenAI 最近开源的 whipser-large-v3 模型，试了一下，相较于 OpenAI 官方的 RESTful API，除了本地可以访问之外更快之外还有几个优势：",
-          "Translated from Chinese"
+          "Steve Darlow"
         ],
         "relevance": {
           "relevant": 3,
           "of": 5,
           "ratios": [
             0,
+            0.5,
+            0.5,
             1,
-            0.5,
-            0.5,
             0
           ]
         },
@@ -187,8 +187,8 @@
       "detail": {
         "status": "ok",
         "via": "platform-specific",
-        "title": "Rich people used to build libraries and hospitals",
-        "chars": 251,
+        "title": "I created Claude Code in 2024. Since then, the team has shipped so many new features, and the model has become way more capable. A lot has changed since the last time I shared how I use Claude Code. The way I use it now is different than how I used it a year ago. So here goes.",
+        "chars": 334,
         "truncated": false,
         "extractorStrategy": "platform-specific",
         "extractorFallback": false,
@@ -273,9 +273,9 @@
         "titles": [
           "vizzakeyboard 使用 K Crew 的 Dr Rick Trager Chase Theme 创作的 S’mores cookie #faster #whisper #baking #fyp #viral",
           "🎞️CinephileASMR💤 使用 🎞️CinephileASMR💤 的 original sound 创作的 ASMR Fastest Whispering(True Story) #ASMR #relaxation #asmrsounds #cinephileasmr",
-          "Modoroker 使用 Modoroker 的 Originalton - Modoroker 创作的 Stop paying for cloud transcription tools and transcribe unlimited audio 100% offline! 🎙️💻 Faster-Whisper",
           "WorksmartOS 使用 WorksmartOS 的 original sound 创作的 faster-whisper: up to 4x OpenAI Whisper The free, MIT-licensed faster-whisper project (about 26,600 GitHub stars",
-          "Web Tactics 使用 Web Tactics 的 original sound 创作的 DeepFilterNet, faster-whisper, Kokoro, media-use and Earshot. All free, all open source. #ai #audio #aitools #op"
+          "Web Tactics 使用 Web Tactics 的 original sound 创作的 DeepFilterNet, faster-whisper, Kokoro, media-use and Earshot. All free, all open source. #ai #audio #aitools #op",
+          "Ceri ASMR 使用 Ceri ASMR 的 original sound 创作的 Derry vs Aussie slang with @mumma mic now posted on my YT❤️‍🔥 #asmr #fastasmr #whispers #adhdasmr #sleep #relax #ir"
         ],
         "relevance": {
           "relevant": 5,
@@ -326,17 +326,19 @@
       "search": {
         "status": "ok",
         "engine": "work-browser",
-        "count": 4,
+        "count": 5,
         "titles": [
+          "BorntoDev",
           "TechMind AI",
-          "Incognito Studio",
-          "FlowForge Lab",
-          "Niyitech"
+          "Mahfud Sidik",
+          "AI Coding",
+          "Nguyễn Ngọc Thịnh"
         ],
         "relevance": {
-          "relevant": 3,
-          "of": 4,
+          "relevant": 4,
+          "of": 5,
           "ratios": [
+            1,
             1,
             0,
             1,
@@ -412,28 +414,25 @@
         "detail"
       ],
       "search": {
-        "status": "ok",
+        "status": "blocked",
         "engine": "work-browser",
-        "count": 5,
-        "titles": [
-          "J. Langley",
-          "Fusion Scribe - Using a custom Whisper model",
-          "It will disappear in a whisper",
-          "FasterWhisper & CUDA Setup",
-          "FusionVoice - How to create longer TTS audio files faster using the Studio"
-        ],
+        "count": 0,
+        "titles": [],
         "relevance": {
-          "relevant": 4,
-          "of": 5,
-          "ratios": [
-            0,
-            0.5,
-            0.5,
-            1,
-            1
-          ]
+          "relevant": 0,
+          "of": 0,
+          "ratios": []
         },
-        "errors": [],
+        "errors": [
+          {
+            "status": "blocked",
+            "reason": "human-verification",
+            "notes": [
+              "Platform shows a captcha, network-risk or human-verification page. Stop here and ask the user to complete it manually in the work browser; do not retry with evasion.",
+              "恢复动作：Open this platform in the dedicated work browser, finish verification by hand, then retry."
+            ]
+          }
+        ],
         "notes": []
       },
       "detail": {
@@ -449,8 +448,11 @@
           "Public metadata only. Use scope=user-session for the logged-in page, or mode=media for audio/video/subtitles."
         ]
       },
-      "verdict": "pass",
-      "recovery": []
+      "verdict": "degraded:search:blocked",
+      "recovery": [
+        "Platform shows a captcha, network-risk or human-verification page. Stop here and ask the user to complete it manually in the work browser; do not retry with evasion.",
+        "恢复动作：Open this platform in the dedicated work browser, finish verification by hand, then retry."
+      ]
     }
   ]
 }

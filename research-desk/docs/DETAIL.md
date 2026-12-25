@@ -58,6 +58,23 @@ recomputed. `rd_review` validates `recordId` against those IDs, screens only
 known records, and `op=figure` recomputes PRISMA from the log/decisions instead
 of trusting an old `prisma.json`; `partial` lines are never counted.
 
+**Query planning and fusion provenance (v3.7.0).** Each source has its own
+deterministic plan (`src/adapters/query-plan.js`): arXiv plain-language queries
+become fielded `all:"term" AND all:"term"` expressions (explicit `ti:`/`au:`/
+boolean syntax is preserved), while OpenAlex, Crossref and Europe PMC receive
+the NFKC-normalised natural-language query. Every envelope, log line and
+search cache records `query_raw`, `query_planned` and `query_plan`
+(version, rewrites, warnings), and the strategy hash covers the plans so a
+search stays reproducible. Merged records retain `retrievedFrom` (each
+contributing source, its 1-based rank inside that source, and the planned
+query that produced it), `fieldSources` (which source won each non-empty
+field), and `metadataConflicts` for title/year/retraction-flag disagreements;
+`isRetracted` is monotonic, so a later source flagging retraction is never
+discarded. This is still a source-order union, **not** a cross-source quality
+ranking or a substitute for reading the paper. When no record survives,
+`emptyState.kind` distinguishes `no-match`, `filtered-out` and
+`sources-unavailable` so the model can retry once or report the right cause.
+
 `rd_search(op=import)` reads the last successful search cache (or a retained
 snapshot by `queryId`, newest 10 kept) and returns real
 `sourceInput` metadata (or an explicit `not-in-cached-search` failure), never
@@ -73,6 +90,24 @@ TikTok, Facebook, WeChat Official Accounts (article-by-URL only) and Vimeo
 were removed in 3.2.0; `mode=search, platform=wechat` returns `unsupported`
 with a note, while `mode=url` on `mp.weixin.qq.com/s/...` still reads the
 article. All outbound retrieval is bounded by a tool timeout and AbortSignal.
+
+**Bounded multi-platform fan-out (v3.7.0).** `mode=search` also accepts
+`roles` (`code` → GitHub; `talks` → YouTube/Bilibili/Vimeo; `clips` →
+Douyin/TikTok; `discourse` → X/Facebook) or explicit `platforms`. The pure
+planner (`src/adapters/retrieval-plan.js`) deduplicates, drops WeChat
+(read-only by URL) and unknown ids with visible reasons, and keeps at most 4
+platforms. One call returns `results[]` grouped per platform, each with its
+own `status`/`engine`/`items`/`errors`; top-level `items` is a plan-order
+concatenation, not a cross-platform ranking, and each item keeps
+`platform`/`provenanceGrade`. GitHub REST runs concurrently on the public-API
+channel while work-browser platforms run with bounded concurrency (at most two
+pages at a time, so four browser platforms finish in two waves). Each platform
+has its own timeout derived from a shared 150 s browser-wave budget (capped at
+60 s each) and an AbortSignal; a hung platform becomes
+`timeout`/`platform-timeout` while other platforms' results survive.
+`results[].durationMs` and the top-level `durationMs` expose measured latency.
+The per-platform host `web_search` fallback remains lead-only and is never
+evidence.
 
 - `mode=search, platform=<id>, query=...` searches that platform. GitHub uses
   REST (optional `GITHUB_TOKEN`/`GH_TOKEN`); the others drive the platform's
