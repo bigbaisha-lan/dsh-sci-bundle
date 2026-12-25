@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.6.2 — 2026-12-25 (仓库直传 / 朋友拉取版)
+
+- 重写仓库根 `README.md` 为朋友拉取即用的入口：`git clone` 安装路径、5 分钟上手、9 平台/全模态能力速览，并新增「本机模型与可选能力（推荐按需部署）」章节：说明哪些能力需要本机模型、Tier 0–3 部署路线、硬件与磁盘估算、国内 `hf-mirror` 下载命令、`_keys.local.env` 模板与 `rd_capability` 验证方法。
+- 新增 `research-desk/docs/LOCAL-MODELS.md`（随包发布）：本地 ASR / RapidOCR / 双语 CTC 强制对齐 / Ollama 与 transformers 本地 VLM 的完整分步部署、配置字段、常见报错与验证命令。
+- `research-desk/README.md`、`docs/RELEASE-NOTES.md` 同步指向新指南并说明仓库拉取路径。
+- 仅文档与版本号变更，无运行时代码改动；`npm run check` 全绿。
+
 ## 3.6.1 — 2026-12-25 (发布体检版)
 
 - 发布前全面体检：9 平台探针 **9/9 PASS（退出码 0）**；167 tests / 160 pass / 0 fail / 7 skipped；schema / package 均通过。

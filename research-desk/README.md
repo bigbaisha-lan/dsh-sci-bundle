@@ -25,7 +25,12 @@ readable, diffable, portable.
    and rules gaps with `/rule <gapId> accept|reject`. Only a human command can
    write a signature; the model can never sign for you.
 
-Plugin Manager detail fallback shows this README. Technical reference lives in
+Plugin Manager detail fallback shows this README. New here? Start with the
+Chinese step-by-step [`docs/RELEASE-NOTES.md`](docs/RELEASE-NOTES.md). Optional
+local models (faster-whisper ASR, wav2vec2 CTC alignment, Ollama/transformers
+VLM) are **not bundled and never auto-downloaded** — see the recommended
+deployment tiers and copy-paste commands in
+[`docs/LOCAL-MODELS.md`](docs/LOCAL-MODELS.md). Technical reference lives in
 [`docs/DETAIL.md`](docs/DETAIL.md), ASR setup in [`docs/ASR-SETUP.md`](docs/ASR-SETUP.md),
 and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
 
@@ -104,8 +109,10 @@ and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
 New to the plugin? See [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md) for a
 step-by-step Chinese install, first-login and optional-dependency guide.
 
-The package is a DSH bundle (`argument-ledger-bundle`, version 3.6.1).
-Install the directory with DSH's Plugin Manager (Plugins → Add plugin) or
+The package is a DSH bundle (`argument-ledger-bundle`, version 3.6.2). Pulling
+the repository (`git clone https://github.com/bigbaisha-lan/dsh-sci-bundle.git`,
+plugin lives in `research-desk/`) and selecting that directory is the supported
+distribution path. Install the directory with DSH's Plugin Manager (Plugins → Add plugin) or
 `plugin_manager install_bundle` pointing at this directory. For a fresh
 profile from a terminal, the tested path is
 `dsh plugin --profile <profile> add <absolute-path-to-tarball-or-directory>`

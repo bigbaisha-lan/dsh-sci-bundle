@@ -1,10 +1,10 @@
-# Argument Ledger（research-desk）v3.6.0 — 给朋友的安装与使用说明
+# Argument Ledger（research-desk）v3.6.2 — 给朋友的安装与使用说明
 
 这是一个 DeepSeek Harness（DSH）插件包（`argument-ledger-bundle`），提供论证式写作台账、文献检索与 PRISMA、9 平台内容读取、视频论点卡、本地 OCR/ASR/强制对齐和写作检查。**13 个 `rd_*` 工具，零 npm 运行时依赖，MIT 许可。**
 
 ## 1. 安装（3 步）
 
-1. 需要 DSH `^0.3.0-rc.4`（Node 22.19+ 或 24+）。
+1. 需要 DSH `^0.3.0-rc.4`（Node 22.19+ 或 24+）。先拉取仓库：`git clone https://github.com/bigbaisha-lan/dsh-sci-bundle.git`（插件在其中的 `research-desk/`）。以后更新执行 `git pull`，再在 DSH 里重载插件。
 2. 在 DSH 里打开「插件 → 添加插件」，选择本目录（`research-desk/`）或发布包；也可用
    `dsh plugin --profile <profile> add <本目录绝对路径>`。
    **不要**用 `npm install` / `npx` 安装（尚未发布到公共 npm 仓库）。
@@ -33,6 +33,8 @@
 
 模型、权重、专用浏览器 profile、`_keys.local.env` 都属于本机私有数据，**不要提交或分享**。
 
+**推荐部署路线**：先什么都不装跑通核心功能（Tier 0）→ 大多数人装本地 OCR + faster-whisper-small + ffmpeg（Tier 1，约 1.5 GB，纯 CPU 可跑）→ 需要逐词时间戳再加中/英 CTC 模型（Tier 2）→ 必须完全离线看图时才考虑 Ollama 视觉模型（Tier 3）。每一步的模型下载（含国内 `hf-mirror` 镜像）、硬件建议、配置字段、常见报错与验证命令，见随包发布的 **[`docs/LOCAL-MODELS.md`](LOCAL-MODELS.md)**。
+
 ## 4. 典型用法
 
 - 搜平台内容：`rd_retrieve(mode=search, platform=bilibili, query="faster whisper", maxResults=5)`
@@ -60,4 +62,4 @@ npm run check          # skills 同步 + 包检查 + schema 预算 + 160 项离�
 node research/probes/platform-round.mjs   # 9 平台一轮实测（需专用浏览器已登录）
 ```
 
-发布仓库：<https://github.com/bigbaisha-lan/dsh-sci-bundle>（tag `v3.6.0` 及后续版本）。
+发布仓库：<https://github.com/bigbaisha-lan/dsh-sci-bundle>（默认分支 `master`，最新 tag `v3.6.2`）。
