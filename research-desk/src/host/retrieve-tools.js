@@ -22,6 +22,10 @@ import { getPlatform, platformFromUrl, PLATFORM_IDS, isHostAllowedForPlatform, c
 import {
   searchGithub, searchPlatformBrowser, retrievePlatformUrl, openPlatformSession, retrievePlatformMedia,
 } from '../adapters/platform-access.js';
+import {
+  planPlatformSearch, mapWithConcurrency, aggregateFanoutStatus,
+  RETRIEVAL_ROLES, MAX_FANOUT_PLATFORMS,
+} from '../adapters/retrieval-plan.js';
 import { registerTool, renderText, jsonSchema } from './tool-kit.js';
 import { resolveKey, workdirFor } from './search-tools.js';
 import { findBinaries } from '../adapters/media.js';
@@ -35,6 +39,14 @@ const HOST_SEARCH_SITE = {
   x: 'site:x.com', douyin: 'site:douyin.com', tiktok: 'site:tiktok.com', facebook: 'site:facebook.com',
   vimeo: 'site:vimeo.com', youtube: 'site:youtube.com', bilibili: 'site:bilibili.com',
 };
+
+// Fan-out stays inside the tool's 180 s timeout: the browser channel runs at
+// most two pages at a time, and the 150 s wall-clock budget is divided across
+// browser waves (4 platforms = 2 waves), capped at 60 s per platform.
+const FANOUT_BROWSER_CONCURRENCY = 2;
+const FANOUT_BROWSER_WAVES_BUDGET_MS = 150000;
+const FANOUT_PLATFORM_MAX_MS = 60000;
+const FANOUT_API_TIMEOUT_MS = 20000;
 
 function hostToolNames(ctx, scope) {
   const tools = ctx.get?.('tools');
@@ -69,6 +81,8 @@ function discoveryResult(ctx, scope) {
     mode: 'discovery', status: hostTools.length > 0 ? STATUS.OK : STATUS.UNSUPPORTED, item: {},
     discovery: { hostTools, guidance },
     platforms: PLATFORM_IDS.filter((x) => x !== 'web').map((id) => ({ id, name: getPlatform(id).name })),
+    roles: Object.entries(RETRIEVAL_ROLES).map(([id, def]) => ({ id, label: def.label, platforms: def.platforms })),
+    fanout: { maxPlatforms: MAX_FANOUT_PLATFORMS, ordering: 'concatenated in plan order, not cross-platform ranked' },
     errors: hostTools.length > 0 ? [] : [{ status: STATUS.UNSUPPORTED, reason: 'no-host-search-tool', notes: ['Named-platform search still works through rd_retrieve(mode=search, platform=...).'] }],
   };
 }
@@ -77,15 +91,106 @@ function legacyCdpResult(mode, r) {
   return { mode, status: r.status, item: r.item, discovery: {}, errors: r.status === STATUS.OK || r.status === STATUS.PARTIAL ? [] : [{ status: r.status, reason: r.reason ?? 'cdp-unavailable' }] };
 }
 
+/**
+ * Search one named platform, preserving the single-platform contract:
+ * GitHub REST, or the dedicated work browser with an honestly labelled
+ * host web_search lead-only fallback when the platform page is gated/empty.
+ */
+async function executeNamedSearch({ ctx, cfg, exec, workdir, platformId, query, maxResults, scope }) {
+  if (exec?.signal?.aborted) {
+    return {
+      mode: 'search', status: STATUS.ERROR, platform: platformId, engine: 'none', items: [], query, urls: [], diagnostics: {},
+      errors: [{ status: STATUS.ERROR, reason: 'aborted', notes: ['Operation cancelled.'] }],
+    };
+  }
+  if (platformId === 'github') {
+    const resolved = (await resolveKey(ctx, 'GITHUB_TOKEN', workdir)) ?? (await resolveKey(ctx, 'GH_TOKEN', workdir));
+    const r = await searchGithub(query, { maxResults, token: resolved?.value, signal: exec?.signal });
+    return {
+      mode: 'search', status: r.status, platform: 'github', engine: r.engine, items: r.items ?? [], query,
+      urls: (r.items ?? []).map((x) => x.canonicalUrl ?? x.url), total: r.total ?? null, errors: r.errors ?? [], diagnostics: {},
+    };
+  }
+  const r = await searchPlatformBrowser(platformId, query, { cfg, maxResults, scope, signal: exec?.signal });
+  if (exec?.signal?.aborted) {
+    return {
+      mode: 'search', status: r.status ?? STATUS.ERROR, platform: platformId, engine: r.engine ?? 'none', items: [], query, urls: [],
+      diagnostics: r.diagnostics ?? {}, errors: r.errors?.length ? r.errors : [{ status: STATUS.ERROR, reason: 'aborted', notes: ['Operation cancelled.'] }],
+      ...(r.browser ? { browser: r.browser } : {}),
+    };
+  }
+  let fallbackDiag = '';
+  // If the platform search page is login/captcha-gated or its DOM yields
+  // nothing, fall back to host web discovery restricted to the platform's own
+  // domain. This is honestly labelled as a lead-only fallback (not a logged-in
+  // search and never evidence by itself).
+  if ((r.items ?? []).length === 0 || r.status !== STATUS.OK) {
+    const fallbackDef = getPlatform(platformId);
+    const siteFilter = HOST_SEARCH_SITE[platformId];
+    if (fallbackDef && siteFilter && hostToolNames(ctx, exec?.agent).includes('web_search')) {
+      try {
+        // Quote multi-word phrases so generic site noise does not drown out actual query matches.
+        const phrase = /\s/u.test(query) && !/"/u.test(query) ? `"${query}"` : query;
+        const raw = await callHostTool(ctx, 'web_search', { queries: [`${siteFilter} ${phrase}`] }, exec);
+        fallbackDiag = raw === null ? 'host-tool-null' : raw?.error ? `host-tool-error:${String(raw.error).slice(0, 120)}` : 'host-results-received';
+        const seenFallback = new Set();
+        const fallbackItems = [];
+        for (const x of collectWebItems(raw)) {
+          // Canonicalize to the platform's content shape when possible; otherwise
+          // keep an allowlisted on-domain URL as a plain lead.
+          let canonical = fallbackDef.canonicalize ? fallbackDef.canonicalize(x.url) : null;
+          if (!canonical) {
+            try { if (isHostAllowedForPlatform(fallbackDef, x.url)) canonical = String(x.url).split('#')[0]; } catch { canonical = null; }
+          }
+          if (!canonical || seenFallback.has(canonical)) continue;
+          seenFallback.add(canonical);
+          fallbackItems.push(item({
+            platform: platformId, kind: fallbackDef.kind, url: canonical, canonicalUrl: canonical,
+            title: x.title || '', text: x.snippet || '', contentKind: 'text',
+            via: { method: 'host-discovery', provider: 'web_search', engine: 'host-web-search-fallback', session: 'anonymous', query },
+            provenanceGrade: 'search-result-lead', rights: 'platform-terms',
+            capability: { status: STATUS.OK, missing: [], notes: [`Host web_search fallback restricted to ${siteFilter}; leads only, not logged-in platform results and not evidence until read.`] },
+          }));
+          if (fallbackItems.length >= maxResults) break;
+        }
+        if (fallbackItems.length > 0) {
+          const relevant = countStrictRelevantResults(fallbackItems, query);
+          if (relevant < 1) {
+            fallbackDiag += `;off-topic:${fallbackItems.length}`;
+          } else {
+            return {
+              mode: 'search', status: STATUS.OK, platform: platformId, engine: 'host-web-search-fallback', items: fallbackItems, query,
+              urls: fallbackItems.map((x) => x.canonicalUrl ?? x.url), discovery: { hostTools: hostToolNames(ctx, exec?.agent) },
+              notes: [`${fallbackDef.name} platform page was unavailable (${r.status}); used host web_search restricted to ${siteFilter}. These are lead-only results, not logged-in search.`],
+              errors: [], diagnostics: { ...(r.diagnostics ?? {}), fallback: fallbackDiag },
+            };
+          }
+        }
+        fallbackDiag += `;items:${fallbackItems.length}`;
+      } catch (e) { fallbackDiag = `exception:${String(e?.message ?? e).slice(0, 120)}`; /* fall through to honest browser error */ }
+    } else {
+      fallbackDiag = `skipped:${hostToolNames(ctx, exec?.agent).join(',') || 'no-host-tools'}`;
+    }
+  }
+  return {
+    mode: 'search', status: r.status, platform: platformId, engine: r.engine, items: r.items ?? [], query,
+    urls: (r.items ?? []).map((x) => x.canonicalUrl ?? x.url), diagnostics: { ...(r.diagnostics ?? {}), ...(fallbackDiag ? { fallback: fallbackDiag } : {}) },
+    errors: r.errors ?? [], ...(r.notes ? { notes: r.notes } : {}), ...(r.browser ? { browser: r.browser } : {}),
+    ...(r.needsUserAction ? { needsUserAction: true, sessionPlatform: r.sessionPlatform ?? platformId } : {}),
+  };
+}
+
 export function registerRetrieveTools(ctx, { withLedger, cfg }) {
   registerTool(ctx, {
     name: 'rd_retrieve',
     timeoutMs: 180000,
-    description: 'Search/read 9 platforms (public APIs or dedicated work browser); WeChat articles open by URL (no search); yt-dlp media; local OCR (mode=ocr); open login; discovery. No ledger writes.',
+    description: 'Search/read 9 platforms (public API or work browser); WeChat URL-only; roles/platforms fan-out (<=4); yt-dlp media; OCR; login; discovery. No ledger writes.',
     parameters: jsonSchema({
       mode: { type: 'string', enum: ['search', 'url', 'platform', 'discovery', 'session', 'media', 'ocr'], description: 'default url' },
       url: { type: 'string', description: 'URL' },
       platform: { type: 'string', enum: ['auto', ...PLATFORM_IDS], description: 'platform id' },
+      platforms: { type: 'array', items: { type: 'string' }, description: 'mode=search fan-out: explicit platform ids, max 4' },
+      roles: { type: 'array', items: { type: 'string' }, description: 'mode=search fan-out: code|talks|clips|discourse, max 4 platforms' },
       scope: { type: 'string', enum: ['auto', 'public', 'user-session'], description: 'default auto' },
       query: { type: 'string', description: 'search query' },
       maxResults: { type: 'number', description: '1-20' },
@@ -96,12 +201,17 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
         mode: { type: 'string' }, status: { type: 'string' }, item: { type: 'object' }, items: { type: 'array' },
         query: { type: 'string' }, engine: { type: 'string' }, platform: { type: 'string' }, discovery: { type: 'object' },
         urls: { type: 'array' }, files: { type: 'array' }, errors: { type: 'array' }, notes: { type: 'array' },
+        results: { type: 'array' }, plan: { type: 'object' }, roles: { type: 'array' }, fanout: { type: 'object' }, durationMs: { type: 'number' },
         session: { type: 'object' }, diagnostics: { type: 'object' }, browser: { type: 'object' },
         info: { type: 'object' }, kind: { type: 'string' }, needsUserAction: { type: 'boolean' },
       }),
       render: renderText((v) => {
         if (v.mode === 'discovery') {
           const lines = [`Platforms: ${(v.platforms ?? []).map((p) => p.id).join(', ')}`];
+          if (Array.isArray(v.roles) && v.roles.length > 0) {
+            lines.push(`Roles: ${v.roles.map((r) => `${r.id}(${r.platforms.join('+')})`).join('; ')}`);
+            lines.push('Fan-out: rd_retrieve(mode=search, query=..., roles=[...] | platforms=[...]); max 4 platforms; results are grouped, not cross-platform ranked.');
+          }
           lines.push(`Host discovery tools: ${v.discovery.hostTools.length > 0 ? v.discovery.hostTools.join(', ') : 'none'}`);
           if (v.discovery.hostTools.length === 0) lines.push('Named-platform search via rd_retrieve(mode=search, platform=...) works without host search tools.');
           else lines.push(...Object.entries(v.discovery.guidance ?? {}).map(([k, g]) => `· ${k}: ${g}`));
@@ -124,6 +234,23 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
           return out.join('\n');
         }
         if (v.mode === 'search') {
+          if (Array.isArray(v.results)) {
+            const out = [`rd_retrieve(search-plan): ${v.status} · platforms=${(v.results ?? []).map((r) => r.platform).join(', ') || '(none)'}${typeof v.durationMs === 'number' ? ` · ${v.durationMs} ms` : ''}`];
+            const dropped = v.plan?.dropped ?? [];
+            if (dropped.length > 0) out.push(`· 计划丢弃：${dropped.map((d) => `${d.platform}(${d.reason})`).join(', ')}`);
+            for (const r of v.results ?? []) {
+              out.push(`【${r.platform}】${r.status} · engine=${r.engine ?? '?'}${typeof r.durationMs === 'number' ? ` · ${r.durationMs} ms` : ''}`);
+              for (const e of r.errors ?? []) out.push(`  · ${e.status}: ${e.reason}${e.notes?.length ? ` — ${e.notes.join('; ')}` : ''}`);
+              for (const it of r.items ?? []) {
+                const text = it.content?.text ? ` — ${String(it.content.text).replace(/\s+/g, ' ').slice(0, 120)}` : '';
+                out.push(`  · ${it.title || '(无标题)'} → ${it.canonicalUrl ?? it.url}${text}`);
+              }
+              for (const n of r.notes ?? []) out.push(`  · ${n}`);
+              if ((r.items ?? []).length === 0 && (r.errors ?? []).length === 0) out.push('  · 未取回条目。');
+            }
+            for (const n of v.notes ?? []) out.push(`· ${n}`);
+            return out.join('\n');
+          }
           const out = [`rd_retrieve(search) ${v.status} · platform=${v.platform ?? 'auto'} · engine=${v.engine ?? '?'}`];
           if (v.diagnostics?.fallback) out.push(`· host fallback: ${v.diagnostics.fallback}`);
           if (v.diagnostics?.preflightMs !== undefined) out.push(`· preflight: ${v.diagnostics.preflightMs} ms${v.diagnostics.cookieInfo ? ` · cookies ${v.diagnostics.cookieInfo.cookieCount ?? 0}, login=${v.diagnostics.cookieInfo.hasLoginMarkers ? 'yes' : 'no'}` : ''}`);
@@ -298,74 +425,107 @@ export function registerRetrieveTools(ctx, { withLedger, cfg }) {
       if (mode === 'search') {
         const query = String(args.query ?? '').trim();
         if (query === '') return fail(STATUS.ERROR, 'query is required');
+        const wantsFanout = (Array.isArray(args.platforms) && args.platforms.length > 0)
+          || (Array.isArray(args.roles) && args.roles.length > 0);
+        if (wantsFanout) {
+          const explicitPlatforms = [
+            ...(Array.isArray(args.platforms) ? args.platforms : []),
+            ...(args.platform && !['auto', 'web'].includes(args.platform) ? [args.platform] : []),
+          ];
+          const plan = planPlatformSearch({ platforms: explicitPlatforms, roles: args.roles });
+          if (plan.platforms.length === 0) {
+            return {
+              mode, status: STATUS.UNSUPPORTED, platform: 'multi', engine: 'multi-platform-plan', query,
+              items: [], urls: [], results: [], plan, discovery: {},
+              errors: [{
+                status: STATUS.UNSUPPORTED, reason: 'no-searchable-platforms',
+                notes: [...plan.warnings, 'roles: code|talks|clips|discourse; or pass platforms: github, youtube, bilibili, x, douyin, tiktok, facebook, vimeo.'],
+              }],
+              notes: [],
+            };
+          }
+          const perPlatform = Math.min(Math.max(1, Number(args.maxResults) || 5), 20);
+          const fanoutStartedAt = Date.now();
+          const browserCount = plan.platforms.filter((id) => id !== 'github').length;
+          const browserWaves = Math.ceil(browserCount / FANOUT_BROWSER_CONCURRENCY);
+          const browserTimeoutMs = Math.min(FANOUT_PLATFORM_MAX_MS, Math.floor(FANOUT_BROWSER_WAVES_BUDGET_MS / Math.max(1, browserWaves)));
+          const tasks = plan.platforms.map((id) => ({
+            id,
+            channel: id === 'github' ? 'public-api' : 'work-browser',
+            timeoutMs: id === 'github' ? FANOUT_API_TIMEOUT_MS : browserTimeoutMs,
+          }));
+          // Each platform gets its own timeout and AbortSignal; a hung or gated
+          // platform becomes a platform-level timeout instead of losing the
+          // whole fan-out. An external abort is forwarded to every task.
+          const runTask = async (task) => {
+            const startedAt = Date.now();
+            if (exec?.signal?.aborted) {
+              return { mode: 'search', status: STATUS.ERROR, platform: task.id, engine: 'none', items: [], urls: [], errors: [{ status: STATUS.ERROR, reason: 'aborted', notes: ['Operation cancelled.'] }], diagnostics: {}, durationMs: Date.now() - startedAt };
+            }
+            const controller = new AbortController();
+            let timedOut = false;
+            const onExternalAbort = () => controller.abort();
+            exec?.signal?.addEventListener('abort', onExternalAbort, { once: true });
+            const timer = setTimeout(() => { timedOut = true; controller.abort(); }, task.timeoutMs);
+            try {
+              const r = await executeNamedSearch({
+                ctx, cfg, exec: { ...(exec ?? {}), signal: controller.signal },
+                workdir, platformId: task.id, query, maxResults: perPlatform, scope,
+              });
+              if (timedOut && !exec?.signal?.aborted) {
+                return {
+                  ...r, status: STATUS.TIMEOUT, items: [], urls: [], durationMs: Date.now() - startedAt,
+                  errors: [{ status: STATUS.TIMEOUT, reason: 'platform-timeout', notes: [`平台检索超过 ${Math.round(task.timeoutMs / 1000)} s，已中止本平台；可单独重试或检查登录/网络。`] }],
+                };
+              }
+              return { ...r, durationMs: Date.now() - startedAt };
+            } catch (error) {
+              const status = timedOut ? STATUS.TIMEOUT : STATUS.ERROR;
+              return {
+                mode: 'search', status, platform: task.id, engine: 'none', items: [], urls: [], diagnostics: {}, durationMs: Date.now() - startedAt,
+                errors: [{ status, reason: timedOut ? 'platform-timeout' : 'platform-error', notes: [String(error?.message ?? error).slice(0, 160)] }],
+              };
+            } finally {
+              clearTimeout(timer);
+              exec?.signal?.removeEventListener('abort', onExternalAbort);
+            }
+          };
+          // Public API channel runs in parallel; the shared dedicated work
+          // browser runs with bounded concurrency (2 pages at a time) so four
+          // browser platforms finish in two waves within the tool timeout.
+          const [apiResults, browserResults] = await Promise.all([
+            Promise.all(tasks.filter((t) => t.channel === 'public-api').map(runTask)),
+            mapWithConcurrency(tasks.filter((t) => t.channel === 'work-browser'), FANOUT_BROWSER_CONCURRENCY, runTask),
+          ]);
+          const byPlatform = new Map([...apiResults, ...browserResults].map((r) => [r.platform, r]));
+          const ordered = tasks.map((t) => byPlatform.get(t.id)).filter(Boolean);
+          const results = ordered.map((r) => ({
+            platform: r.platform, status: r.status, engine: r.engine, items: r.items ?? [], urls: r.urls ?? [],
+            durationMs: r.durationMs ?? null,
+            errors: r.errors ?? [], ...(r.notes?.length ? { notes: r.notes } : {}),
+            ...(r.diagnostics && Object.keys(r.diagnostics).length ? { diagnostics: r.diagnostics } : {}),
+            ...(r.browser ? { browser: r.browser } : {}), ...(r.needsUserAction ? { needsUserAction: true } : {}),
+          }));
+          const items = results.flatMap((r) => r.items);
+          const errors = results.flatMap((r) => (r.errors ?? []).map((e) => ({ platform: r.platform, ...e })));
+          const needs = results.filter((r) => r.needsUserAction).map((r) => r.platform);
+          const notes = [
+            `按计划检索 ${results.length} 个平台（${plan.platforms.join(', ')}）；items 按计划顺序拼接，每项保留 platform/provenanceGrade，不是跨平台混合排名。`,
+            ...(needs.length > 0 ? [`需要人工处理：${needs.join(', ')}。在专用工作浏览器完成登录/验证后重试；其他平台结果不受影响。`] : []),
+            ...plan.warnings,
+          ];
+          return {
+            mode, status: aggregateFanoutStatus(results), platform: 'multi', engine: 'multi-platform-plan', query,
+            plan: { ...plan, ordering: 'platform-plan-order (concatenated, not cross-platform ranked)' },
+            durationMs: Date.now() - fanoutStartedAt,
+            results, items, urls: items.map((x) => x.canonicalUrl ?? x.url), errors, discovery: {}, notes,
+          };
+        }
         const platformId = args.platform && !['auto', 'web'].includes(args.platform) ? getPlatform(args.platform)?.id : null;
         if (platformId) {
           const maxResults = Math.min(Math.max(1, Number(args.maxResults) || 10), 20);
-          let r;
-          if (platformId === 'github') {
-            const token = await tokenFor('', 'github');
-            r = await searchGithub(query, { maxResults, token, signal: exec?.signal });
-            return { mode, status: r.status, platform: 'github', engine: r.engine, items: r.items, query, urls: r.items.map((x) => x.canonicalUrl), discovery: {}, errors: r.errors ?? [], total: r.total ?? null };
-          }
-          r = await searchPlatformBrowser(platformId, query, { cfg, maxResults, scope, signal: exec?.signal });
-          let fallbackDiag = '';
-          // If the platform search page is login/captcha-gated or its DOM
-          // yields nothing, fall back to host web discovery restricted to the
-          // platform's own domain. This is honestly labelled as a lead-only
-          // fallback (not a logged-in search and never evidence by itself).
-          if ((r.items ?? []).length === 0 || r.status !== STATUS.OK) {
-            const fallbackDef = getPlatform(platformId);
-            const siteFilter = HOST_SEARCH_SITE[platformId];
-            if (fallbackDef && siteFilter && hostToolNames(ctx, exec?.agent).includes('web_search')) {
-              try {
-                // Quote multi-word phrases so generic site noise ("faster" blog
-                // posts) does not drown out actual query matches.
-                const phrase = /\s/u.test(query) && !/"/u.test(query) ? `"${query}"` : query;
-                const raw = await callHostTool(ctx, 'web_search', { queries: [`${siteFilter} ${phrase}`] }, exec);
-                fallbackDiag = raw === null ? 'host-tool-null' : raw?.error ? `host-tool-error:${String(raw.error).slice(0, 120)}` : 'host-results-received';
-                const seenFallback = new Set();
-                const fallbackItems = [];
-                for (const x of collectWebItems(raw)) {
-                  // Canonicalize to the platform's content shape when possible;
-                  // otherwise keep an allowlisted on-domain URL as a plain lead
-                  // (e.g. Vimeo blog posts / help pages returned by web search).
-                  let canonical = fallbackDef.canonicalize ? fallbackDef.canonicalize(x.url) : null;
-                  if (!canonical) {
-                    try { if (isHostAllowedForPlatform(fallbackDef, x.url)) canonical = String(x.url).split('#')[0]; } catch { canonical = null; }
-                  }
-                  if (!canonical || seenFallback.has(canonical)) continue;
-                  seenFallback.add(canonical);
-                  fallbackItems.push(item({
-                    platform: platformId, kind: fallbackDef.kind, url: canonical, canonicalUrl: canonical,
-                    title: x.title || '', text: x.snippet || '', contentKind: 'text',
-                    via: { method: 'host-discovery', provider: 'web_search', engine: 'host-web-search-fallback', session: 'anonymous', query },
-                    provenanceGrade: 'search-result-lead', rights: 'platform-terms',
-                    capability: { status: STATUS.OK, missing: [], notes: [`Host web_search fallback restricted to ${siteFilter}; leads only, not logged-in platform results and not evidence until read.`] },
-                  }));
-                  if (fallbackItems.length >= maxResults) break;
-                }
-                if (fallbackItems.length > 0) {
-                  const relevant = countStrictRelevantResults(fallbackItems, query);
-                  if (relevant < 1) {
-                    fallbackDiag += `;off-topic:${fallbackItems.length}`;
-                    // Do not return "ok" with irrelevant on-domain leads: that
-                    // wastes the user's time and hides the real gate.
-                  } else {
-                    return {
-                      mode, status: STATUS.OK, platform: platformId, engine: 'host-web-search-fallback', items: fallbackItems, query,
-                      urls: fallbackItems.map((x) => x.canonicalUrl ?? x.url), discovery: { hostTools: hostToolNames(ctx, exec?.agent) },
-                      notes: [`${fallbackDef.name} platform page was unavailable (${r.status}); used host web_search restricted to ${siteFilter}. These are lead-only results, not logged-in search.`],
-                      errors: [],
-                    };
-                  }
-                }
-                fallbackDiag += `;items:${fallbackItems.length}`;
-              } catch (e) { fallbackDiag = `exception:${String(e?.message ?? e).slice(0, 120)}`; /* fall through to honest browser error */ }
-            } else {
-              fallbackDiag = `skipped:${hostToolNames(ctx, exec?.agent).join(',') || 'no-host-tools'}`;
-            }
-          }
-          return { mode, status: r.status, platform: platformId, engine: r.engine, items: r.items ?? [], query, urls: (r.items ?? []).map((x) => x.canonicalUrl ?? x.url), discovery: {}, errors: r.errors ?? [], diagnostics: { ...(r.diagnostics ?? {}), ...(fallbackDiag ? { fallback: fallbackDiag } : {}) }, ...(r.browser ? { browser: r.browser } : {}), ...(r.needsUserAction ? { needsUserAction: true, sessionPlatform: r.sessionPlatform ?? platformId } : {}) };
+          const r = await executeNamedSearch({ ctx, cfg, exec, workdir, platformId, query, maxResults, scope });
+          return { ...r, discovery: {} };
         }
         // Generic web discovery: delegate to host discovery tools (never duplicate web search engines).
         const hostTools = hostToolNames(ctx, exec?.agent);

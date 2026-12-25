@@ -41,12 +41,20 @@ and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
 - **Literature search and review logging** — `rd_search` (OpenAlex, Crossref,
   arXiv, Europe PMC) with dedupe, a visible filter and an audit log under
   `.desk/`; `rd_snowball`; `rd_review` (PRISMA counts recomputed from logs).
+  Since v3.7.0 each source gets its own query plan (arXiv uses fielded
+  `all:"term" AND …`; the others receive the normalised natural-language
+  query), and the plan (`query_raw` / `query_planned` / `query_plan`) is
+  written to the log and cache so a search can be reproduced. Merged records
+  keep per-source `retrievedFrom` ranks, `fieldSources` and visible
+  `metadataConflicts`; ranking remains a source-order union, not a
+  cross-source quality ranking. Empty results carry `emptyState.kind`
+  (`no-match` / `filtered-out` / `sources-unavailable`).
 - **Citation verification** — `rd_search(op=verify, citation=...)` checks
   DOI/title/authors/year against Crossref and returns per-field
   `verified | mismatch | partial | unknown | not-given` plus an overall
   `verified | mismatch | inconclusive` verdict. It never auto-fixes a DOI and
   rejects low-similarity search hits (title similarity < 0.7).
-- **Platform retrieval (v3.2)** — `rd_retrieve` covers **9 platforms**
+- **Platform retrieval (v3.2; bounded fan-out v3.7.0)** — `rd_retrieve` covers **9 platforms**
   (GitHub, YouTube, Bilibili, X, Douyin, TikTok, Facebook, WeChat Official
   Accounts, Vimeo) using stable public
   APIs where available and a **dedicated work browser** (separate Edge
@@ -61,6 +69,15 @@ and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
   removed in 3.2.0; `mode=search, platform=wechat` returns `unsupported` with
   a clear note. `mode=url` on an `mp.weixin.qq.com/s/...` article still reads
   the visible article through the dedicated browser.
+  Since v3.7.0 `mode=search` also accepts `roles` (`code` / `talks` / `clips` /
+  `discourse`) or `platforms` to fan out to at most **4** searchable platforms
+  in one call. Results stay grouped per platform (`results[]`, each with its
+  own `status` / `errors`), `items` is a plan-order concatenation rather than
+  a cross-platform ranking, the public GitHub channel runs concurrently while
+  the shared work-browser channel is bounded to two concurrent pages, and
+  every platform has its own timeout (up to 60 s from a 150 s browser-wave
+  budget; a hung platform becomes `timeout`, not a lost fan-out). Each result
+  and the top-level response carry `durationMs`.
   YouTube media was live-verified on 2026-12-23 with yt-dlp `2026.12.12`:
   default clients + authorized dedicated-profile cookies + FFmpeg merge
   downloaded `jNQXAC9IVRw` as a valid 475,989-byte MP4 (AV1+Opus, SHA-256
@@ -109,7 +126,7 @@ and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
 New to the plugin? See [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md) for a
 step-by-step Chinese install, first-login and optional-dependency guide.
 
-The package is a DSH bundle (`argument-ledger-bundle`, version 3.6.3). Pulling
+The package is a DSH bundle (`argument-ledger-bundle`, version 3.7.0). Pulling
 the repository (`git clone https://github.com/bigbaisha-lan/dsh-sci-bundle.git`,
 plugin lives in `research-desk/`) and selecting that directory is the supported
 distribution path. Install the directory with DSH's Plugin Manager (Plugins → Add plugin) or
@@ -222,10 +239,10 @@ plugin will create a fresh one when needed.
 | `rd_source_add` / `rd_passage_add` / `rd_claim_add` / `rd_gap_add` | write ledger records; authority is never accepted from the model |
 | `rd_status` | counts, attention, role/depth, tension, readiness, next action |
 | `rd_library_find` | BM25 + Chinese bigram search inside the ledger; `source=zotero` reads Zotero read-only (local API, or a temporary DB copy when Zotero is not running) and includes each item's annotations (text, comment, pageLabel, position) in the read-only result; nothing is written to the ledger automatically |
-| `rd_search` | search/import/journal/journal_derive/fulltext/verify |
+| `rd_search` | search/import/journal/journal_derive/fulltext/verify; search returns `queryPlan`, `fusion` and `emptyState` diagnostics and provenance-aware records |
 | `rd_snowball` | forward/backward citations |
 | `rd_review` | init/log/screen/extract/status/figure |
-| `rd_retrieve` | 9-platform search/read (WeChat article-only); `mode=session` opens login; `mode=media` downloads audio/video/transcripts; `mode=discovery` lists platforms and host discovery tools |
+| `rd_retrieve` | 9-platform search/read (WeChat article-only); `mode=search` accepts `roles` or `platforms` for a bounded fan-out (≤4, grouped per platform, browser channel serialized); `mode=session` opens login; `mode=media` downloads audio/video/transcripts; `mode=discovery` lists platforms, roles and host discovery tools |
 | `rd_video` | probe/pack argument cards |
 | `rd_writing` | dissect/prepare/review/check |
 | `rd_capability` | capability probes |

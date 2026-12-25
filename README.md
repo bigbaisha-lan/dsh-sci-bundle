@@ -10,7 +10,7 @@
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![DSH](https://img.shields.io/badge/DSH-%5E0.3.0--rc.4-111827?style=flat-square)](#环境要求)
 [![CI](https://img.shields.io/github/actions/workflow/status/bigbaisha-lan/dsh-sci-bundle/ci.yml?branch=master&style=flat-square&label=CI)](https://github.com/bigbaisha-lan/dsh-sci-bundle/actions)
-[![Tests](https://img.shields.io/badge/tests-160%20passing-2ea44f?style=flat-square)](research-desk/test)
+[![Tests](https://img.shields.io/badge/tests-171%20passing-2ea44f?style=flat-square)](research-desk/test)
 [![Deps](https://img.shields.io/badge/runtime%20deps-0-2ea44f?style=flat-square)](research-desk/package.json)
 
 [快速开始](#快速开始) · [本机模型](#本机模型可选推荐按需部署) · [文档](#文档) · [CHANGELOG](CHANGELOG.md)
@@ -27,9 +27,9 @@ Argument Ledger 把这件事变成一条可检查的流水线：
 
 - **每个判断挂到证据上** — `rd_claim_add` 只能把主张写成 `proposed`，并绑定具体段落、页码或时间戳；`/sign` 是唯一能签字的方式，**模型不能替你签**。
 - **每个缺口讲清三段** — 共识是什么、缺什么证据、为什么值得补（`rd_gap_add`），由人 `/rule` 裁定。
-- **检索可复现** — OpenAlex / Crossref / arXiv / Europe PMC 统一去重、筛选留痕、PRISMA 计数、引文前后向扩展。
-- **内容能落地** — 9 个平台统一检索/读取（GitHub、YouTube、Bilibili、X、抖音、TikTok、Facebook、Vimeo、微信公众号），视频直接转成带时间戳的论点卡。
-- **边界写进结果里** — 证据摘要、抓取方式、机器转写、置信度、分层状态全部随结果返回；缺能力就报 `unsupported`，不编造。
+- **检索可复现** — OpenAlex / Crossref / arXiv / Europe PMC 按源规划检索词（arXiv 用字段化 `all:"term" AND …`）并统一去重、筛选留痕、PRISMA 计数、引文前后向扩展；融合保留各源排名与字段来源，元数据冲突可见。
+- **内容能落地** — 9 个平台统一检索/读取（GitHub、YouTube、Bilibili、X、抖音、TikTok、Facebook、Vimeo、微信公众号）；可按证据角色（`code` / `talks` / `clips` / `discourse`）限量检索最多 4 个平台，浏览器通道有界并发（≤2）、逐平台状态与耗时，不混合排名；视频直接转成带时间戳的论点卡。
+- **边界写进结果里** — 证据摘要、抓取方式、机器转写、置信度、分层状态全部随结果返回；缺能力就报 `unsupported`，不编造；零结果区分 `no-match` / `filtered-out` / `sources-unavailable`。
 
 > 记录里的 SHA-256 只证明"记录没被改"，不证明"来源为真"。哈希、AI 转写和 OCR 都需要人来判断。
 
@@ -38,8 +38,8 @@ Argument Ledger 把这件事变成一条可检查的流水线：
 | 模块 | 工具 | 你能做什么 |
 |---|---|---|
 | 证据台账 | `rd_source_add` `rd_passage_add` `rd_claim_add` `rd_gap_add` `rd_status` `rd_library_find` | 来源 → 段落 → 主张 → 缺口，人工签字；只读检索 Zotero（含 PDF 批注） |
-| 文献检索 | `rd_search` `rd_snowball` `rd_review` | 4 源检索、筛选、引用核验、全文读取、PRISMA 流程、引文滚雪球 |
-| 内容读取 | `rd_retrieve` | 9 平台搜索/详情、专用浏览器登录、媒体下载、图片/扫描 PDF OCR |
+| 文献检索 | `rd_search` `rd_snowball` `rd_review` | 4 源并发检索 + 按源查询计划、融合字段来源/冲突可见、筛选、引用核验、全文读取、PRISMA 流程、引文滚雪球 |
+| 内容读取 | `rd_retrieve` | 9 平台搜索/详情；`roles`/`platforms` 限量多平台检索（≤4，逐平台状态）；专用浏览器登录、媒体下载、图片/扫描 PDF OCR |
 | 视频理解 | `rd_video` | 字幕优先 → 本地 ASR → 强制对齐 → 抽帧/OCR/画面描述 → 论点卡（L0–L5 分层报告） |
 | 写作体检 | `rd_writing` | 范文解剖、段落/全文检查、节奏回测；只给发现，不打分、不自动改写 |
 | 能力诊断 | `rd_capability` | 一眼看清哪些能力就绪、缺什么、怎么补 |
@@ -179,7 +179,7 @@ rd_video(op='pack', url='https://www.bilibili.com/video/BV...', claim='可证伪
 
 ```powershell
 cd research-desk
-npm run check          # skills 同步 + 包检查 + schema 预算 + 167 项离线测试（160 pass / 7 skipped 真实引擎测试）
+npm run check          # skills 同步 + 包检查 + schema 预算 + 178 项离线测试（171 pass / 7 skipped 真实引擎测试）
 npm pack --dry-run     # 查看实际发布包（不含 test/scripts/__pycache__）
 
 # 可选：真实引擎/媒体测试（需本机 venv、模型、ffmpeg、yt-dlp）

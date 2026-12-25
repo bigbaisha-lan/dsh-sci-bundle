@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.7.0 — 2026-12-25 (检索架构提升：按源查询计划、融合可审计、限量多平台扇出)
+
+借鉴 UI UX Pro Max 的“多域协同检索”设计，在不牺牲证据诚信的前提下补齐三处检索架构：
+
+- **按源查询计划（P0）**：新增 `src/adapters/query-plan.js`。四个学术源不再收到同一条原始字符串：arXiv 普通查询规划为字段化 `all:"term" AND all:"term"`（显式 `ti:`/`au:`/布尔/引号语法原样保留），OpenAlex / Crossref / Europe PMC 收到 NFKC 归一化后的自然语言 query；中文查询在 arXiv 上附带英文关键词提示。原始与改写同时写入 `queryPlanned`、检索日志（`query_raw`/`query_planned`/`query_plan`）和搜索缓存，`strategy_hash` 覆盖查询计划，保证可复现。
+- **融合 provenance 与冲突可见（P1）**：`dedupeHits` 保留每条记录的 `retrievedFrom`（贡献源、该源内 1-based `rank`、产生它的 `queryPlanned`）、`fieldSources`（字段来自哪个源）与 `metadataConflicts`（标题/年份/撤稿标记分歧，不静默丢弃）；`isRetracted` 改为单调（任一源标 true 则保留撤稿标记）。`rd_search` 返回 `fusion` 统计，并明示“各源排序并集，不是跨源质量排名”。
+- **限量多平台扇出（P1）**：`rd_retrieve(mode=search)` 新增 `roles`（`code`/`talks`/`clips`/`discourse`）与 `platforms` 参数，单次最多 4 个平台；微信只读按 URL、`web`/未知平台在 `plan.dropped` 里逐项说明原因。GitHub REST 走公开 API 并发通道，浏览器平台有界并发（同时最多 2 页，4 个平台分两波完成）；每平台独立超时（按 150 s 浏览器波次预算，单平台上限 60 s）、逐平台 `status`/`errors`，结果按计划分组返回并带 `durationMs`，`items` 仅按计划顺序拼接，不混合排名。
+- **真机实测（2026-12-25，专用工作浏览器登录态）**：`platform-round.mjs` 9 平台搜索+详情 **8/9 pass**（GitHub、YouTube、Bilibili、X、抖音、TikTok、Facebook、微信通过；Vimeo 搜索遇 Cloudflare 人机验证 `blocked`，详情通过）；新扇出 `roles=["clips","discourse"]` **4/4 ok，总耗时 57.4 s**（TikTok 57.4 s、Facebook 24.6 s、抖音 19.0 s、X 2.4 s）；`roles=["code","talks"]` 3/4 ok（GitHub 1.5 s、YouTube 6.2 s、Bilibili 3.0 s、Vimeo `blocked`）。实测发现首版“浏览器串行 + 单平台 38 s 上限”会误杀 TikTok，已改为浏览器并发 2 + 单平台 60 s 并复测通过。
+- **检索契约与空结果诊断（P1）**：`rd_search` 新增 `emptyState.kind`（`no-match` / `filtered-out` / `sources-unavailable`）与对应说明；`research-desk`、`literature-review` 两个 SKILL.md 明确“一个主意图、2–5 个实义词、零结果重试一次后明说无匹配、多平台用 roles/platforms、线索不是证据”，`skills.gen.js` 已重建并校验同步。
+- **测试与验证**：新增 `test/query-plan-and-fanout.test.mjs` 11 项离线测试（全部通过）；完整套件共 178 项（171 pass / 7 skipped 真实引擎；3 项进程/PDF 工具相关测试在受限沙箱下受环境限制）。schema 预算 13 个工具 9,950/10,000 字符，仍在预算内。
+
 ## 3.6.3 — 2026-12-25 (README 重写与仓库整理)
 
 - 按高星开源项目惯例重写仓库根 `README.md`：居中标题与状态徽章、一句话定位、能力概览表、4 步快速开始、独立的本机模型部署章节（Tier 0–3 + 可复制命令）、用法示例、文档索引、开发验证、隐私边界。详细配置与排障继续放在 `docs/`，不再把所有细节堆在首页。

@@ -1,4 +1,4 @@
-# Argument Ledger（research-desk）v3.6.3 — 给朋友的安装与使用说明
+# Argument Ledger（research-desk）v3.7.0 — 给朋友的安装与使用说明
 
 这是一个 DeepSeek Harness（DSH）插件包（`argument-ledger-bundle`），提供论证式写作台账、文献检索与 PRISMA、9 平台内容读取、视频论点卡、本地 OCR/ASR/强制对齐和写作检查。**13 个 `rd_*` 工具，零 npm 运行时依赖，MIT 许可。**
 
@@ -38,12 +38,14 @@
 ## 4. 典型用法
 
 - 搜平台内容：`rd_retrieve(mode=search, platform=bilibili, query="faster whisper", maxResults=5)`
+- 多平台线索（按证据角色，单次最多 4 个平台）：`rd_retrieve(mode=search, roles=["code","talks"], query="faster whisper", maxResults=5)`；也支持 `platforms=["github","youtube"]`。结果按平台分组返回，不是跨平台排名。
 - 读文章/帖子：`rd_retrieve(mode=url, url="https://mp.weixin.qq.com/s/...")`
 - 读图片或扫描 PDF：`rd_retrieve(mode=ocr, url="C:\\path\\to\\scan.pdf")`
 - 视频转论点卡：`rd_video(op=pack, url="https://www.bilibili.com/video/BV...", claim="可证伪的主张")`
   - 不传 `frameTimes` 会自动按场景切分 + 章节 + 均匀网格抽帧，并输出 `layerReport`（L0–L5 分层状态/覆盖率/置信度）。
   - 没有 `proves`（人工或模型明确给出的画面证明）的帧不会进入 `supports`。
 - 文献检索与综述：`rd_search`、`rd_review`、`rd_snowball`、`rd_writing`。
+  - `rd_search` 会按源规划检索词（arXiv 用 `all:"term" AND …`）；返回里的 `queryPlan`、`fusion`（各源排名、字段来源、元数据冲突）与 `emptyState`（`no-match`/`filtered-out`/`sources-unavailable`）都随结果附带。
 - 每轮 9 平台自检：`node research/probes/platform-round.mjs`（非全通过退出码 1）。
 
 ## 5. 边界与隐私
@@ -58,8 +60,8 @@
 
 ```bash
 cd research-desk
-npm run check          # skills 同步 + 包检查 + schema 预算 + 160 项离线测试
+npm run check          # skills 同步 + 包检查 + schema 预算 + 178 项测试（171 pass / 7 skipped 真实引擎）
 node research/probes/platform-round.mjs   # 9 平台一轮实测（需专用浏览器已登录）
 ```
 
-发布仓库：<https://github.com/bigbaisha-lan/dsh-sci-bundle>（默认分支 `master`，最新 tag `v3.6.3`）。
+发布仓库：<https://github.com/bigbaisha-lan/dsh-sci-bundle>（默认分支 `master`，最新 tag `v3.7.0`）。

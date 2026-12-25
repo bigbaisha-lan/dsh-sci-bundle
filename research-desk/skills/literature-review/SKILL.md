@@ -12,6 +12,7 @@ description: 做可复现的文献检索与筛选：用 rd_search 查 OpenAlex/C
 调用 `rd_search`：
 
 - `op=search`：4 源检索（OpenAlex 主、Crossref、arXiv、Europe PMC；可选 `page` 显式翻页，不是自动穷尽），自动去重（保留 `mergedFrom`）、应用可见过滤；日志写 `queryId` 与 `retrieved_ids/deduped_ids/kept_ids/removed_ids`。
+- 每个源有独立的检索词计划（`queryPlan`）：arXiv 用 `all:"term" AND …`，其余源用归一化后的自然语言；原始与改写 query 同时写入日志（`query_raw`/`query_planned`/`query_plan`）。每条记录带 `retrievedFrom`（含各源内部 `rank` 与 `queryPlanned`）、`fieldSources` 与 `metadataConflicts`；排序只是各源内部顺序的并集，**不是跨源质量排名**。
 - `op=journal`：按 ISSN 逐刊查覆盖情况；`op=journal_derive`：期刊发现（须人审）。
 - `op=fulltext`：按 DOI/URL 取开放获取全文（JATS/HTML/PDF 文本）；DOI 无 PMCID 时回退 OpenAlex OA/arXiv，返回每条失败原因与正文截断标记。
 - `op=verify`：字段级引用核验（标题/作者/年份/DOI 比对，永不自动补 DOI）。
@@ -20,6 +21,7 @@ description: 做可复现的文献检索与筛选：用 rd_search 查 OpenAlex/C
 **注意**：OpenAlex 无 key 时共享额度每天约 $0.10，很快用完。`rd_search` 会返回 `budgetRemaining`；如果返回 `rate_limited` 或 `auth_required`，如实告诉用户，建议申请免费 key，不要换查询反复硬撞。
 
 每条检索结果要保留原始 query、来源与状态（`partial` 的结果**不能**计入 PRISMA 计数）。
+结果为 0 时先看 `emptyState.kind`：`no-match` 就缩窄/换同义词重试一次，仍空则明说没有匹配；`filtered-out` 检查 `topic`/`yearFrom` 或关闭过滤；`sources-unavailable` 报告来源不可用，不要写成“没有文献”。
 
 ## 2. 筛查与 PRISMA
 

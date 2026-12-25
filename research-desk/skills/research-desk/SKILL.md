@@ -55,6 +55,14 @@ rd_gap_add → Gap
 **不能**裁定缺口是否成立——需要人裁定（`/rule <gapId> accept|reject`）。
 你可以说"我判断这是方法缺口，理由是 X 和 Y，请你裁决"，但不能替人裁决。
 
+## 检索契约（先想清意图，再跑工具）
+
+- **一次一个主意图，2–5 个实义词**；不要把整段问句塞给检索。零结果或偏题时，先缩窄或换同义表达重试一次，不要循环硬撞。
+- `rd_search` 会按源规划检索词（arXiv 用 `all:"term" AND …`，其余源保留归一化后的自然语言）；原始与改写 query 都写入日志和 `queryPlan`，不隐藏改写。
+- **多平台线索**：单平台用 `mode=search, platform=<id>`；需要多个互补面向时用 `roles=[...]`（`code` 代码仓库 / `talks` 长视频与讲座 / `clips` 短视频 / `discourse` 公开讨论），或 `platforms=[...]`。单次最多 4 个平台，`items` 按计划顺序拼接、**不是跨平台排名**，每项保留 `platform`/`provenanceGrade`。
+- **零结果先看 `emptyState.kind`**：`no-match` → 重试一次后仍空就明说“没有匹配到”；`filtered-out` → 检查 `topic`/`yearFrom` 或关过滤；`sources-unavailable` → 如实报告来源不可用，这不等于没有文献。
+- `rd_search` 的 `fieldSources` 说明字段归属，`metadataConflicts` 只暴露标题/年份/撤稿标记等分歧，**不是质量裁决**；先读全文再用 `rd_source_add`/`rd_passage_add` 入账。
+
 ## 入口
 
 - 文献检索与综述流程：`rd_search`、`rd_snowball`、`rd_review`
