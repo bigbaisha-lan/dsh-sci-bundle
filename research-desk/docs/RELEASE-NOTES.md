@@ -1,10 +1,10 @@
-# Argument Ledger（research-desk）v3.7.0 — 给朋友的安装与使用说明
+# Argument Ledger（research-desk）v3.7.1 — 给朋友的安装与使用说明
 
 这是一个 DeepSeek Harness（DSH）插件包（`argument-ledger-bundle`），提供论证式写作台账、文献检索与 PRISMA、9 平台内容读取、视频论点卡、本地 OCR/ASR/强制对齐和写作检查。**13 个 `rd_*` 工具，零 npm 运行时依赖，MIT 许可。**
 
 ## 1. 安装（3 步）
 
-1. 需要 DSH `^0.3.0-rc.4`（Node 22.19+ 或 24+）。先拉取仓库：`git clone https://github.com/bigbaisha-lan/dsh-sci-bundle.git`（插件在其中的 `research-desk/`）。以后更新执行 `git pull`，再在 DSH 里重载插件。
+1. 需要 DSH `^0.4.0-rc.1`（Node 22.19+ 或 24+）。先拉取仓库：`git clone https://github.com/bigbaisha-lan/dsh-sci-bundle.git`（插件在其中的 `research-desk/`）。以后更新执行 `git pull`，再在 DSH 里重载插件。
 2. 在 DSH 里打开「插件 → 添加插件」，选择本目录（`research-desk/`）或发布包；也可用
    `dsh plugin --profile <profile> add <本目录绝对路径>`。
    **不要**用 `npm install` / `npx` 安装（尚未发布到公共 npm 仓库）。
@@ -64,4 +64,4 @@ npm run check          # skills 同步 + 包检查 + schema 预算 + 178 项测�
 node research/probes/platform-round.mjs   # 9 平台一轮实测（需专用浏览器已登录）
 ```
 
-发布仓库：<https://github.com/bigbaisha-lan/dsh-sci-bundle>（默认分支 `master`，最新 tag `v3.7.0`）。
+发布仓库：<https://github.com/bigbaisha-lan/dsh-sci-bundle>（默认分支 `master`，最新 tag `v3.7.1`）。

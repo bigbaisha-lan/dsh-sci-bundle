@@ -9,7 +9,7 @@ const problems = [];
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
 if (pkg.dependencies !== undefined && Object.keys(pkg.dependencies).length > 0) problems.push('runtime dependencies must be empty');
-if (pkg.engines?.dsh !== '^0.3.0-rc.4') problems.push('top-level engines.dsh must be ^0.3.0-rc.4');
+if (pkg.engines?.dsh !== '^0.4.0-rc.1') problems.push('top-level engines.dsh must be ^0.4.0-rc.1');
 if (pkg.dsh?.engines !== undefined) problems.push('nested dsh.engines must not be declared');
 if (pkg.dsh?.bundle?.patch !== './cordis.patch.yml') problems.push('dsh.bundle.patch must point to ./cordis.patch.yml');
 if (!Array.isArray(pkg.files) || !pkg.files.includes('src')) problems.push('files must include src');

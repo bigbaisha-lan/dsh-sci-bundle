@@ -8,7 +8,7 @@
 
 [![Release](https://img.shields.io/github/v/release/bigbaisha-lan/dsh-sci-bundle?style=flat-square&label=release&color=2ea44f)](https://github.com/bigbaisha-lan/dsh-sci-bundle/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-%5E0.3.0--rc.4-111827?style=flat-square)](#环境要求)
+[![DSH](https://img.shields.io/badge/DSH-%5E0.4.0--rc.1-111827?style=flat-square)](#环境要求)
 [![CI](https://img.shields.io/github/actions/workflow/status/bigbaisha-lan/dsh-sci-bundle/ci.yml?branch=master&style=flat-square&label=CI)](https://github.com/bigbaisha-lan/dsh-sci-bundle/actions)
 [![Tests](https://img.shields.io/badge/tests-171%20passing-2ea44f?style=flat-square)](research-desk/test)
 [![Deps](https://img.shields.io/badge/runtime%20deps-0-2ea44f?style=flat-square)](research-desk/package.json)
@@ -48,7 +48,7 @@ Argument Ledger 把这件事变成一条可检查的流水线：
 
 ## 快速开始
 
-**环境要求**：DSH `^0.3.0-rc.4`（已在 0.3.0-rc.4 实测）、Node.js `^22.19` 或 `>=24`、平台读取需要 Microsoft Edge 或兼容 Chromium。模型、Python、yt-dlp、ffmpeg **全部可选**。
+**环境要求**：DSH `^0.4.0-rc.1`（已在 0.4.0-rc.1 实测）、Node.js `^22.19` 或 `>=24`、平台读取需要 Microsoft Edge 或兼容 Chromium。模型、Python、yt-dlp、ffmpeg **全部可选**。
 
 ### 1. 获取仓库并安装
 

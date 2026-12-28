@@ -12,7 +12,7 @@ readable, diffable, portable.
 1. In DSH Desktop open **Plugins → Add plugin** and choose this `research-desk`
    directory (or a tarball produced locally with `npm pack`). No npm install, build step, API key or
    model is required to load the bundle. The bundle targets DSH
-   `0.3.0-rc.4` and registers 13 tools, 4 skills and 2 human commands.
+   `0.4.0-rc.1` and registers 13 tools, 4 skills and 2 human commands.
 2. In a session, call `rd_capability` to see what is ready. Optional pieces
    (Edge, yt-dlp, ffmpeg, Zotero, local Python/ASR model) are reported as
    missing with hints; the ledger and writing tools work without them.
@@ -126,7 +126,7 @@ and work-browser login in [`docs/CDP-GUIDE.md`](docs/CDP-GUIDE.md).
 New to the plugin? See [docs/RELEASE-NOTES.md](docs/RELEASE-NOTES.md) for a
 step-by-step Chinese install, first-login and optional-dependency guide.
 
-The package is a DSH bundle (`argument-ledger-bundle`, version 3.7.0). Pulling
+The package is a DSH bundle (`argument-ledger-bundle`, version 3.7.1). Pulling
 the repository (`git clone https://github.com/bigbaisha-lan/dsh-sci-bundle.git`,
 plugin lives in `research-desk/`) and selecting that directory is the supported
 distribution path. Install the directory with DSH's Plugin Manager (Plugins → Add plugin) or
@@ -135,8 +135,8 @@ profile from a terminal, the tested path is
 `dsh plugin --profile <profile> add <absolute-path-to-tarball-or-directory>`
 (for DSH Desktop use Plugins → Add plugin so the `desktop` profile is targeted).
 The public npm registry does not yet contain this package, so do not use an
-`npm install`/`npx` command. `engines.dsh` is `^0.3.0-rc.4` (top-level; tested
-on DSH 0.3.0-rc.4 / Node 24.22.3). The bundle adds one row (`research-desk`) with
+`npm install`/`npx` command. `engines.dsh` is `^0.4.0-rc.1` (top-level; tested
+on DSH 0.4.0-rc.1 / Node 24.22.3). The bundle adds one row (`research-desk`) with
 configuration:
 
 | field | default | meaning |
@@ -242,7 +242,7 @@ plugin will create a fresh one when needed.
 | `rd_search` | search/import/journal/journal_derive/fulltext/verify; search returns `queryPlan`, `fusion` and `emptyState` diagnostics and provenance-aware records |
 | `rd_snowball` | forward/backward citations |
 | `rd_review` | init/log/screen/extract/status/figure |
-| `rd_retrieve` | 9-platform search/read (WeChat article-only); `mode=search` accepts `roles` or `platforms` for a bounded fan-out (≤4, grouped per platform, browser channel serialized); `mode=session` opens login; `mode=media` downloads audio/video/transcripts; `mode=discovery` lists platforms, roles and host discovery tools |
+| `rd_retrieve` | 9-platform search/read (WeChat article-only); `mode=search` accepts `roles` or `platforms` for a bounded fan-out (≤4, grouped per platform, browser channel bounded to 2 concurrent pages); `mode=session` opens login; `mode=media` downloads audio/video/transcripts; `mode=discovery` lists platforms, roles and host discovery tools |
 | `rd_video` | probe/pack argument cards |
 | `rd_writing` | dissect/prepare/review/check |
 | `rd_capability` | capability probes |

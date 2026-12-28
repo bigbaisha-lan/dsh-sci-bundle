@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.7.1 — 2026-12-28 (DSH 0.4.0-rc.1 兼容适配)
+
+- **版本声明适配**：运行 DSH 升至 `0.4.0-rc.1` 后，原 `engines.dsh: ^0.3.0-rc.4` 触发 `incompatible-version`，插件整包被拒绝加载（`rows: []`）。按官方 `dsh-version.md` 与 `upgrading.md` 核对 `v0.3.0-rc.4` → `v0.4.0-alpha.3` 全部升级指南及 `cordis_inspect` 实时服务契约，确认本次属于 **stale declaration**（版本声明过时），没有任何 0.4.0 破坏性变更命中插件使用的表面（`tools` / `commands` / `skills` / `workingDirectory` / `web` / `credentials` / `agentDefaultModel` / `llm` / `attachments` / client `slots` / `locale` 均保持兼容）。
+- `engines.dsh` 更新为 `^0.4.0-rc.1`，同步更新 `scripts/check-package.mjs` 的硬编码断言、根 README 徽章与环境要求、插件 README 与 `docs/RELEASE-NOTES.md`；顺手修正插件 README 工具表中 `rd_retrieve` 的旧描述（`browser channel serialized` → 有界并发 2 页）。
+- 重载后在 DSH `0.4.0-rc.1` 实测确认 13 个工具注册、4 个技能注册与客户端 `rd_status` 视图激活（业务调用由 171 项离线测试覆盖，新会话内可直接调用）；详见 `research/V3.7.1-DSH-0.4-ADAPTATION.md`。
+
 ## 3.7.0 — 2026-12-25 (检索架构提升：按源查询计划、融合可审计、限量多平台扇出)
 
 借鉴 UI UX Pro Max 的“多域协同检索”设计，在不牺牲证据诚信的前提下补齐三处检索架构：
